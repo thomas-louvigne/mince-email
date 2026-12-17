@@ -1,7 +1,7 @@
 //! The mail being written: its fields and its text, saved as a draft, sent.
 
 use super::input::{self, Input};
-use super::popup::{Ask, Popup};
+use super::popup::{Ask, Command, Popup};
 use super::state::{App, Focus, Source};
 use super::keys;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -10,6 +10,8 @@ use mince_core::editor::{Editor, Vi};
 use mince_core::i18n::Texts;
 use mince_core::images::is_image;
 use mince_core::keybindings::{EditorAction, Keybindings, Place};
+use mince_core::tabs::Kind;
+use mince_core::wire::ConfigFile;
 use mince_core::{Format, Settings};
 
 /// The fields over the text, by the key of their name.
@@ -24,6 +26,8 @@ pub struct Compose {
     /// As it was opened or last saved.
     saved: Draft,
     file: Option<String>,
+    /// Not a mail but this file of the configuration: its name is the subject, its text the body.
+    pub config: Option<ConfigFile>,
     pub fields: [Input; 4],
     /// The fields of the copies are shown.
     copies: bool,
@@ -38,9 +42,16 @@ impl Compose {
     pub fn new(draft: Draft, file: Option<String>, kb: &Keybindings, settings: &Settings) -> Self {
         let fields = [&draft.to, &draft.cc, &draft.bcc, &draft.subject].map(|f| Input::from(f.as_str()));
         let copies = !draft.cc.is_empty() || !draft.bcc.is_empty();
-        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, height: 10 };
+        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, config: None, height: 10 };
         c.follow(kb, settings);
         c
+    }
+
+    /// The file `which` of the configuration.
+    // shortcut: coloured as Markdown, whose `#` and `- ` are near enough to YAML; to change if themes are edited a lot
+    fn of_file(which: ConfigFile, name: String, text: String, kb: &Keybindings, settings: &Settings) -> Self {
+        let draft = Draft { subject: name, body: text, format: Format::Markdown, ..Draft::default() };
+        Self { config: Some(which), field: None, ..Self::new(draft, None, kb, settings) }
     }
 
     /// The editor set as the profile and the settings ask.
@@ -73,7 +84,7 @@ impl Compose {
     }
 
     /// The fields shown: those of the copies on demand.
-    pub fn rows(&self) -> Vec<usize> { if self.copies { vec![0, 1, 2, 3] } else { vec![0, 3] } }
+    pub fn rows(&self) -> Vec<usize> { if self.config.is_some() { vec![] } else if self.copies { vec![0, 1, 2, 3] } else { vec![0, 3] } }
 
     /// The buttons of the bar, the last one shows the copies; each with its action.
     pub fn bar(&self, texts: &Texts) -> Vec<(String, Place, &'static str)> {
@@ -88,12 +99,36 @@ impl Compose {
 impl App {
     pub fn compose(&mut self, draft: Draft, file: Option<String>) {
         // The one being written goes to the drafts
-        if !self.save_draft() { return; }
+        if !self.put_away() { return; }
         if self.in_settings() || self.in_contacts() { self.go_tab(0); }
         self.writing_in = self.tabs.id();
         self.compose = Some(Compose::new(draft, file, &self.kb, &self.settings));
         self.focus = Focus::Compose;
         self.status = Default::default();
+    }
+
+    /// Whether what is written is a file of the configuration.
+    pub fn editing_file(&self) -> bool { self.compose.as_ref().is_some_and(|c| c.config.is_some()) }
+
+    /// The file `which` of the configuration in a tab, in place of what was written.
+    pub fn edit_file(&mut self, which: ConfigFile) {
+        if self.compose.is_some() { self.close_compose(); }
+        if self.compose.is_some() { return; }
+        let read = self.engine.read_file(which, "");
+        let Some((name, text)) = self.ok(read) else { return };
+        // A profile of the user's may have been made for it
+        self.load_settings();
+        let at = self.tabs.add(Kind::File(name.clone()), None);
+        self.writing_in = self.tabs.id_at(at).unwrap_or_default();
+        self.compose = Some(Compose::of_file(which, name, text, &self.kb, &self.settings));
+        self.go_tab(at);
+    }
+
+    /// What is written saved: a mail in the drafts; a file is closed too. False when it could not be.
+    pub fn put_away(&mut self) -> bool {
+        if !self.editing_file() { return self.save_draft(); }
+        self.close_compose();
+        self.compose.is_none()
     }
 
     pub fn new_mail(&mut self) {
@@ -116,6 +151,16 @@ impl App {
         let Some(c) = &self.compose else { return true };
         let now = c.now();
         if now == c.saved { return true; }
+        if let Some(which) = c.config {
+            let saved = self.engine.save_file(which, &c.saved.body, &now.body);
+            if self.ok(saved).is_none() { return false; }
+            let name = now.subject.clone();
+            if let Some(c) = &mut self.compose { c.saved = now; }
+            self.load_settings();
+            self.refresh();
+            self.say_with("file_saved", &[("path", &name)]);
+            return true;
+        }
         let saved = self.engine.save_draft(c.file.as_deref(), &now);
         let Some(file) = self.ok(saved) else { return false };
         if let Some(c) = &mut self.compose { (c.file, c.saved) = (Some(file), now); }
@@ -126,9 +171,20 @@ impl App {
 
     /// The mail being written closed: in the drafts if anything was written.
     pub fn close_compose(&mut self) {
-        if !self.save_draft() { return; }
+        if !self.save_draft() {
+            // A mail is kept open; a file that can't be read may be given up
+            if self.editing_file() { self.popup = Some(Popup::Confirm { text: self.texts.with("file_drop", &[("detail", &self.status.0)]), then: Command::DropFile }); }
+            return;
+        }
+        self.leave_compose();
+    }
+
+    /// What is written left as it is saved; a file goes with its tab.
+    pub fn leave_compose(&mut self) {
+        let file = self.editing_file();
         self.compose = None;
         self.focus = if self.reading.is_some() { Focus::Reader } else { Focus::Mails };
+        if let Some(at) = (0..self.tabs.kinds().count()).find(|&i| file && self.tabs.id_at(i) == Some(self.writing_in)) { self.drop_tab(at); }
     }
 
     /// The mail sent in the background. It is in the drafts until it has left.
@@ -232,18 +288,6 @@ impl App {
         let Some(c) = &mut self.compose else { return };
         if let Some(text) = c.editor.clipboard.take() { self.clipboard = Some(text); }
         if let Some(m) = c.editor.message.take() { self.status = (m, false); }
-    }
-
-    /// A link to `target` in place of the one under the cursor, or on the region.
-    pub fn link(&mut self, target: &str) {
-        let Some(c) = &mut self.compose else { return };
-        let (a, b, _, text) = c.editor.link_here();
-        if target.trim().is_empty() { return; }
-        let link = match c.draft.format {
-            Format::Org => mince_core::edit::format_link(target, &text),
-            Format::Markdown => format!("[{}]({})", if text.is_empty() { target } else { &text }, target.trim()),
-        };
-        c.editor.put(a, b, &link);
     }
 
     pub fn paste(&mut self, text: &str) {

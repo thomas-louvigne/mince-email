@@ -56,14 +56,6 @@ pub fn at(chars: &[char], i: usize, format: Format) -> Option<Note> {
     }
 }
 
-/// The footnote marker around the char `pos` (or just before it), if any.
-pub fn under(chars: &[char], pos: usize, format: Format) -> Option<Note> {
-    let line = chars[..pos.min(chars.len())].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
-    (line..=pos.min(chars.len().saturating_sub(1))).rev()
-        .filter(|&i| chars.get(i) == Some(&'['))
-        .find_map(|i| at(chars, i, format).filter(|n| pos <= n.end))
-}
-
 /// Every footnote marker of `chars`.
 pub fn all(chars: &[char], format: Format) -> Vec<Note> {
     let mut out = Vec::new();

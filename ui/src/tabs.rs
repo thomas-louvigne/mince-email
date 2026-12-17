@@ -37,10 +37,14 @@ impl Ctx {
 
     /// The tab `at` closed; the mail written there goes to the drafts.
     pub async fn close_tab(self, at: usize) -> Answer<()> {
-        if self.writing.with_untracked(Option::is_some) && self.tabs.with_untracked(|t| t.id_at(at)) == Some(self.writing_in.get_untracked()) { self.close_compose().await?; }
-        if let Some(kept) = self.tabs.try_update(|t| t.close(at)).flatten() { self.shown(kept); }
+        let id = self.tabs.with_untracked(|t| t.id_at(at));
+        if self.writing.with_untracked(Option::is_some) && id == Some(self.writing_in.get_untracked()) { self.close_compose().await?; }
+        // The tab of a file goes with it
+        if self.tabs.with_untracked(|t| t.id_at(at)) == id { self.drop_tab(at); }
         Ok(())
     }
+
+    pub fn drop_tab(self, at: usize) { if let Some(kept) = self.tabs.try_update(|t| t.close(at)).flatten() { self.shown(kept); } }
 
     /// The mail `id` in a tab behind, as browsers open links.
     pub async fn open_in_tab(self, id: MailId) -> Answer<()> {
@@ -72,6 +76,7 @@ pub fn TabBar() -> impl IntoView {
         let (sign, name) = match kind {
             Kind::Mailbox => ("inboxes", ctx.t("tab_mailbox")),
             Kind::Mail(subject) => ("toggle_read", subject),
+            Kind::File(name) => ("edit", name),
             Kind::Settings => ("open_settings", ctx.t("action_open_settings")),
             Kind::Contacts => ("open_contacts", ctx.t("action_open_contacts")),
         };

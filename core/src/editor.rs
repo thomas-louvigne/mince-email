@@ -3,9 +3,9 @@
 
 use crate::edit::{self, Stamp};
 use crate::keybindings::EditorAction;
-use crate::motion::{self, FormatGuard};
+use crate::motion;
 use crate::org::{line_end, line_start};
-use crate::{folding, links, search::find_all, table, Format, SearchOptions};
+use crate::{folding, links, search::find_all, table, Format};
 
 mod actions;
 mod clusters;
@@ -183,8 +183,7 @@ impl Editor {
     /// Enter: in a cell of a table, to the cell below (org-mode's `org-table-next-row`);
     /// elsewhere, a new line.
     pub fn enter(&mut self) {
-        let _format = FormatGuard::set(self.format());
-        match table::next_row(&self.text, self.cursor) {
+        match table::next_row(&self.text, self.format, self.cursor) {
             Some(table::CellMove::Caret(p)) => self.cursor = p,
             Some(table::CellMove::Edit { from, to, text, caret }) => self.replace(from, to, &text, caret, Change::Other),
             None => self.insert("\n"),
@@ -284,7 +283,6 @@ impl Editor {
     /// nothing to do here (the key then does what it usually does).
     pub fn action(&mut self, id: &str, page: usize) -> bool {
         let Some(action) = EditorAction::from_id(id) else { return false };
-        let _format = FormatGuard::set(self.format());
         self.message = None;
         let was_yank = matches!(action, EditorAction::YankPop);
         let before = self.cursor;
@@ -382,6 +380,18 @@ impl Editor {
     pub fn put(&mut self, a: usize, b: usize, with: &str) {
         let end = a + with.chars().count();
         self.replace(a, b, with, end, Change::Other);
+    }
+
+    /// A link to `target` in place of the one under the cursor, or on the region.
+    pub fn put_link(&mut self, target: &str) {
+        let target = target.trim();
+        if target.is_empty() { return; }
+        let (a, b, _, text) = self.link_here();
+        let link = match self.format {
+            Format::Org => edit::format_link(target, &text),
+            Format::Markdown => links::write(self.format, target, if text.is_empty() { target } else { &text }, false),
+        };
+        self.put(a, b, &link);
     }
 
     /// The image of the file `path` shown where the cursor is.

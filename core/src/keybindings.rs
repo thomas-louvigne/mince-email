@@ -16,6 +16,9 @@ pub type Bindings = BTreeMap<String, Vec<String>>;
 /// The built-in profiles; the first one is the default.
 pub const PRESETS: &[&str] = &["classic", "emacs", "vi"];
 
+/// How many shortcuts the settings offer for an action; a file may give more.
+pub const SLOTS: usize = 2;
+
 /// The shortcuts of each place of the interface. Those of `app` work everywhere.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -138,12 +141,20 @@ impl Keybindings {
         ProfileFile { base: self.base.clone(), changes }
     }
 
-    /// Whether the editor has vi's modes.
+    /// The shortcut number `slot` of the action `id` made `keys`, or taken away when they are empty.
+    pub fn set_slot(&mut self, place: Place, id: &str, slot: usize, keys: &str) {
+        let all = self.tables.table_mut(place).entry(id.into()).or_default();
+        match all.get_mut(slot) { Some(k) => *k = keys.into(), None => all.push(keys.into()) }
+        let mut seen: Vec<String> = vec![];
+        all.retain(|k| { let keep = !k.is_empty() && !seen.contains(k); seen.push(k.clone()); keep });
+    }
+
     /// Another action that has a shortcut of `id` where both work, by its name.
     pub fn taken_by(&self, id: &str) -> Option<String> {
         self.conflicts().into_iter().find_map(|(_, ids)| ids.iter().any(|i| i == id).then(|| ids.into_iter().find(|i| i != id)).flatten())
     }
 
+    /// Whether the editor has vi's modes.
     pub fn is_vi(&self) -> bool { self.base == "vi" }
 
     /// The shortcuts of the action `id`, wherever it works.

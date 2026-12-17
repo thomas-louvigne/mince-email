@@ -3,7 +3,7 @@
 
 use crate::server::{Answer, Connect, Request};
 use crate::{Error, Result};
-use mince_core::contact::{is_safe, Book, CardServer};
+use mince_core::contact::{is_safe, same_site, Book, CardServer};
 use roxmltree::{Document, Node};
 
 /// Cards asked for at once.
@@ -15,10 +15,10 @@ const HOPS: usize = 5;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Card { pub href: String, pub etag: String, pub text: String }
 
-pub struct Client<'a> { network: &'a dyn Connect, login: String, password: String }
+pub struct Client<'a> { network: &'a dyn Connect, server: String, login: String, password: String }
 
 impl<'a> Client<'a> {
-    pub fn new(network: &'a dyn Connect, server: &CardServer, password: &str) -> Self { Self { network, login: server.login.clone(), password: password.into() } }
+    pub fn new(network: &'a dyn Connect, server: &CardServer, password: &str) -> Self { Self { network, server: server.url.clone(), login: server.login.clone(), password: password.into() } }
 
     /// The answer to a request, wherever the server sends it; its address then.
     fn ask(&self, method: &str, url: &str, headers: &[(&str, &str)], body: &str) -> Result<(String, Answer)> {
@@ -26,6 +26,7 @@ impl<'a> Client<'a> {
         for _ in 0..HOPS {
             // The password goes with it
             if !is_safe(&url) { return Err(Error::Config("error_contacts_not_encrypted")); }
+            if !same_site(&self.server, &url) { return Err(Error::Config("error_contacts_elsewhere")); }
             let a = self.network.web(&Request { method, url: &url, login: &self.login, password: &self.password, headers, body })?;
             match a.status {
                 200..=299 => return Ok((url, a)),
@@ -164,28 +165,31 @@ mod tests {
         assert_eq!((path("https://h"), path("https://h/a?b")), ("/", "/a?b"));
     }
 
-    fn client<'a>(fake: &'a Fake, password: &str) -> Client<'a> { Client::new(fake, &CardServer::typed("dav.org", "me"), password) }
+    fn books(fake: &Fake, start: &str, password: &str) -> Result<Vec<Book>> { Client::new(fake, &CardServer::typed(start, "me"), password).books(start) }
 
     #[test]
     fn books_found_from_wherever() {
         let fake = Fake::new();
         // The root sends on, the principal names the home, the home holds the books
         for start in ["https://dav.org", "https://dav.org/principals/me/", "https://dav.org/books/me/nothing"] {
-            let books = client(&fake, "secret").books(start).unwrap();
-            assert_eq!(books.iter().map(|b| (b.url.as_str(), b.name.as_str(), b.writable)).collect::<Vec<_>>(), [("https://dav.org/books/me/main/", "Mine & co", true), ("https://dav.org/books/me/team/", "team", false)], "{start}");
+            let found = books(&fake, start, "secret").unwrap();
+            assert_eq!(found.iter().map(|b| (b.url.as_str(), b.name.as_str(), b.writable)).collect::<Vec<_>>(), [("https://dav.org/books/me/main/", "Mine & co", true), ("https://dav.org/books/me/team/", "team", false)], "{start}");
         }
-        assert_eq!(client(&fake, "secret").books("https://dav.org/books/me/main/").unwrap().len(), 1);
-        assert!(matches!(client(&fake, "wrong").books("https://dav.org"), Err(Error::Login(_))));
-        assert_eq!(client(&fake, "secret").books("http://dav.org"), Err(Error::Config("error_contacts_not_encrypted")));
-        assert!(client(&fake, "secret").books("https://elsewhere.org").is_err());
+        assert_eq!(books(&fake, "https://dav.org/books/me/main/", "secret").unwrap().len(), 1);
+        assert!(matches!(books(&fake, "https://dav.org", "wrong"), Err(Error::Login(_))));
+        assert_eq!(books(&fake, "http://dav.org", "secret"), Err(Error::Config("error_contacts_not_encrypted")));
+        assert!(books(&fake, "https://elsewhere.org", "secret").is_err());
     }
 
     #[test]
     fn a_password_is_never_sent_in_clear() {
         let fake = Fake::new();
         fake.world().pages.insert("https://moved.org".into(), "http://dav.org/".into());
-        assert_eq!(client(&fake, "secret").books("https://moved.org"), Err(Error::Config("error_contacts_not_encrypted")));
+        assert_eq!(books(&fake, "https://moved.org", "secret"), Err(Error::Config("error_contacts_not_encrypted")));
+        // Nor to the server of someone else
+        fake.world().pages.insert("https://away.org".into(), "https://dav.org/".into());
+        assert_eq!(books(&fake, "https://away.org", "secret"), Err(Error::Config("error_contacts_elsewhere")));
         fake.world().pages.insert("https://round.org".into(), "https://round.org".into());
-        assert!(matches!(client(&fake, "secret").books("https://round.org"), Err(Error::Server(_))));
+        assert!(matches!(books(&fake, "https://round.org", "secret"), Err(Error::Server(_))));
     }
 }

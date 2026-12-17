@@ -192,6 +192,16 @@ fn forwarded_with_its_attachments() {
     let b = bench();
     let draft = b.engine.forward(&b.engine.open(&all(&b), false).unwrap(), "From Ann").unwrap();
     assert_eq!(std::fs::read(&draft.attachments[0]).unwrap(), b"note");
+    // The copies go with the draft, deleted or sent
+    let there = |d: &Draft| std::path::Path::new(&d.attachments[0]).exists();
+    let file = b.engine.save_draft(None, &draft).unwrap();
+    assert!(there(&draft));
+    b.engine.delete_draft(&file).unwrap();
+    assert!(!there(&draft));
+    let draft = Draft { to: "a@b.c".into(), ..b.engine.forward(&b.engine.open(&all(&b), false).unwrap(), "").unwrap() };
+    let file = b.engine.save_draft(None, &draft).unwrap();
+    b.engine.send(Some(&file), &draft).unwrap();
+    assert!(!there(&draft) && b.engine.drafts().is_empty());
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(b.engine.save_attachments(&all(&b), Some(0), dir.path()).unwrap(), [dir.path().join("notes.txt")]);
     assert_eq!(b.engine.save_attachments(&all(&b), Some(9), dir.path()), Err(Error::NotFound));
@@ -280,6 +290,104 @@ fn the_inboxes_together() {
 }
 
 #[test]
+fn files_changed_in_the_program() {
+    let b = bench();
+    let (name, was) = b.engine.read_file(ConfigFile::Settings, "").unwrap();
+    assert!(name == "settings.yaml" && was.contains("beside: true"));
+    let text = was.replace("beside: true", "beside: false");
+    // One that can't be read is refused, and the file is left as it was
+    assert!(matches!(b.engine.save_file(ConfigFile::Settings, &was, "beside: ["), Err(Error::Storage(_))));
+    assert_eq!(b.engine.read_file(ConfigFile::Settings, "").unwrap().1, was);
+    assert_eq!((b.engine.save_file(ConfigFile::Settings, &was, &text), b.engine.settings().beside), (Ok(()), false));
+    // What was changed elsewhere meanwhile is not lost
+    assert_eq!(b.engine.save_file(ConfigFile::Settings, &was, &was), Err(Error::Config("error_file_changed")));
+    for (which, wrong) in [(ConfigFile::Accounts, "- ["), (ConfigFile::Keybindings, "app: 3")] {
+        let was = b.engine.read_file(which, "").unwrap().1;
+        assert!(b.engine.save_file(which, &was, wrong).is_err(), "{wrong}");
+        assert_eq!(b.engine.save_file(which, &was, &was), Ok(()));
+    }
+    let (name, was) = b.engine.read_file(ConfigFile::Theme, ":root { --bg: #fff; }").unwrap();
+    b.engine.save_file(ConfigFile::Theme, &was, ":root { --bg: #000; }").unwrap();
+    assert!(name == "custom.css" && b.engine.files.theme("custom").unwrap().contains("#000"));
+}
+
+#[test]
+fn a_file_with_a_mistake_is_never_written_over() {
+    let b = bench();
+    let (settings, accounts) = (b.engine.paths.config.join("settings.yaml"), b.engine.paths.config.join("accounts.yaml"));
+    let good = std::fs::read_to_string(&accounts).unwrap();
+    for (path, wrong) in [(&settings, "theme: dark\nbeside: ["), (&accounts, "- [")] {
+        std::fs::write(path, wrong).unwrap();
+        // Started with it: the usual settings are used meanwhile
+        if path == &settings { *b.engine.settings.write().unwrap() = Settings::default(); }
+        assert!(b.engine.set_settings(Settings::default()).is_err() && b.engine.set_theme("x").is_err() && b.engine.set_keybindings(&Keybindings::default()).is_err());
+        assert!(b.engine.save_account(None, Account { name: "home".into(), ..account() }, "secret").is_err() && b.engine.remove_account("work").is_err());
+        let which = if path == &settings { ConfigFile::Settings } else { ConfigFile::Accounts };
+        assert_eq!(b.engine.read_file(which, "").unwrap().1, wrong);
+        // Repaired in the program
+        b.engine.save_file(which, wrong, if path == &settings { "beside: false" } else { &good }).unwrap();
+    }
+    assert!(!b.engine.settings().beside && b.engine.accounts().len() == 1 && b.engine.files.names("themes").is_empty());
+}
+
+#[test]
+fn a_long_synchronisation_leaves_the_other_accounts_alone() {
+    let b = bench();
+    b.engine.save_account(None, Account { name: "home".into(), ..Account::guess("me@y.org") }, "secret").unwrap();
+    let turn = b.engine.turn("work");
+    let long = turn.lock().unwrap();
+    b.engine.sync("home");
+    assert_eq!(b.engine.mails(&folder("home", "INBOX")).unwrap().len(), 2);
+    // Nor when all are asked for
+    b.events.try_iter().for_each(drop);
+    std::thread::scope(|s| {
+        s.spawn(|| b.engine.sync_all());
+        let home_done = std::iter::from_fn(|| b.events.recv_timeout(std::time::Duration::from_secs(5)).ok()).any(|e| e == Event::Syncing("home".into(), false));
+        drop(long);
+        assert!(home_done);
+    });
+}
+
+#[test]
+fn a_file_is_not_written_while_another_has_a_mistake() {
+    let b = bench();
+    let (settings, accounts) = (b.engine.paths.config.join("settings.yaml"), b.engine.paths.config.join("accounts.yaml"));
+    let good = std::fs::read_to_string(&accounts).unwrap();
+    let new = good.replace("full_name: ''", "full_name: Me");
+    assert_ne!(new, good);
+    std::fs::write(&settings, "beside: [").unwrap();
+    for _ in 0..2 { assert!(matches!(b.engine.save_file(ConfigFile::Accounts, &good, &new), Err(Error::Storage(e)) if e.starts_with("settings.yaml"))); }
+    assert_eq!(std::fs::read_to_string(&accounts).unwrap(), good);
+    // Both have one: repaired one after the other
+    std::fs::write(&accounts, "- [").unwrap();
+    assert_eq!(b.engine.save_file(ConfigFile::Accounts, "- [", &new), Ok(()));
+    assert!(b.engine.accounts()[0].full_name.is_empty());
+    assert_eq!(b.engine.save_file(ConfigFile::Settings, "beside: [", "beside: false"), Ok(()));
+    assert_eq!((b.engine.settings().beside, b.engine.accounts()[0].full_name.as_str()), (false, "Me"));
+}
+
+#[test]
+fn an_account_taken_out_by_hand_leaves_nothing() {
+    let b = bench();
+    b.engine.connect_contacts(CardServer { url: "https://dav.org".into(), login: "me".into(), account: "work".into() }, "").unwrap();
+    let path = b.engine.paths.config.join("accounts.yaml");
+    let was = std::fs::read_to_string(&path).unwrap();
+    // Renamed: its password and its contacts follow
+    let job = was.replace("name: work", "name: job");
+    assert_eq!(b.engine.save_file(ConfigFile::Accounts, &was, &job), Ok(()));
+    assert_eq!((b.engine.secrets.get("work"), b.engine.secrets.get("job")), (Err(Error::NoPassword), Ok("secret".into())));
+    assert_eq!(b.engine.settings().contacts.account, "job");
+    // The file is away: the password stays
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!((b.engine.reload(), b.engine.accounts().len(), b.engine.secrets.get("job")), (Ok(true), 0, Ok("secret".into())));
+    std::fs::write(&path, &job).unwrap();
+    b.engine.reload().unwrap();
+    assert_eq!(b.engine.save_file(ConfigFile::Accounts, &job, "[]"), Ok(()));
+    assert_eq!(b.engine.secrets.get("job"), Err(Error::NoPassword));
+    assert!(!b.engine.settings().contacts.is_set());
+}
+
+#[test]
 fn files_changed_by_hand() {
     let b = bench();
     let read = |which| std::fs::read_to_string(b.engine.file_to_edit(which, ":root { --bg: #fff; }").unwrap()).unwrap();
@@ -288,15 +396,21 @@ fn files_changed_by_hand() {
     // A profile and a theme of the user's are made from the built-in ones
     assert!(read(ConfigFile::Keybindings).contains("base: classic") && read(ConfigFile::Theme).contains("#fff"));
     assert_eq!((b.engine.settings().keybindings, b.engine.settings().theme), ("custom".into(), "custom".into()));
-    assert_eq!(b.engine.reload(), Ok(false));
+    assert_eq!(b.engine.read_again(), Ok(false));
     let path = b.engine.file_to_edit(ConfigFile::Settings, "").unwrap();
     std::fs::write(&path, "beside: false").unwrap();
-    assert_eq!((b.engine.reload(), b.engine.settings().beside), (Ok(true), false));
+    assert_eq!((b.engine.read_again(), b.engine.settings().beside), (Ok(true), false));
     std::fs::write(&path, "beside: [").unwrap();
-    assert!(b.engine.reload().is_err() && !b.engine.settings().beside);
+    assert!(b.engine.read_again().is_err() && !b.engine.settings().beside);
     // An account taken out of the file: its mails leave the cache
     std::fs::write(&path, "").unwrap();
     std::fs::write(b.engine.file_to_edit(ConfigFile::Accounts, "").unwrap(), "[]").unwrap();
-    assert_eq!(b.engine.reload(), Ok(true));
+    assert_eq!(b.engine.read_again(), Ok(true));
     assert!(b.engine.accounts().is_empty() && b.engine.folders().unwrap().is_empty());
+    // One added by hand is followed
+    b.engine.secrets.set("home", "secret").unwrap();
+    std::fs::write(b.engine.file_to_edit(ConfigFile::Accounts, "").unwrap(), "- name: home\n  email: me@y.org\n  imap: { host: imap.y.org }").unwrap();
+    b.events.try_iter().for_each(drop);
+    assert_eq!(b.engine.reload(), Ok(true));
+    assert!(std::iter::from_fn(|| b.events.recv_timeout(std::time::Duration::from_secs(5)).ok()).any(|e| e == Event::Syncing("home".into(), false)));
 }

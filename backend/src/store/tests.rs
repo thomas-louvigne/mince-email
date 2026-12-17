@@ -1,7 +1,7 @@
 use super::*;
 use crate::testing::{id, message, MIXED};
 
-fn folder(name: &str, kind: FolderKind) -> Folder { Folder { account: "work".into(), name: name.into(), label: name.into(), kind, unread: 0 } }
+fn folder(name: &str, kind: FolderKind) -> Folder { Folder { account: "work".into(), name: name.into(), label: name.into(), kind, unread: 0, sign: None } }
 
 fn store() -> Store {
     let s = Store::memory();
@@ -60,6 +60,10 @@ fn numbers_of_another_validity_are_forgotten() {
     s.add(vec![(id(1), Flags::default(), message("<a@x>", "S", "b"))]).unwrap();
     s.check_validity("work", "INBOX", 7).unwrap();
     assert_eq!(s.known("work", "INBOX").unwrap().len(), 1);
+    // The first one known changes nothing, another does
+    assert!(!s.renumbered() && s.is_valid("work", "INBOX", 7).unwrap() && !s.is_valid("work", "INBOX", 8).unwrap());
+    s.check_validity("work", "INBOX", 8).unwrap();
+    assert!(s.renumbered() && !s.renumbered());
 }
 
 #[test]
@@ -100,6 +104,11 @@ fn a_damaged_cache_is_made_again() {
     let path = dir.path().join("sub/mail.db");
     Store::open(&path).unwrap().set_folders("a", &[folder("X", FolderKind::Other)]).unwrap();
     assert_eq!(Store::open(&path).unwrap().folders().unwrap().len(), 1);
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.path().join("sub")).unwrap().permissions()) & 0o777, 0o700);
+    // One of the version before keeps its mails
+    Connection::open(&path).unwrap().execute_batch("ALTER TABLE folders DROP COLUMN sign; PRAGMA user_version = 2").unwrap();
+    assert_eq!(Store::open(&path).unwrap().folders().unwrap(), [Folder { account: "a".into(), ..folder("X", FolderKind::Other) }]);
     std::fs::write(&path, "not a database, for sure").unwrap();
     assert!(Store::open(&path).unwrap().folders().unwrap().is_empty());
 }

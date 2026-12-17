@@ -1,53 +1,22 @@
 //! A line of a page cut into the pieces its highlighting shows: headlines (their
-//! stars, TODO keyword, tags), links (their brackets, target and text), emphasis,
+//! stars, tags), links (their brackets, target and text), emphasis,
 //! tags, tables, Markdown code, quotes and rules. Each piece has the class the
 //! window's stylesheet draws (`h1`, `link-t`, `em-b`, `mk`…); the window writes
 //! them as HTML, the terminal as colours: the same reading of the text in both.
 
-use crate::links::{Found, Kind, LinkSyntax};
-use crate::{Format, TagSyntax, TodoKeywords};
+use crate::links::{Found, Kind};
+use crate::Format;
 
 mod paragraph;
 mod runs;
 pub use paragraph::lines;
 pub use runs::{runs, Marks, Run};
 
-/// Whether a link target leads nowhere.
-pub type Broken<'a> = Box<dyn Fn(&str) -> bool + 'a>;
-
-/// What drawing a page depends on.
-pub struct Draw<'a> {
-    pub format: Format,
-    /// How `#tags`, `:tags:` and links are read, for that format.
-    pub tags: TagSyntax,
-    /// The TODO keywords drawn on headlines (`None` when they are off).
-    pub todo: Option<TodoKeywords>,
-    /// Whether a link target leads nowhere, when such links are marked.
-    pub broken: Option<Broken<'a>>,
-}
-
-impl Draw<'_> {
-    pub fn new(format: Format, tags: TagSyntax) -> Self {
-        Self { format, tags, todo: None, broken: None }
-    }
-
-    /// The links not of org-mode read in the page.
-    fn links(&self) -> LinkSyntax {
-        self.tags.links(self.format)
-    }
-
-    /// Class of a link to `target`.
-    fn link_class(&self, target: &str) -> &'static str {
-        if self.broken.as_ref().is_some_and(|f| f(target)) { "link broken" } else { "link" }
-    }
-}
-
-/// A piece of a line: text, or a span of a class holding pieces (`data`: the
-/// target a link leads to when it is not the one written).
+/// A piece of a line: text, or a span of a class holding pieces.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
     Text(String),
-    Span { class: String, data: Option<String>, children: Vec<Node> },
+    Span { class: String, children: Vec<Node> },
 }
 
 fn text(s: impl Into<String>) -> Node {
@@ -55,7 +24,7 @@ fn text(s: impl Into<String>) -> Node {
 }
 
 fn span(class: impl Into<String>, children: Vec<Node>) -> Node {
-    Node::Span { class: class.into(), data: None, children }
+    Node::Span { class: class.into(), children }
 }
 
 fn span_text(class: &str, s: impl Into<String>) -> Node {
@@ -63,24 +32,18 @@ fn span_text(class: &str, s: impl Into<String>) -> Node {
 }
 
 /// The line `line` of a page (no table drawn whole, no code block: see
-/// `code_lines`, `table_heads`) cut into its pieces; `lines` reads a whole page.
-pub fn line(line: &str, d: &Draw) -> Vec<Node> {
+/// `code_lines`) cut into its pieces; `lines` reads a whole page.
+pub fn line(line: &str, format: Format) -> Vec<Node> {
     let chars: Vec<char> = line.chars().collect();
     let part = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
 
     // Headline: its stars (`#` in Markdown)
-    let format = d.format;
     let mark = format.heading_mark();
     if let Some(stars) = format.heading_level(&chars) {
         let level = stars.min(6);
-        // `TODO`, `DONE`…: drawn on their own, the title after them
-        let keyword = d.todo.as_ref().and_then(|k| k.keyword(&chars, format));
-        let (keyword_node, title_start) = match keyword {
-            Some(k) => (Some(span_text(if k.done { "done" } else { "todo" }, part(k.start, k.end))), k.end),
-            None => (None, (stars + 1).min(chars.len())),
-        };
-        let (title, tag_nodes) = match crate::hashtags::headline_tags_range(&chars, d.tags.org) {
-            Some((a, b)) if a >= title_start => (part(title_start, a), vec![span("tags", tag_links(&part(a, b), d)), text(part(b, chars.len()))]),
+        let title_start = (stars + 1).min(chars.len());
+        let (title, tags) = match crate::hashtags::headline_tags_range(&chars) {
+            Some((a, b)) if a >= title_start => (part(title_start, a), vec![span("tags", tag_nodes(&part(a, b))), text(part(b, chars.len()))]),
             _ => (part(title_start, chars.len()), vec![]),
         };
         // The stars before the last, hidden when the setting asks it
@@ -89,18 +52,16 @@ pub fn line(line: &str, d: &Draw) -> Vec<Node> {
         star_nodes.push(text(mark.to_string()));
         let mut children = vec![span("h-stars", star_nodes)];
         if stars < chars.len() { children.push(text(" ")); }
-        children.extend(keyword_node);
-        children.extend(inline(&title, d));
-        children.extend(tag_nodes);
-        let done = if keyword.is_some_and(|k| k.done) { " h-done" } else { "" };
-        return vec![span(format!("h{level}{done}"), children)];
+        children.extend(inline(&title, format));
+        children.extend(tags);
+        return vec![span(format!("h{level}"), children)];
     }
 
-    if format == Format::Markdown { return markdown_line(line, d); }
+    if format == Format::Markdown { return markdown_line(line, format); }
 
     // `#+FILETAGS: :a:b:`
     if let Some(v) = crate::hashtags::filetags_value_start(&chars) {
-        return vec![span_text("kw", part(0, v)), span("tags", tag_links(&part(v, chars.len()), d))];
+        return vec![span_text("kw", part(0, v)), span("tags", tag_nodes(&part(v, chars.len())))];
     }
 
     // `#+TITLE: …`, `#+DATE: …` (any keyword): the keyword dimmed, the value as text
@@ -110,7 +71,7 @@ pub fn line(line: &str, d: &Draw) -> Vec<Node> {
     if let Some(n) = name.filter(|&n| n > 0 && chars.get(indent + 2 + n) == Some(&':')) {
         let end = indent + 3 + n;
         let mut out = vec![span_text("kw", part(0, end))];
-        out.extend(inline(&part(end, chars.len()), d));
+        out.extend(inline(&part(end, chars.len()), format));
         return out;
     }
 
@@ -119,33 +80,31 @@ pub fn line(line: &str, d: &Draw) -> Vec<Node> {
         return vec![span_text("tbl", line)];
     }
 
-    inline(line, d)
+    inline(line, format)
 }
 
-/// Org-mode tags (`:a:b:`), each a link to its page (when they are links); the
-/// separators as they are.
-fn tag_links(s: &str, d: &Draw) -> Vec<Node> {
-    let org = d.tags.org;
+/// Org-mode tags (`:a:b:`), the separators as they are.
+fn tag_nodes(s: &str) -> Vec<Node> {
     let mut out = vec![];
     let mut word = String::new();
     let flush = |word: &mut String, out: &mut Vec<Node>| {
         if word.is_empty() { return; }
-        out.push(if org.links { span_text("tag-t", word.as_str()) } else { text(word.as_str()) });
+        out.push(span_text("tag-t", word.as_str()));
         word.clear();
     };
     for c in s.chars() {
-        if org.is_tag_char(c) { word.push(c); } else { flush(&mut word, &mut out); out.push(text(c.to_string())); }
+        if crate::hashtags::is_tag_char(c) { word.push(c); } else { flush(&mut word, &mut out); out.push(text(c.to_string())); }
     }
     flush(&mut word, &mut out);
     merge(out)
 }
 
 /// The inline markup of a piece of text (links, emphasis, tags…), as in a paragraph.
-pub fn inline(s: &str, d: &Draw) -> Vec<Node> {
+pub fn inline(s: &str, format: Format) -> Vec<Node> {
     let chars: Vec<char> = s.chars().collect();
     let mut out = vec![];
     let mut i = 0;
-    let md = d.format == Format::Markdown;
+    let md = format == Format::Markdown;
     while i < chars.len() {
         // A timestamp `<2026-11-24 Tue 14:05 +1w>` (`[…]` inactive), in both formats
         if matches!(chars[i], '<' | '[') && let Some((a, b, _)) = crate::edit::stamp_around(&chars, i) && a == i {
@@ -154,26 +113,20 @@ pub fn inline(s: &str, d: &Draw) -> Vec<Node> {
             continue;
         }
         // A footnote `[fn:1]`, `[^1]` (`fn-def` starting its definition)
-        if chars[i] == '[' && let Some(n) = crate::footnotes::at(&chars, i, d.format) {
+        if chars[i] == '[' && let Some(n) = crate::footnotes::at(&chars, i, format) {
             out.push(span_text(if n.definition { "fn fn-def" } else { "fn" }, chars[i..n.end].iter().collect::<String>()));
             i = n.end;
             continue;
         }
         // A link `[[…]]` (and the extended ones: `[[a|b]]`, `[texte](Page.md)`)
-        if chars[i] == '[' && let Some(f) = link_on_line(&chars, i, d) {
-            out.push(link(&chars, &f, d));
+        if chars[i] == '[' && let Some(f) = link_on_line(&chars, i, format) {
+            out.push(link(&chars, &f, format));
             i = f.end;
-            continue;
-        }
-        // #hashtag (in both formats)
-        if chars[i] == '#' && let Some((tag, end)) = crate::hashtags::hashtag_at(&chars, i, d.tags.hashtags) {
-            out.push(span("link", vec![text("#"), span_text("link-t", tag)]));
-            i = end;
             continue;
         }
         // Markdown: `code`, **bold**, __bold__, *italic*, _italic_, ~~struck~~
         if md {
-            if let Some((node, len)) = inline_markup(&chars, i, d) {
+            if let Some((node, len)) = inline_markup(&chars, i, format) {
                 out.push(node);
                 i += len;
                 continue;
@@ -183,8 +136,8 @@ pub fn inline(s: &str, d: &Draw) -> Vec<Node> {
             continue;
         }
         // :tag: in the text
-        if chars[i] == ':' && d.tags.org.links && let Some((_, end)) = crate::hashtags::text_tags_at(&chars, i, d.tags.org) {
-            out.push(span("tags", tag_links(&chars[i..end].iter().collect::<String>(), d)));
+        if chars[i] == ':' && let Some((_, end)) = crate::hashtags::text_tags_at(&chars, i) {
+            out.push(span("tags", tag_nodes(&chars[i..end].iter().collect::<String>())));
             i = end;
             continue;
         }
@@ -196,7 +149,7 @@ pub fn inline(s: &str, d: &Draw) -> Vec<Node> {
             '_' => Some("em-u"),
             _ => None,
         };
-        if let Some(class) = emphasis && let Some((node, len)) = em(&chars, i, chars[i], class, d) {
+        if let Some(class) = emphasis && let Some((node, len)) = em(&chars, i, chars[i], class, format) {
             out.push(node);
             i += len;
             continue;
@@ -243,13 +196,13 @@ fn merge(nodes: Vec<Node>) -> Vec<Node> {
 }
 
 /// The link starting at `start`, if one does: closed on its line, as following a link reads it.
-fn link_on_line(chars: &[char], start: usize, d: &Draw) -> Option<Found> {
-    crate::links::link_starting(chars, start, d.links()).filter(|f| !chars[start..f.end].contains(&'\n'))
+fn link_on_line(chars: &[char], start: usize, format: Format) -> Option<Found> {
+    crate::links::link_starting(chars, start, format).filter(|f| !chars[start..f.end].contains(&'\n'))
 }
 
 /// The length of that link (to skip it).
-fn link_len(chars: &[char], start: usize, d: &Draw) -> Option<usize> {
-    link_on_line(chars, start, d).map(|f| f.end - start)
+fn link_len(chars: &[char], start: usize, format: Format) -> Option<usize> {
+    link_on_line(chars, start, format).map(|f| f.end - start)
 }
 
 /// Whether org-mode lets an emphasis open at `start`: after a space or punctuation.
@@ -263,44 +216,42 @@ pub fn emphasis_closes(chars: &[char], end: usize) -> bool {
 }
 
 /// The link found: its target (`link-t`) and text (`link-d`), the markup around
-/// them (`mk`); the target it leads to in `data` when it is not the one written
-/// (`[[Page|texte]]`, `[texte](Ma%20page.md)`).
-fn link(chars: &[char], f: &Found, d: &Draw) -> Node {
+/// them (`mk`).
+fn link(chars: &[char], f: &Found, format: Format) -> Node {
     let part = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
-    let (written, children) = match f.kind {
+    let children = match f.kind {
         Kind::Org => {
             let inner_end = f.end - 2;
             let split = (f.start + 2..inner_end).find(|&j| chars[j] == ']' && chars[j + 1] == '[')
                 .map(|j| (j, 2))
-                .or_else(|| d.links().pipe.then(|| (f.start + 2..inner_end).find(|&j| chars[j] == '|').map(|j| (j, 1))).flatten());
+                .or_else(|| (format == Format::Markdown).then(|| (f.start + 2..inner_end).find(|&j| chars[j] == '|').map(|j| (j, 1))).flatten());
             match split {
-                Some((j, n)) => (part(f.start + 2, j), vec![
+                Some((j, n)) => vec![
                     span("mk", vec![text("[["), span_text("link-t", part(f.start + 2, j)), text(part(j, j + n))]),
                     span_text("link-d", part(j + n, inner_end)),
                     span_text("mk", "]]"),
-                ]),
-                None => (part(f.start + 2, inner_end), vec![
+                ],
+                None => vec![
                     span_text("mk", "[["), span_text("link-t", part(f.start + 2, inner_end)), span_text("mk", "]]"),
-                ]),
+                ],
             }
         }
         Kind::Markdown => {
             let close = (f.start + 1..f.end).find(|&j| chars[j] == ']' && chars.get(j + 1) == Some(&'(')).unwrap_or(f.start);
-            (String::new(), vec![
+            vec![
                 span_text("mk", "["),
                 span_text("link-d", part(f.start + 1, close)),
                 span("mk", vec![text("]("), span_text("link-t", part(close + 2, f.end - 1)), text(")")]),
-            ])
+            ]
         }
     };
-    let data = (written.trim() != f.target).then(|| f.target.clone());
-    Node::Span { class: d.link_class(&f.target).to_string(), data, children }
+    span("link", children)
 }
 
 /// Org-mode emphasis opening with `delim` at `start` (`*gras*`): its node and
 /// the chars it takes. It may close on the next line, no further (as in org-mode),
 /// and then only where org-mode reads it: `a_b` and `c_d` are no emphasis.
-fn em(chars: &[char], start: usize, delim: char, class: &str, d: &Draw) -> Option<(Node, usize)> {
+fn em(chars: &[char], start: usize, delim: char, class: &str, format: Format) -> Option<(Node, usize)> {
     if start + 2 >= chars.len() { return None; }
     let next = chars[start + 1];
     if next.is_whitespace() || next == delim { return None; }
@@ -312,14 +263,14 @@ fn em(chars: &[char], start: usize, delim: char, class: &str, d: &Draw) -> Optio
             next_line = true;
         }
         // A link inside is drawn as a link: its target may hold the delimiter (`/[[a/b]]/`)
-        if chars[i] == '[' && let Some(len) = link_len(chars, i, d) {
+        if chars[i] == '[' && let Some(len) = link_len(chars, i, format) {
             i += len;
             continue;
         }
         if chars[i] == delim && !chars[i - 1].is_whitespace() && i > start + 1 && (!next_line || emphasis_closes(chars, i)) {
             let inner: String = chars[start + 1..i].iter().collect();
             let mut children = vec![span_text("mk", delim.to_string())];
-            children.extend(inline(&inner, d));
+            children.extend(inline(&inner, format));
             children.push(span_text("mk", delim.to_string()));
             return Some((span(class, children), i + 1 - start));
         }
@@ -391,32 +342,15 @@ pub fn block_lines(lines: &[&str]) -> std::collections::HashMap<usize, &'static 
     out
 }
 
-/// Lines that are table headers: in a table, the rows above its first rule
-/// (`|---+---|`), as org-mode draws them (class `tbl tbl-head`).
-pub fn table_heads(lines: &[&str]) -> std::collections::HashSet<usize> {
-    let is_table = |l: &str| l.trim_start().starts_with('|');
-    let mut heads = std::collections::HashSet::new();
-    let mut n = 0;
-    while n < lines.len() {
-        if !is_table(lines[n]) { n += 1; continue; }
-        let start = n;
-        while n < lines.len() && is_table(lines[n]) { n += 1; }
-        if let Some(rule) = (start..n).find(|&i| crate::table::is_rule(lines[i])) {
-            heads.extend(start..rule);
-        }
-    }
-    heads
-}
-
 /// A line of a Markdown page that is no headline: a rule (`---`), a quote
 /// (`> `), a table line, a checkbox, or a paragraph line.
-fn markdown_line(line: &str, d: &Draw) -> Vec<Node> {
+fn markdown_line(line: &str, format: Format) -> Vec<Node> {
     let t = line.trim();
     if is_rule_line(t) {
         return vec![span_text("kw", line)];
     }
     if line.trim_start().starts_with('>') {
-        return vec![span("md-quote", inline(line, d))];
+        return vec![span("md-quote", inline(line, format))];
     }
     if line.trim_start().starts_with('|') {
         return vec![span_text("tbl", line)];
@@ -426,28 +360,28 @@ fn markdown_line(line: &str, d: &Draw) -> Vec<Node> {
     if let Some((at, done)) = crate::todo::checkbox(&chars) {
         let part = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
         let mut out = vec![text(part(0, at - 1)), span_text(if done { "done" } else { "todo" }, part(at - 1, at + 2))];
-        out.extend(inline(&part(at + 2, chars.len()), d));
+        out.extend(inline(&part(at + 2, chars.len()), format));
         return merge(out);
     }
-    inline(line, d)
+    inline(line, format)
 }
 
 /// The inline Markdown markup opening at `i`, and the chars it takes.
-fn inline_markup(chars: &[char], i: usize, d: &Draw) -> Option<(Node, usize)> {
-    if chars[i] == '`' && let Some(len) = closing(chars, i, &['`'], true, d) {
+fn inline_markup(chars: &[char], i: usize, format: Format) -> Option<(Node, usize)> {
+    if chars[i] == '`' && let Some(len) = closing(chars, i, &['`'], true, format) {
         return Some((span_text("md-code", chars[i..i + len].iter().collect::<String>()), len));
     }
     const DELIMS: [(&[char], &str); 5] =
         [(&['*', '*'], "em-b"), (&['_', '_'], "em-b"), (&['~', '~'], "em-s"), (&['*'], "em-i"), (&['_'], "em-i")];
     let found = matches!(chars[i], '*' | '_' | '~').then(|| DELIMS.into_iter()
         .filter(|(m, _)| chars[i..].starts_with(m))
-        .find_map(|(m, class)| closing(chars, i, m, false, d).map(|len| (m, class, len)))).flatten();
+        .find_map(|(m, class)| closing(chars, i, m, false, format).map(|len| (m, class, len)))).flatten();
     let (m, class, len) = found?;
     let n = m.len();
     let inner: String = chars[i + n..i + len - n].iter().collect();
     let m: String = m.iter().collect();
     let mut children = vec![span_text("mk", m.as_str())];
-    children.extend(inline(&inner, d));
+    children.extend(inline(&inner, format));
     children.push(span_text("mk", m));
     Some((span(class, children), len))
 }
@@ -455,14 +389,14 @@ fn inline_markup(chars: &[char], i: usize, d: &Draw) -> Option<(Node, usize)> {
 /// The Markdown markup `delim` opening at `start` (not followed by a space, not
 /// inside a word for `_`): the length up to its closing `delim` (not after a
 /// space) included. `verbatim`: nothing inside is markup.
-fn closing(chars: &[char], start: usize, delim: &[char], verbatim: bool, d: &Draw) -> Option<usize> {
+fn closing(chars: &[char], start: usize, delim: &[char], verbatim: bool, format: Format) -> Option<usize> {
     let n = delim.len();
     let open = start + n;
     if open >= chars.len() || chars[open].is_whitespace() { return None; }
     if delim[0] == '_' && start > 0 && chars[start - 1].is_alphanumeric() { return None; }
     let mut i = open;
     while i + n <= chars.len() {
-        if !verbatim && chars[i] == '[' && let Some(len) = link_len(chars, i, d) {
+        if !verbatim && chars[i] == '[' && let Some(len) = link_len(chars, i, format) {
             i += len;
             continue;
         }

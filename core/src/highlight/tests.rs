@@ -4,61 +4,59 @@ use super::*;
 fn html(nodes: &[Node]) -> String {
     nodes.iter().map(|n| match n {
         Node::Text(t) => t.clone(),
-        Node::Span { class, data, children } => format!("<{class}{}>{}</>", data.as_ref().map(|d| format!(" →{d}")).unwrap_or_default(), html(children)),
+        Node::Span { class, children } => format!("<{class}>{}</>", html(children)),
     }).collect()
 }
 
 #[test]
 fn a_headline_in_pieces() {
-    let d = Draw { todo: Some(TodoKeywords::parse("TODO | DONE")), ..Draw::new(Format::Org, crate::Hashtags::Off.into()) };
-    assert_eq!(html(&line("** TODO Écrire *vite* :a:", &d)),
-        "<h2><h-stars><h-lead>*</>*</> <todo>TODO</> Écrire <em-b><mk>*</>vite<mk>*</></> <tags>:<tag-t>a</>:</></>");
+    let d = Format::Org;
+    assert_eq!(html(&line("** Écrire *vite* :a:", d)),
+        "<h2><h-stars><h-lead>*</>*</> Écrire <em-b><mk>*</>vite<mk>*</></> <tags>:<tag-t>a</>:</></>");
 }
 
 #[test]
 fn links_in_pieces() {
-    let broken = |t: &str| t == "Rien";
-    let d = Draw { broken: Some(Box::new(broken)), ..Draw::new(Format::Org, crate::Hashtags::Off.into()) };
-    assert_eq!(html(&line("voir [[Page][texte]] [[Rien]]", &d)),
-        "voir <link><mk>[[<link-t>Page</>][</><link-d>texte</><mk>]]</></> <link broken><mk>[[</><link-t>Rien</><mk>]]</></>");
-    let md = Draw::new(Format::Markdown, crate::Hashtags::Off.into());
-    assert_eq!(html(&line("[t](Ma%20page.md) `x`", &md)),
-        "<link →Ma page.md><mk>[</><link-d>t</><mk>](<link-t>Ma%20page.md</>)</></> <md-code>`x`</>");
+    let d = Format::Org;
+    assert_eq!(html(&line("voir [[Page][texte]] [[Rien]]", d)),
+        "voir <link><mk>[[<link-t>Page</>][</><link-d>texte</><mk>]]</></> <link><mk>[[</><link-t>Rien</><mk>]]</></>");
+    let md = Format::Markdown;
+    assert_eq!(html(&line("[t](Ma%20page.md) `x`", md)),
+        "<link><mk>[</><link-d>t</><mk>](<link-t>Ma%20page.md</>)</></> <md-code>`x`</>");
 }
 
 #[test]
 fn footnotes_in_pieces() {
-    let d = Draw::new(Format::Org, crate::Hashtags::Off.into());
-    assert_eq!(html(&line("Voir[fn:1].", &d)), "Voir<fn>[fn:1]</>.");
-    assert_eq!(html(&line("[fn:1] La *note*", &d)), "<fn fn-def>[fn:1]</> La <em-b><mk>*</>note<mk>*</></>");
-    let md = Draw::new(Format::Markdown, crate::Hashtags::Off.into());
-    assert_eq!(html(&line("[^1]: Note[^2]", &md)), "<fn fn-def>[^1]:</> Note<fn>[^2]</>");
+    let d = Format::Org;
+    assert_eq!(html(&line("Voir[fn:1].", d)), "Voir<fn>[fn:1]</>.");
+    assert_eq!(html(&line("[fn:1] La *note*", d)), "<fn fn-def>[fn:1]</> La <em-b><mk>*</>note<mk>*</></>");
+    let md = Format::Markdown;
+    assert_eq!(html(&line("[^1]: Note[^2]", md)), "<fn fn-def>[^1]:</> Note<fn>[^2]</>");
 }
 
 #[test]
 fn timestamps_in_pieces() {
-    let d = Draw::new(Format::Org, crate::Hashtags::Off.into());
-    assert_eq!(html(&line("- <2026-11-24 Tue 14:05-15:00 +1w> [[P]] [2026-11-24 mar.]", &d)),
+    let d = Format::Org;
+    assert_eq!(html(&line("- <2026-11-24 Tue 14:05-15:00 +1w> [[P]] [2026-11-24 mar.]", d)),
         "- <ts><mk><</><ts-date>2026-11-24</> <ts-day>Tue</> <ts-time>14:05-15:00</> <ts-rest>+1w</><mk>></></> \
          <link><mk>[[</><link-t>P</><mk>]]</></> <ts ts-off><mk>[</><ts-date>2026-11-24</> <ts-day>mar.</><mk>]</></>");
-    let md = Draw::new(Format::Markdown, crate::Hashtags::Off.into());
-    assert!(html(&line("# a <2026-11-24>", &md)).contains("<ts><mk><</><ts-date>2026-11-24</><mk>></></>"));
+    let md = Format::Markdown;
+    assert!(html(&line("# a <2026-11-24>", md)).contains("<ts><mk><</><ts-date>2026-11-24</><mk>></></>"));
 }
 
 #[test]
 fn dates_with_slashes_are_not_italic() {
-    let d = Draw::new(Format::Org, crate::Hashtags::Off.into());
+    let d = Format::Org;
     for date in ["le 12/05/26", "12/05/2026", "(2026/05/12)", "du 12/05/2026 au 13/06/2026"] {
-        assert_eq!(html(&line(date, &d)), date);
+        assert_eq!(html(&line(date, d)), date);
     }
-    assert_eq!(html(&line("*/vu/* le 12/05/26", &d)), "<em-b><mk>*</><em-i><mk>/</>vu<mk>/</></><mk>*</></> le 12/05/26");
+    assert_eq!(html(&line("*/vu/* le 12/05/26", d)), "<em-b><mk>*</><em-i><mk>/</>vu<mk>/</></><mk>*</></> le 12/05/26");
 }
 
 #[test]
 fn emphasis_over_several_lines() {
     let page = |text: &str, format| {
-        let d = Draw::new(format, crate::Hashtags::Off.into());
-        let cut = lines(&text.split('\n').collect::<Vec<_>>(), &d, |_| false);
+        let cut = lines(&text.split('\n').collect::<Vec<_>>(), format, |_| false);
         cut.iter().map(|l| html(l)).collect::<Vec<_>>().join("\n")
     };
     let md = |t: &str| page(t, Format::Markdown);
@@ -86,17 +84,12 @@ fn emphasis_over_several_lines() {
 
 #[test]
 fn markdown_lines() {
-    let md = Draw::new(Format::Markdown, crate::Hashtags::Off.into());
-    assert_eq!(html(&line("---", &md)), "<kw>---</>");
-    assert_eq!(html(&line("- [x] fait", &md)), "- <done>[x]</> fait");
-    let lines = ["| a |", "|---|", "| b |"];
-    assert_eq!(table_heads(&lines).into_iter().collect::<Vec<_>>(), [0]);
+    let md = Format::Markdown;
+    assert_eq!(html(&line("---", md)), "<kw>---</>");
+    assert_eq!(html(&line("- [x] fait", md)), "- <done>[x]</> fait");
     let text = "---\ntitle: x\n---\n```\ncode\n```\nfin";
     let code = code_lines(&text.split('\n').collect::<Vec<_>>(), text);
     assert_eq!((code.get(&1), code.get(&4), code.get(&6)), (Some(&"kw"), Some(&"md-code"), None));
-    // `#tags` are links in Markdown too, next to its emphasis
-    let tags = Draw::new(Format::Markdown, crate::Hashtags::Dashes.into());
-    assert_eq!(html(&line("un #mon_tag *ok*", &tags)), "un <link>#<link-t>mon_tag</></> <em-i><mk>*</>ok<mk>*</></>");
 }
 
 #[test]

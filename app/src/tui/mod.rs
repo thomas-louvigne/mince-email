@@ -49,14 +49,7 @@ pub fn run(engine: Arc<Engine>, events: Receiver<Event>) -> std::io::Result<()> 
                 }
                 draw = true;
             }
-            if saved.elapsed() > AUTOSAVE { app.save_draft(); saved = Instant::now(); }
-            if let Some(path) = app.to_edit.take() {
-                terminal::restore();
-                let edited = edit(&path);
-                terminal = terminal::init();
-                app.edited(edited);
-                draw = true;
-            }
+            if saved.elapsed() > AUTOSAVE { if !app.editing_file() { app.save_draft(); } saved = Instant::now(); }
             if let Some(text) = app.clipboard.take() { terminal::copy(&text)?; }
         }
         Ok(())
@@ -66,17 +59,6 @@ pub fn run(engine: Arc<Engine>, events: Receiver<Event>) -> std::io::Result<()> 
     if app.running > 0 { println!("{}", app.t("sending")); }
     if !app.engine.finish_sending() { eprintln!("{}. {}", app.t("not_sent_title"), app.t("not_sent_body")); }
     result
-}
-
-/// The file opened in the editor of the user, until it is closed.
-fn edit(path: &std::path::Path) -> std::io::Result<()> {
-    let editor = ["VISUAL", "EDITOR"].iter().find_map(|v| std::env::var(v).ok().filter(|v| !v.trim().is_empty())).unwrap_or_else(|| "nano".into());
-    // It may hold options: `emacs -nw`
-    let mut words = editor.split_whitespace();
-    let program = words.next().unwrap_or("nano");
-    let wrong = |e: String| std::io::Error::other(format!("{editor} : {e}"));
-    let status = std::process::Command::new(program).args(words).arg(path).status().map_err(|e| wrong(e.to_string()))?;
-    if status.success() { Ok(()) } else { Err(wrong(status.to_string())) }
 }
 
 #[cfg(test)]

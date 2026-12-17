@@ -17,11 +17,6 @@ pub fn html(text: &str, format: Format) -> String {
     format!("{}{}", doc.body(&lines), doc.footnotes())
 }
 
-/// The links read in a mail of `format`.
-fn links_of(format: Format) -> place::LinkSyntax {
-    if format == Format::Markdown { place::LinkSyntax::ALL } else { place::LinkSyntax::NONE }
-}
-
 /// `lines` without the definitions of footnotes (a marker starting a line, and
 /// the lines after it up to a blank one) nor org-mode's `Footnotes` headline;
 /// the definitions apart, by label.
@@ -374,7 +369,7 @@ impl Doc {
     /// The link at `start`: its target as org-mode writes it (`Page::*Titre`), its
     /// description, and where it ends; the extended ones too when they are read.
     fn link_at(&self, chars: &[char], start: usize) -> Option<(String, Option<String>, usize)> {
-        let f = place::link_starting(chars, start, links_of(self.format))?;
+        let f = place::link_starting(chars, start, self.format)?;
         let text = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
         let desc = match f.kind {
             place::Kind::Org => (f.start + 2..f.end - 2).find(|&j| chars[j] == ']' && chars[j + 1] == '[')

@@ -1,22 +1,22 @@
 //! The lines of a page cut into pieces, those of a paragraph read together: an
 //! emphasis opened on a line may close on another (`**gras` / `suite**`).
 
-use super::{line, Draw, Node};
+use super::{line, Node};
 use crate::{motion, Format};
 
 /// Each of `lines` cut into its pieces, as `line` does. The lines `alone` tells
 /// are left empty: the caller draws them its own way (code, table…).
-pub fn lines(lines: &[&str], d: &Draw, alone: impl Fn(usize) -> bool) -> Vec<Vec<Node>> {
+pub fn lines(lines: &[&str], format: Format, alone: impl Fn(usize) -> bool) -> Vec<Vec<Node>> {
     let mut out: Vec<Vec<Node>> = Vec::with_capacity(lines.len());
-    let code = if d.format == Format::Org { code_blocks(lines) } else { vec![false; lines.len()] };
-    let kind = |n: usize| if alone(n) || code[n] { Kind::Other } else { kind(lines[n], d.format) };
+    let code = if format == Format::Org { code_blocks(lines) } else { vec![false; lines.len()] };
+    let kind = |n: usize| if alone(n) || code[n] { Kind::Other } else { kind(lines[n], format) };
     while out.len() < lines.len() {
         let n = out.len();
         if alone(n) { out.push(vec![]); continue; }
         let next = match kind(n) { Kind::Other => None, Kind::Item => Some(Kind::Text), k => Some(k) };
         let mut end = n + 1;
         while end < lines.len() && next == Some(kind(end)) { end += 1; }
-        if end == n + 1 { out.push(line(lines[n], d)); } else { out.extend(split(line(&lines[n..end].join("\n"), d))); }
+        if end == n + 1 { out.push(line(lines[n], format)); } else { out.extend(split(line(&lines[n..end].join("\n"), format))); }
     }
     out
 }
@@ -68,8 +68,8 @@ fn split(nodes: Vec<Node>) -> Vec<Vec<Node>> {
     for node in nodes {
         let parts: Vec<Option<Node>> = match node {
             Node::Text(t) => t.split('\n').map(|t| (!t.is_empty()).then(|| Node::Text(t.to_string()))).collect(),
-            Node::Span { class, data, children } => split(children).into_iter()
-                .map(|children| (!children.is_empty()).then(|| Node::Span { class: class.clone(), data: data.clone(), children })).collect(),
+            Node::Span { class, children } => split(children).into_iter()
+                .map(|children| (!children.is_empty()).then(|| Node::Span { class: class.clone(), children })).collect(),
         };
         for (k, part) in parts.into_iter().enumerate() {
             if k > 0 { out.push(vec![]); }

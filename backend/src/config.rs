@@ -5,6 +5,7 @@ use crate::{Error, Result};
 use mince_core::account::Account;
 use mince_core::i18n::{language, Texts};
 use mince_core::keybindings::{Keybindings, ProfileFile, PRESETS};
+use mince_core::wire::ConfigFile;
 use mince_core::Settings;
 use std::path::{Path, PathBuf};
 
@@ -50,6 +51,11 @@ impl Files {
         match read(&self.0.join("settings.yaml")) { Ok(text) => Settings::read(&text), Err(e) => (Settings::default(), Some(e.to_string())) }
     }
 
+    /// The settings and the accounts, when both files can be read: else nothing is written over them.
+    pub fn sound(&self) -> Result<(Settings, Vec<Account>)> {
+        match self.settings() { (s, None) => Ok((s, self.accounts()?)), (_, Some(wrong)) => Err(Error::Storage(format!("settings.yaml : {wrong}"))) }
+    }
+
     pub fn save_settings(&self, s: &Settings) -> Result<()> { write(&self.0.join("settings.yaml"), &s.write().map_err(Error::Storage)?) }
 
     /// The accounts. A file that can't be read is an error: an empty list
@@ -62,6 +68,18 @@ impl Files {
 
     pub fn save_accounts(&self, accounts: &[Account]) -> Result<()> { write(&self.0.join("accounts.yaml"), &yaml(accounts)?) }
 
+    /// What is wrong with `text` as the file `which`. An empty one is the defaults.
+    pub fn check(which: ConfigFile, text: &str) -> Result<()> {
+        if text.trim().is_empty() { return Ok(()); }
+        let wrong = match which {
+            ConfigFile::Settings => Settings::read(text).1,
+            ConfigFile::Accounts => serde_yaml_ng::from_str::<Vec<Account>>(text).err().map(|e| e.to_string()),
+            ConfigFile::Keybindings => serde_yaml_ng::from_str::<ProfileFile>(text).err().map(|e| e.to_string()),
+            ConfigFile::Theme => None,
+        };
+        wrong.map_or(Ok(()), |w| Err(Error::Storage(w)))
+    }
+
     /// The shortcuts of the profile `name`: built-in, or a file of `keybindings/`.
     pub fn keybindings(&self, name: &str) -> Keybindings {
         if PRESETS.contains(&name) { return Keybindings::preset(name); }
@@ -69,9 +87,10 @@ impl Files {
         file.map_or_else(Keybindings::default, |f| Keybindings::from_profile(&f))
     }
 
-    /// The profile `name` of the user's saved; the built-in ones do not change.
+    /// The profile `name` of the user's saved, unless its file can't be read; the built-in ones do not change.
     pub fn save_keybindings(&self, name: &str, kb: &Keybindings) -> Result<()> {
         let path = self.named("keybindings", name, "yaml").filter(|_| !PRESETS.contains(&name)).ok_or(Error::Config("error_profile_name"))?;
+        Self::check(ConfigFile::Keybindings, &read(&path)?)?;
         write(&path, &yaml(&kb.to_profile())?)
     }
 
@@ -106,7 +125,7 @@ impl Files {
 fn yaml<T: serde::Serialize + ?Sized>(value: &T) -> Result<String> { serde_yaml_ng::to_string(value).map_err(|e| Error::Storage(e.to_string())) }
 
 /// The text of a file, empty when there is none.
-fn read(path: &Path) -> Result<String> {
+pub fn read(path: &Path) -> Result<String> {
     match std::fs::read_to_string(path) {
         Ok(t) => Ok(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -150,6 +169,9 @@ mod tests {
         assert_eq!(f.keybindings("mine"), kb);
         assert_eq!(f.names("keybindings"), ["mine"]);
         assert_eq!(f.keybindings("gone"), Keybindings::default());
+        // One with a mistake is left to be repaired
+        write(&f.0.join("keybindings/mine.yaml"), "app: 3").unwrap();
+        assert!(f.save_keybindings("mine", &kb).is_err() && read(&f.0.join("keybindings/mine.yaml")).unwrap() == "app: 3");
         for bad in ["vi", "../x", "", ".x", "a/b"] { assert_eq!(f.save_keybindings(bad, &kb), Err(Error::Config("error_profile_name")), "{bad}"); }
     }
 

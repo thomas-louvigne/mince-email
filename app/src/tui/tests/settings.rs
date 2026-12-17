@@ -72,8 +72,16 @@ fn shortcuts_changed_in_a_profile_of_the_users() {
     b.press("Enter");
     assert_eq!((b.app.settings.keybindings.as_str(), b.app.kb.of("compose").to_vec()), ("custom", vec!["F7".to_string()]));
     assert!(b.dir.path().join("config/keybindings/custom.yaml").exists());
+    // A second one beside it, then taken away
+    b.press("a");
+    b.press("F4");
+    b.press("Enter");
+    assert_eq!(b.app.kb.of("compose"), ["F7", "F4"]);
+    b.sees(&["F7, F4"]);
+    b.press("Delete");
+    assert_eq!(b.app.kb.of("compose"), ["F7"]);
     // One already taken is refused
-    b.app.bind(Place::App, "search", vec!["F7".into()]);
+    b.app.bind(Place::App, "search", 0, "F7");
     assert!(b.app.status.1 && b.app.status.0.contains("New mail"));
     b.press("Escape");
     b.press("F7");
@@ -101,13 +109,40 @@ fn a_profile_chosen_and_a_file_to_edit() {
     b.press("Enter");
     assert_eq!(b.app.settings.keybindings, "emacs");
     b.press("e");
-    let path = b.app.to_edit.take().unwrap();
-    assert!(path.ends_with("keybindings/custom.yaml") && path.exists());
-    std::fs::write(b.dir.path().join("config/settings.yaml"), "language: en\nbeside: false").unwrap();
-    b.app.edited(Ok(()));
-    assert!(!b.app.settings.beside);
-    b.app.edited(Err(std::io::Error::other("vim")));
-    assert!(b.app.status.1);
+    b.sees(&["custom.yaml", "base: emacs"]);
+    // Nothing changed: closed with its tab, back to the settings
+    b.app.close_tab();
+    assert!(b.app.compose.is_none() && b.app.in_settings());
+}
+
+#[test]
+fn the_settings_changed_as_text_in_a_tab() {
+    let mut b = bench();
+    to(&mut b, 1, "Language");
+    b.press("e");
+    b.sees(&["settings.yaml", "keybindings: classic"]);
+    let put = |b: &mut Bench, text: &str| { let e = &mut b.app.compose.as_mut().unwrap().editor; let all = e.text().len(); e.put(0, all, text); };
+    // One that can't be read is not written, and stays open unless given up
+    put(&mut b, "beside: [");
+    b.app.close_tab();
+    assert!(b.app.status.1 && b.app.compose.is_some() && b.app.settings.beside);
+    b.press("n");
+    assert!(b.app.compose.is_some());
+    put(&mut b, "language: en\nbeside: false");
+    b.press("ctrl+s");
+    assert!(!b.app.settings.beside && b.app.compose.is_some());
+    b.sees(&["settings.yaml saved."]);
+    // A mail can't be sent from there
+    b.press("ctrl+Enter");
+    assert!(b.app.compose.is_some());
+    put(&mut b, "beside: [");
+    b.app.new_mail();
+    assert!(b.app.editing_file());
+    b.press("y");
+    assert!(b.app.compose.is_none() && b.app.in_settings() && !b.app.settings.beside);
+    b.press("e");
+    b.app.new_mail();
+    assert!(b.app.compose.is_some() && !b.app.editing_file() && b.app.tabs.at() == 0);
 }
 
 #[test]

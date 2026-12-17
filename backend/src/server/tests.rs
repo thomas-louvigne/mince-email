@@ -105,6 +105,7 @@ fn folders_and_mails_are_read() {
     let folders = s.folders().unwrap();
     assert_eq!(folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["INBOX", "My trash"]);
     assert!(folders[1].attributes.contains(&"\\Trash".to_string()));
+    assert_eq!((folders[0].sign, s.validity("INBOX").unwrap()), (Some('/'), 42));
     let state = s.state("INBOX").unwrap();
     assert_eq!((state.validity, state.flags.len()), (42, 2));
     assert_eq!((state.flags[&3], state.flags[&7]), (Flags { seen: true, ..Flags::default() }, Flags { starred: true, answered: true, ..Flags::default() }));

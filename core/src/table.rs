@@ -3,6 +3,7 @@
 //! (`|-----|:---:|`), keeping the colons that align the columns.
 
 use crate::org::{line_end, line_start};
+use crate::Format;
 
 /// Where Tab / Shift+Tab takes the caret in a table.
 #[derive(Debug, PartialEq)]
@@ -53,7 +54,7 @@ impl Row {
 /// widest cell, a space on each side of the text, rules drawn across, columns
 /// of numbers to the right. Returns the lines and, for each data row, where
 /// each cell's text starts in its line.
-fn align(rows: &[Row], indent: &str) -> (Vec<String>, Vec<Vec<usize>>) {
+fn align(rows: &[Row], indent: &str, f: Format) -> (Vec<String>, Vec<Vec<usize>>) {
     let columns = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0).max(1);
     fn cell(r: &Row, c: usize) -> &str { r.cells.get(c).map_or("", String::as_str) }
     let width = |s: &str| s.chars().count();
@@ -74,7 +75,7 @@ fn align(rows: &[Row], indent: &str) -> (Vec<String>, Vec<Vec<usize>>) {
     let mut starts = Vec::new();
     for r in rows {
         if r.rule {
-            if crate::motion::format() == crate::Format::Markdown {
+            if f == Format::Markdown {
                 // Markdown: `|-----|:---:|`
                 let cells: Vec<String> = widths.iter().enumerate().map(|(c, &w)| {
                     let (left, right) = r.colons.get(c).copied().unwrap_or_default();
@@ -132,10 +133,10 @@ fn read_table(chars: &[char], pos: usize) -> Option<(usize, Vec<Row>, usize, usi
 
 /// The table `rows` aligned in place of `first..table_end`, the caret at the start
 /// of the cell `target` (row, column).
-fn aligned(chars: &[char], first: usize, table_end: usize, rows: &[Row], target: (usize, usize)) -> CellMove {
+fn aligned(chars: &[char], f: Format, first: usize, table_end: usize, rows: &[Row], target: (usize, usize)) -> CellMove {
     // The window's indentation under a headline (`INDENT`) kept, as spaces and tabs
     let indent: String = chars[first..].iter().take_while(|&&c| c == ' ' || c == '\t' || c == crate::motion::INDENT).collect();
-    let (lines, starts) = align(rows, &indent);
+    let (lines, starts) = align(rows, &indent, f);
     let text = lines.join("\n");
     let line_at: usize = lines[..target.0].iter().map(|l| l.chars().count() + 1).sum();
     let caret = first + line_at + starts[target.0][target.1];
@@ -152,7 +153,7 @@ fn empty_row() -> Row { Row { rule: false, colons: vec![], opens: vec![], cells:
 /// aligned again (see `align`), then the caret goes to the start of the next or
 /// previous cell; Tab past the last cell adds a row. `None` when `pos` is not in
 /// a table.
-pub fn move_cell(chars: &[char], pos: usize, forward: bool) -> Option<CellMove> {
+pub fn move_cell(chars: &[char], f: Format, pos: usize, forward: bool) -> Option<CellMove> {
     let (first, mut rows, here_row, table_end) = read_table(chars, pos)?;
     let columns = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0).max(1);
 
@@ -187,14 +188,14 @@ pub fn move_cell(chars: &[char], pos: usize, forward: bool) -> Option<CellMove> 
             (rows.len() - 1, 0)
         }
     };
-    Some(aligned(chars, first, table_end, &rows, target))
+    Some(aligned(chars, f, first, table_end, &rows, target))
 }
 
 /// Enter in a cell, as org-mode's `org-table-next-row`: the table aligned, the
 /// caret in the same column of the row below; with none below (the end of the
 /// table, a rule), a new row is put under this one. `None` (a plain new line)
 /// out of a table, on a rule, before the first `|` or after the last one.
-pub fn next_row(chars: &[char], pos: usize) -> Option<CellMove> {
+pub fn next_row(chars: &[char], f: Format, pos: usize) -> Option<CellMove> {
     let (first, mut rows, here_row, table_end) = read_table(chars, pos)?;
     let row = &rows[here_row];
     if row.rule { return None; }
@@ -206,7 +207,7 @@ pub fn next_row(chars: &[char], pos: usize) -> Option<CellMove> {
     let col = row.opens.iter().filter(|&&p| p < pos).count().saturating_sub(1);
     let below = here_row + 1;
     if rows.get(below).is_none_or(|r| r.rule) { rows.insert(below, empty_row()); }
-    Some(aligned(chars, first, table_end, &rows, (below, col)))
+    Some(aligned(chars, f, first, table_end, &rows, (below, col)))
 }
 
 /// Whether a line is a table line (`| a | b |`, `|---+---|`).
@@ -244,74 +245,73 @@ mod tests {
     fn tab_moves_between_cells() {
         let t: Vec<char> = "x\n| a | b |\n|---+---|\n| c | d |\ny".chars().collect();
         // Already aligned: the caret only moves. From "a" to "b", over the rule to "c"
-        assert_eq!(move_cell(&t, 4, true), Some(CellMove::Caret(8)));
-        assert_eq!(move_cell(&t, 8, true), Some(CellMove::Caret(24)));
-        assert_eq!(move_cell(&t, 26, false), Some(CellMove::Caret(8)));
-        assert_eq!(move_cell(&t, 4, false), Some(CellMove::Caret(4)));
+        assert_eq!(move_cell(&t, Format::Org, 4, true), Some(CellMove::Caret(8)));
+        assert_eq!(move_cell(&t, Format::Org, 8, true), Some(CellMove::Caret(24)));
+        assert_eq!(move_cell(&t, Format::Org, 26, false), Some(CellMove::Caret(8)));
+        assert_eq!(move_cell(&t, Format::Org, 4, false), Some(CellMove::Caret(4)));
         // Past the last cell: a new row
-        assert_eq!(move_cell(&t, 30, true), Some(CellMove::Edit {
+        assert_eq!(move_cell(&t, Format::Org, 30, true), Some(CellMove::Edit {
             from: 2, to: 31, text: "| a | b |\n|---+---|\n| c | d |\n|   |   |".into(), caret: 34,
         }));
-        assert_eq!(move_cell(&t, 0, true), None);
-        assert_eq!(move_cell(&t, 32, true), None);
+        assert_eq!(move_cell(&t, Format::Org, 0, true), None);
+        assert_eq!(move_cell(&t, Format::Org, 32, true), None);
     }
 
     #[test]
     fn enter_goes_to_the_cell_below() {
         let t: Vec<char> = "| a | b |\n| c | d |\n|---+---|\n| e | f |".chars().collect();
         // From "b" to "d", same column
-        assert_eq!(next_row(&t, 6), Some(CellMove::Caret(16)));
+        assert_eq!(next_row(&t, Format::Org, 6), Some(CellMove::Caret(16)));
         // A rule below "d": a new row between them, the caret in its second cell
-        assert_eq!(next_row(&t, 16), Some(CellMove::Edit {
+        assert_eq!(next_row(&t, Format::Org, 16), Some(CellMove::Edit {
             from: 0, to: 39, text: "| a | b |\n| c | d |\n|   |   |\n|---+---|\n| e | f |".into(), caret: 26,
         }));
         // The last row: a new row at the end, the table aligned
         let t: Vec<char> = "| aaa | b |\n| c |".chars().collect();
-        assert_eq!(next_row(&t, 14), Some(CellMove::Edit {
+        assert_eq!(next_row(&t, Format::Org, 14), Some(CellMove::Edit {
             from: 0, to: 17, text: "| aaa | b |\n| c   |   |\n|     |   |".into(), caret: 26,
         }));
         // A plain new line: after the last `|`, before the first, on a rule, out of a table
         let t: Vec<char> = "| a |\n|---|\nx".chars().collect();
-        assert_eq!(next_row(&t, 5), None);
-        assert_eq!(next_row(&t, 0), None);
-        assert_eq!(next_row(&t, 8), None);
-        assert_eq!(next_row(&t, 13), None);
+        assert_eq!(next_row(&t, Format::Org, 5), None);
+        assert_eq!(next_row(&t, Format::Org, 0), None);
+        assert_eq!(next_row(&t, Format::Org, 8), None);
+        assert_eq!(next_row(&t, Format::Org, 13), None);
     }
 
     #[test]
     fn the_indentation_under_a_headline_stays() {
         // The window indents the lines under `* Title` with `INDENT`s
         let t: Vec<char> = "\u{a0}\u{a0}| a | b |\n\u{a0}\u{a0}| c | d |".chars().collect();
-        assert_eq!(move_cell(&t, 4, true), Some(CellMove::Caret(8)));
-        assert_eq!(next_row(&t, 8), Some(CellMove::Caret(20)));
+        assert_eq!(move_cell(&t, Format::Org, 4, true), Some(CellMove::Caret(8)));
+        assert_eq!(next_row(&t, Format::Org, 8), Some(CellMove::Caret(20)));
     }
 
     #[test]
     fn tab_aligns_the_table() {
         // A space on each side of the text, the row closed, the columns as wide as their widest cell
         let t: Vec<char> = "|a|b\n| ccc | d |".chars().collect();
-        assert_eq!(move_cell(&t, 1, true), Some(CellMove::Edit {
+        assert_eq!(move_cell(&t, Format::Org, 1, true), Some(CellMove::Edit {
             from: 0, to: 16, text: "| a   | b |\n| ccc | d |".into(), caret: 8,
         }));
         // Numbers to the right
         let t: Vec<char> = "| x | 1 |\n| yy | 100 |".chars().collect();
-        let Some(CellMove::Edit { text, .. }) = move_cell(&t, 1, true) else { panic!() };
+        let Some(CellMove::Edit { text, .. }) = move_cell(&t, Format::Org, 1, true) else { panic!() };
         assert_eq!(text, "| x  |   1 |\n| yy | 100 |");
         // Short rows get the missing cells
         let t: Vec<char> = "| a | b |\n| c |".chars().collect();
-        let Some(CellMove::Edit { text, caret, .. }) = move_cell(&t, 12, true) else { panic!() };
+        let Some(CellMove::Edit { text, caret, .. }) = move_cell(&t, Format::Org, 12, true) else { panic!() };
         assert_eq!((text.as_str(), caret), ("| a | b |\n| c |   |", 16));
     }
 
     #[test]
     fn markdown_tables() {
-        let _md = crate::motion::FormatGuard::set(crate::Format::Markdown);
         let t: Vec<char> = "| Nom | Âge |\n| :-- | --: |\n| Léa | 7 |".chars().collect();
-        let Some(CellMove::Edit { text, .. }) = move_cell(&t, 2, true) else { panic!() };
+        let Some(CellMove::Edit { text, .. }) = move_cell(&t, Format::Markdown, 2, true) else { panic!() };
         assert_eq!(text, "| Nom | Âge |\n|:----|----:|\n| Léa |   7 |");
         // `|-` typed under the header becomes a Markdown rule
         let t: Vec<char> = "| a | bb |\n|-".chars().collect();
-        let Some(CellMove::Edit { text, .. }) = move_cell(&t, 13, true) else { panic!() };
+        let Some(CellMove::Edit { text, .. }) = move_cell(&t, Format::Markdown, 13, true) else { panic!() };
         assert_eq!(text, "| a | bb |\n|---|----|\n|   |    |");
     }
 
@@ -319,16 +319,16 @@ mod tests {
     fn tab_completes_a_rule() {
         // Under the header, nothing below: the rule, then a new row
         let t: Vec<char> = "| Nom | Âge |\n|-".chars().collect();
-        assert_eq!(move_cell(&t, 16, true), Some(CellMove::Edit {
+        assert_eq!(move_cell(&t, Format::Org, 16, true), Some(CellMove::Edit {
             from: 0, to: 16, text: "| Nom | Âge |\n|-----+-----|\n|     |     |".into(), caret: 30,
         }));
         // A row below: the caret goes to its first cell
         let t: Vec<char> = "| a | bb |\n|-\n| c | d |".chars().collect();
-        assert_eq!(move_cell(&t, 13, true), Some(CellMove::Edit {
+        assert_eq!(move_cell(&t, Format::Org, 13, true), Some(CellMove::Edit {
             from: 0, to: 23, text: "| a | bb |\n|---+----|\n| c | d  |".into(), caret: 24,
         }));
         // Shift+Tab on a rule: the last cell of the row above
-        let Some(CellMove::Edit { caret, .. }) = move_cell(&t, 13, false) else { panic!() };
+        let Some(CellMove::Edit { caret, .. }) = move_cell(&t, Format::Org, 13, false) else { panic!() };
         assert_eq!(caret, 6);
     }
 }

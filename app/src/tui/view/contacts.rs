@@ -2,7 +2,7 @@
 
 use super::{block, cut, selected, BOLD, DIM, HERE};
 use super::over::{form, PROMPT};
-use crate::tui::contacts::{About, Cards};
+use crate::tui::contacts::Cards;
 use crate::tui::input;
 use crate::tui::state::App;
 use mince_core::contact::{kind_text, Contact, Labeled};
@@ -25,9 +25,9 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
     let keys = ["write_to_contact", "new_contact", "edit_contact", "delete_contact", "find_contact", "contact_server"].map(|id| format!("{} {}", app.kb.of(id).first().map(|k| display(k)).unwrap_or_default(), app.t(&format!("action_{id}"))));
     f.render_widget(Paragraph::new(Line::styled(keys.join("  ·  "), DIM)).wrap(Wrap { trim: true }), help);
     if let Some(it) = &cards.form {
-        let title = if matches!(it.about, About::Contact(None, ..)) { "action_new_contact" } else { "action_edit_contact" };
-        let fields = it.fields.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.shown(i))).collect::<Vec<_>>();
-        form(f, app, &app.t(title), &fields, it.at, &app.t("form_help"));
+        let title = if it.id.is_none() { "action_new_contact" } else { "action_edit_contact" };
+        let fields = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.fields.shown(i))).collect::<Vec<_>>();
+        form(f, app, &app.t(title), &fields, it.fields.at, &app.t("form_help"));
     }
 }
 

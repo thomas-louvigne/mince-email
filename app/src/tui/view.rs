@@ -14,6 +14,7 @@ use mince_core::layout::Column;
 use mince_core::folders::{nested, Nested};
 use mince_core::mail::{join_addresses, size_shown, Folder, FolderKind};
 use mince_core::Frame as Part;
+use mince_core::tags::color;
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -29,6 +30,11 @@ const NARROW: u16 = 90;
 
 /// The colours of `account::LINES`, as the terminal has them.
 const LINES: [Color; 6] = [Color::Red, Color::Blue, Color::Yellow, Color::Green, Color::Magenta, Color::Cyan];
+
+/// The colour of a tag, as the terminal has it.
+fn tag_color(app: &App, tag: &str) -> Option<Color> {
+    Some(match color(&app.settings.tag_colors, tag)? { "red" => Color::Red, "orange" => Color::Indexed(208), "yellow" => Color::Yellow, "green" => Color::Green, "cyan" => Color::Cyan, "blue" => Color::Blue, _ => Color::Magenta })
+}
 
 const DIM: Style = Style::new().fg(Color::DarkGray);
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
@@ -179,8 +185,10 @@ fn entry(app: &App, e: &Entry, places: &[Nested], width: usize) -> Line<'static>
         }
         Entry::Folder(f) => {
             let (depth, name) = places.iter().find(|n| n.folder == *f).map_or((0, f.label.as_str()), |n| (n.depth, n.name.as_str()));
-            let name = format!("{}{name}", "  ".repeat(depth + 1));
-            if f.unread > 0 { Line::styled(cut(&format!("{name} ({})", f.unread), width), BOLD) } else { Line::raw(cut(&name, width)) }
+            let color = f.tag().and_then(|t| tag_color(app, t));
+            let before = format!("{}{}", "  ".repeat(depth), if color.is_some() { "● " } else { "  " });
+            let name = if f.unread > 0 { format!("{name} ({})", f.unread) } else { name.to_string() };
+            shorten(Line::from(vec![Span::styled(before, color.unwrap_or_default()), Span::raw(name)]), width).style(if f.unread > 0 { BOLD } else { Style::new() })
         }
     }
 }
@@ -230,8 +238,8 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
         let marks = [(r.starred, "★"), (e.flags.answered, "↩")].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect::<String>();
         let first = format!("{indent}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
         let subject = format!("{indent}{}{}", if e.has_attachments { "⎘ " } else { "" }, e.subject);
-        let tags: String = e.tags.iter().map(|t| format!("  [{t}]")).collect();
-        let second = Line::from(vec![Span::styled(subject, if r.unread { BOLD } else { Style::new() }), Span::styled(tags, Style::new().fg(Color::Cyan)), Span::styled(format!("  {}", e.extract), DIM)]);
+        let tags = e.tags.iter().map(|t| Span::styled(format!("  [{t}]"), tag_color(app, t).unwrap_or(Color::Cyan)));
+        let second = Line::from_iter(std::iter::once(Span::styled(subject, if r.unread { BOLD } else { Style::new() })).chain(tags).chain([Span::styled(format!("  {}", e.extract), DIM)]));
         item(first, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread, app.picked.contains(&e.id)))
     }).collect())
 }
@@ -240,6 +248,7 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
 fn center(f: &mut Frame, app: &mut App, area: Rect) {
     if app.writing_here() { return compose(f, app, area); }
     let focused = app.focus == Focus::Reader;
+    let colors: Vec<Option<Color>> = app.reading.iter().flat_map(|r| &r.mail.envelope.tags).map(|t| tag_color(app, t)).collect();
     let Some(r) = &mut app.reading else {
         f.render_widget(Paragraph::new(Line::styled(app.texts.get("no_mail_open").to_string(), DIM)).centered().block(block("Mince Email".into(), focused)), area);
         return;
@@ -251,7 +260,7 @@ fn center(f: &mut Frame, app: &mut App, area: Rect) {
     let field = |key: &str, value: String| Line::from(vec![Span::styled(format!("{}: ", app.texts.get(key)), DIM), Span::raw(value)]);
     let mut lines = vec![field("field_from", e.from.to_string()), field("field_to", join_addresses(&e.to))];
     if !e.cc.is_empty() { lines.push(field("field_cc", join_addresses(&e.cc))); }
-    if !e.tags.is_empty() { lines.push(field("tags", e.tags.join(", "))); }
+    if !e.tags.is_empty() { lines.push(Line::from_iter(std::iter::once(Span::styled(format!("{}: ", app.texts.get("tags")), DIM)).chain(e.tags.iter().zip(&colors).enumerate().flat_map(|(i, (t, c))| [Span::raw(if i > 0 { ", " } else { "" }), Span::styled(t.clone(), c.unwrap_or_default())])))); }
     if app.entries.iter().any(|f| matches!(f, Entry::Folder(f) if f.kind == FolderKind::Junk && f.account == e.id.account && f.name == e.id.folder)) {
         let key = app.kb.of("not_spam").first().map(|k| display(k)).unwrap_or_default();
         lines.push(Line::styled(format!("{} {key}: {}", app.texts.get("in_spam"), app.texts.get("action_not_spam")), Style::new().fg(Color::Yellow)));
@@ -271,7 +280,7 @@ fn center(f: &mut Frame, app: &mut App, area: Rect) {
 fn clean(text: &str) -> String { text.replace('\t', "    ").chars().filter(|c| *c == '\n' || !c.is_control()).collect() }
 
 /// The lines over the text of a mail written: its fields, the bar, its attachments, a rule.
-pub fn compose_head(c: &Compose) -> usize { c.rows().len() + c.draft.attachments.len() + 2 }
+pub fn compose_head(c: &Compose) -> usize { if c.config.is_some() { 0 } else { c.rows().len() + c.draft.attachments.len() + 2 } }
 
 fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focus == Focus::Compose;
@@ -282,7 +291,8 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
         Some(Mode::Normal) => texts.get("mode_normal"), Some(Mode::Insert) => texts.get("mode_insert"),
         Some(_) => texts.get("mode_visual"), None => "",
     };
-    let b = block(format!("{} · {} · {form}", c.draft.account, c.draft.format.id()), focused).title_bottom(mode);
+    let title = if c.config.is_some() { c.draft.subject.clone() } else { format!("{} · {} · {form}", c.draft.account, c.draft.format.id()) };
+    let b = block(title, focused).title_bottom(mode);
     let inside = b.inner(area);
     f.render_widget(b, area);
     let head_height = compose_head(c).min(inside.height as usize) as u16;

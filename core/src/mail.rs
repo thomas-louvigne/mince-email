@@ -100,7 +100,7 @@ impl FolderKind {
 }
 
 /// A folder of an account.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Folder {
     pub account: String,
     /// Its name on the server, as it writes it.
@@ -109,6 +109,9 @@ pub struct Folder {
     pub label: String,
     pub kind: FolderKind,
     pub unread: u32,
+    /// What its server puts between a folder and those it holds; none when it is not known yet.
+    #[serde(default)]
+    pub sign: Option<char>,
 }
 
 impl Folder {
@@ -255,7 +258,7 @@ mod tests {
 
     #[test]
     fn folders_that_are_tags() {
-        let tag = |label: &str| Folder { account: "a".into(), name: label.into(), label: label.into(), kind: FolderKind::guess(label, &[]), unread: 0 }.tag().map(String::from);
+        let tag = |label: &str| Folder { account: "a".into(), name: label.into(), label: label.into(), kind: FolderKind::guess(label, &[]), unread: 0, sign: None }.tag().map(String::from);
         assert_eq!((tag("Work"), tag("INBOX.Work"), tag("Inbox/É/b")), (Some("Work".into()), Some("Work".into()), Some("É/b".into())));
         for none in ["INBOX", "Trash", "[Gmail]/Important"] { assert_eq!(tag(none), None, "{none}"); }
         assert_eq!((short("INBOX."), short("éééé")), ("INBOX.", "éééé"));

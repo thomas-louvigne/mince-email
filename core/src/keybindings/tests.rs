@@ -102,3 +102,13 @@ fn a_shortcut_already_taken() {
     kb.tables.app.insert("search".into(), used);
     assert_eq!(kb.taken_by("search").as_deref(), Some("compose"));
 }
+
+#[test]
+fn an_action_has_two_shortcuts_changed_apart() {
+    let mut kb = Keybindings::default();
+    kb.tables.app.insert("compose".into(), vec![]);
+    for (slot, keys, all) in [(1, "F7", &["F7"][..]), (1, "F8", &["F7", "F8"]), (0, "F9", &["F9", "F8"]), (1, "F9", &["F9"]), (1, "", &["F9"]), (1, "F8", &["F9", "F8"]), (0, "", &["F8"]), (0, "", &[])] {
+        kb.set_slot(Place::App, "compose", slot, keys);
+        assert_eq!(kb.of("compose"), all, "{slot} {keys}");
+    }
+}

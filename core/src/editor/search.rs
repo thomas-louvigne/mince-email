@@ -7,7 +7,7 @@ impl Editor {
     /// The matches of `query` (case and accents ignored).
     pub fn find_all(&self, query: &str) -> Vec<(usize, usize)> {
         if query.is_empty() { return vec![]; }
-        find_all(&self.text, query, SearchOptions { match_case: self.prefs.match_case, ..SearchOptions::default() })
+        find_all(&self.text, query, self.prefs.match_case)
     }
 
     /// The matches of the search going on.

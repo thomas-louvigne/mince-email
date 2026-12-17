@@ -6,14 +6,14 @@ use crate::store::Store;
 use crate::Result;
 use mince_core::mail::{Envelope, Flags, Folder, FolderKind, MailId};
 
-/// Messages downloaded at once: shown as they come.
-const BATCH: usize = 50;
+/// Messages downloaded at once, held in memory with their attachments: shown as they come.
+const BATCH: usize = 10;
 
 /// The folders of `account`.
 pub fn folders(server: &mut dyn Server, store: &Store, account: &str) -> Result<Vec<Folder>> {
-    let mut found: Vec<Folder> = server.folders()?.into_iter().map(|RemoteFolder { name, attributes }| {
+    let mut found: Vec<Folder> = server.folders()?.into_iter().map(|RemoteFolder { name, attributes, sign }| {
         let label = utf7_imap::decode_utf7_imap(name.clone());
-        Folder { account: account.into(), kind: FolderKind::guess(&label, &attributes), name, label, unread: 0 }
+        Folder { account: account.into(), kind: FolderKind::guess(&label, &attributes), name, label, unread: 0, sign }
     }).collect();
     store.set_folders(account, &found)?;
     // The inbox is synchronised first

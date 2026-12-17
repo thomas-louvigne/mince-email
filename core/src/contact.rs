@@ -1,14 +1,21 @@
 //! The contacts of the address books: what is shown of them, what is typed, the search.
 
-use crate::account::Account;
+use crate::account::{mailboxes, Account};
 use crate::mail::{parse_addresses, Address};
 use crate::names::fold;
 use serde::{Deserialize, Serialize};
 
-/// The server of the address books (CardDAV), in `settings.yaml`. Its password is in the keyring.
+/// The server of the address books (CardDAV), in `settings.yaml`. Its password is in the keyring,
+/// or is that of its mail account.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct CardServer { pub url: String, pub login: String }
+pub struct CardServer {
+    pub url: String,
+    pub login: String,
+    /// The name of the mail account it goes with.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
+}
 
 impl CardServer {
     pub fn is_set(&self) -> bool { !self.url.is_empty() }
@@ -16,25 +23,34 @@ impl CardServer {
     /// As typed: the scheme may be left out.
     pub fn typed(url: &str, login: &str) -> Self {
         let url = url.trim();
-        Self { url: if url.is_empty() || url.contains("://") { url.into() } else { format!("https://{url}") }, login: login.trim().into() }
+        Self { url: if url.is_empty() || url.contains("://") { url.into() } else { format!("https://{url}") }, login: login.trim().into(), account: String::new() }
+    }
+
+    /// As typed in the mail account `a`, whose login it has when none is given; no address: no server.
+    pub fn typed_in(a: &Account, url: &str, login: &str) -> Self {
+        if url.trim().is_empty() { return Self::default(); }
+        Self { account: a.name.clone(), ..Self::typed(url, if login.trim().is_empty() { a.login() } else { login }) }
+    }
+
+    /// The account it is set in. One written before it was kept: that of its login, else the first.
+    pub fn owner<'a>(&self, accounts: &'a [Account]) -> Option<&'a Account> {
+        if !self.is_set() { return None; }
+        let find = |fits: &dyn Fn(&Account) -> bool| mailboxes(accounts).find(|a| fits(a));
+        find(&|a| a.name == self.account).or_else(|| find(&|a| a.login() == self.login)).or_else(|| find(&|_| true))
     }
 
     /// The server of the contacts that goes with the mail account `a`, with the login of its
     /// mails. Nothing known: the server of its mails itself, which has the password already.
     pub fn of(a: &Account) -> Option<Self> {
-        if let Some(url) = provider(a) { return Some(Self::typed(url, a.login())); }
-        (!a.imap.host.is_empty() && !a.is_known() && a.note().is_none()).then(|| Self::typed(&a.imap.host, a.login()))
+        if let Some(url) = provider(a) { return Some(Self::typed_in(a, url, "")); }
+        (!a.imap.host.is_empty() && !a.is_known() && a.note().is_none()).then(|| Self::typed_in(a, &a.imap.host, ""))
     }
 
     /// Whether the provider of `a` is known to have contacts.
     pub fn is_sure(a: &Account) -> bool { provider(a).is_some() }
 
-    /// The server to propose for the mail accounts, when it is known.
-    pub fn guess(accounts: &[Account]) -> Self {
-        let Some((a, url)) = accounts.iter().find_map(|a| Some((a, provider(a)?))) else { return Self::default() };
-        // Infomaniak may want its own identifier, not the address
-        Self::typed(url, if url.contains("infomaniak") { "" } else { a.login() })
-    }
+    /// What the settings of `a` propose: its server when it can be told, and the login of its mails.
+    pub fn proposed(a: &Account) -> Self { Self::of(a).unwrap_or_else(|| Self { login: a.login().into(), ..Self::default() }) }
 }
 
 /// The server of the contacts of a provider, told by that of its mails.
@@ -49,6 +65,28 @@ pub fn is_safe(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("http://") else { return false };
     let place = rest.split(['/', '?', '#']).next().unwrap_or_default();
     ["localhost", "127.0.0.1"].iter().any(|h| place == *h || place.strip_prefix(h).is_some_and(|p| p.strip_prefix(':').is_some_and(|p| p.parse::<u16>().is_ok())))
+}
+
+/// The server an address names, without its port.
+fn host(url: &str) -> String {
+    let place = url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let place = place.rsplit('@').next().unwrap_or_default();
+    let port = place.rfind(':').filter(|at| place[at + 1..].chars().all(|c| c.is_ascii_digit()));
+    place[..port.unwrap_or(place.len())].trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// Whether the password of the server `known` may go to `url` too: the same server, or one of
+/// the same domain, as the `p42-contacts.icloud.com` that `contacts.icloud.com` sends to.
+// shortcut: the domains sold under (`co.uk`) are told by their length, not by the public list; to be read from it if a provider is refused or too much is let through
+pub fn same_site(known: &str, url: &str) -> bool {
+    let (a, b) = (host(known), host(url));
+    let domain = |h: &str| -> Option<String> {
+        let parts: Vec<&str> = h.rsplit('.').collect();
+        let name = |p: &str| p.contains(|c: char| c.is_ascii_alphabetic());
+        let long = if parts.len() > 1 && parts[0].len() == 2 && parts[1].len() <= 3 { 3 } else { 2 };
+        (name(parts[0]) && parts.len() >= long).then(|| parts[..long].join("."))
+    };
+    a == b || domain(&a).is_some_and(|d| Some(d) == domain(&b))
 }
 
 /// An address book of the server.
@@ -158,6 +196,17 @@ mod tests {
     fn ann() -> Contact { Contact { name: "Ann Élan".into(), organization: "Vélos".into(), emails: vec![l("ann@x.org")], phones: vec![l("+33 6 12 34 56 78")], ..Contact::default() } }
 
     #[test]
+    fn the_password_stays_in_its_domain() {
+        for (known, url) in [("https://contacts.icloud.com", "https://p42-contacts.iCloud.com:443/x"), ("https://dav.org", "https://dav.org:8443/a@b"), ("https://a.co.uk", "https://dav.a.co.uk"), ("http://127.0.0.1:5232", "http://127.0.0.1:5232/x"), ("http://localhost", "http://localhost/x")] {
+            assert!(same_site(known, url), "{url}");
+        }
+        for (known, url) in [("https://contacts.icloud.com", "https://evil.org/icloud.com"), ("https://icloud.com", "https://icloud.com@evil.org"), ("https://icloud.com", "https://evil.org\\.icloud.com"), ("https://icloud.com", "https://noticloud.com"),
+            ("https://a.co.uk", "https://b.co.uk"), ("https://10.0.0.1", "https://9.0.0.1"), ("https://dav.org", "http://localhost"), ("https://a.com", "https://com"), ("https://a.com", "")] {
+            assert!(!same_site(known, url), "{url}");
+        }
+    }
+
+    #[test]
     fn shown_and_found() {
         let c = ann();
         assert_eq!((c.shown(), c.detail(), c.recipient("ann@x.org").as_str()), ("Ann Élan", "Vélos", "Ann Élan <ann@x.org>"));
@@ -181,14 +230,19 @@ mod tests {
     #[test]
     fn servers() {
         let mut a = Account::guess("me@my.ch");
-        assert!(!CardServer::guess(std::slice::from_ref(&a)).is_set() && !CardServer::is_sure(&a));
+        assert!(!CardServer::is_sure(&a));
         assert_eq!(CardServer::of(&a).unwrap().url, "https://imap.my.ch");
         assert!([Account::guess("me@gmail.com"), Account::guess("me@free.fr"), Account::default()].iter().all(|a| CardServer::of(a).is_none()));
         a.imap = Server::new("mail.infomaniak.com", 993, Security::Tls);
-        assert_eq!(CardServer::of(&a), Some(CardServer { url: "https://sync.infomaniak.com".into(), login: "me@my.ch".into() }));
-        assert_eq!(CardServer::guess(&[a]), CardServer { url: "https://sync.infomaniak.com".into(), login: String::new() });
-        assert_eq!(CardServer::guess(&[Account::guess("me@icloud.com")]).login, "me@icloud.com");
-        assert_eq!(CardServer::guess(&[Account::guess("me@fastmail.com")]).url, "https://carddav.fastmail.com");
+        assert_eq!(CardServer::of(&a), Some(CardServer { url: "https://sync.infomaniak.com".into(), login: "me@my.ch".into(), account: "me@my.ch".into() }));
+        assert_eq!(CardServer::of(&Account::guess("me@fastmail.com")).unwrap().url, "https://carddav.fastmail.com");
+        assert_eq!(CardServer::proposed(&Account::guess("me@gmail.com")), CardServer { login: "me@gmail.com".into(), ..CardServer::default() });
+        assert_eq!(CardServer::typed_in(&a, "dav.org", " "), CardServer { url: "https://dav.org".into(), login: "me@my.ch".into(), account: "me@my.ch".into() });
+        assert!(!CardServer::typed_in(&a, " ", "me").is_set());
+        let all = [Account { inbox_of: "b".into(), ..Account::guess("only@x.org") }, Account::guess("b@x.org"), a];
+        let owner = |account: &str, login: &str| CardServer { account: account.into(), ..CardServer::typed("dav.org", login) }.owner(&all).map(|a| a.name.clone());
+        assert_eq!([owner("me@my.ch", ""), owner("gone", "me@my.ch"), owner("", "AB1")].map(Option::unwrap), ["me@my.ch", "me@my.ch", "b@x.org"]);
+        assert!(CardServer::default().owner(&all).is_none());
         for (url, safe) in [("https://x", true), ("http://localhost:80/a", true), ("http://127.0.0.1", true), ("http://x", false), ("http://localhost.evil.org", false), ("http://localhost:80@evil.org", false), ("ftp://x", false)] { assert_eq!(is_safe(url), safe, "{url}"); }
     }
 }

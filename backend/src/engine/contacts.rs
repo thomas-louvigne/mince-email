@@ -29,20 +29,26 @@ impl Engine {
     }
 
     /// The server of the contacts tried, then kept; how many contacts it has. An empty
-    /// password keeps the one known. No address: the contacts are only forgotten here.
+    /// password keeps the one known, else is that of its mail account. No address: the contacts are only forgotten here.
     pub fn connect_contacts(&self, server: CardServer, password: &str) -> Result<usize> {
         let _one = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
         let was = self.settings().contacts;
         if server.is_set() {
             if !is_safe(&server.url) { return Err(Error::Config("error_contacts_not_encrypted")); }
-            let password = if password.is_empty() { self.secrets.get(&secret(&server))? } else { password.to_string() };
-            self.bring_contacts(&server, &password)?;
-            self.secrets.set(&secret(&server), &password)?;
+            if password.is_empty() { self.bring_contacts(&server, &self.card_password(&server)?)?; } else {
+                self.bring_contacts(&server, password)?;
+                self.secrets.set(&secret(&server), password)?;
+            }
         } else { self.store.set_books(&[])?; }
         self.set_settings(Settings { contacts: server.clone(), ..self.settings() })?;
-        if was.is_set() && was != server { self.secrets.delete(&secret(&was))?; }
+        if was.is_set() && secret(&was) != secret(&server) { self.secrets.delete(&secret(&was))?; }
         self.tell(Event::Contacts);
         Ok(self.store.contacts()?.len())
+    }
+
+    /// The password of the server: its own, else that of the mail account it goes with.
+    fn card_password(&self, server: &CardServer) -> Result<String> {
+        match self.secrets.get(&secret(server)) { Err(Error::NoPassword) if !server.account.is_empty() => self.secrets.get(&server.account), r => r }
     }
 
     /// The contacts looked for with the address and the password of the mails: those of `account`,
@@ -53,7 +59,7 @@ impl Engine {
         let mut wrong = None;
         for a in self.mailboxes().into_iter().filter(|a| account.is_none_or(|n| a.name == n)) {
             let Some(server) = CardServer::of(&a) else { continue };
-            match self.secrets.get(&a.name).and_then(|password| self.connect_contacts(server, &password)) {
+            match self.connect_contacts(server, "") {
                 Ok(count) => return Ok(Some(count)),
                 Err(e) => if CardServer::is_sure(&a) { wrong.get_or_insert(e); },
             }
@@ -66,7 +72,7 @@ impl Engine {
         let _one = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
         let server = self.settings().contacts;
         if !server.is_set() { return Ok(()); }
-        self.bring_contacts(&server, &self.secrets.get(&secret(&server))?)?;
+        self.bring_contacts(&server, &self.card_password(&server)?)?;
         self.tell(Event::Contacts);
         Ok(())
     }
@@ -130,7 +136,7 @@ impl Engine {
         let done = {
             let _one = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
             let server = self.settings().contacts;
-            work(&Client::new(&*self.network, &server, &self.secrets.get(&secret(&server))?))
+            work(&Client::new(&*self.network, &server, &self.card_password(&server)?))
         };
         match &done {
             Ok(_) => self.tell(Event::Contacts),

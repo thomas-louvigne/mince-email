@@ -1,12 +1,14 @@
 //! What Mince Email does with mails, without an interface: the servers (IMAP,
 //! SMTP), the cache of this computer, the synced folder, the configuration.
 
+pub mod browser;
 pub mod carddav;
 pub mod config;
 pub mod discover;
 pub mod engine;
 pub mod error;
 pub mod folder;
+mod forwarded;
 pub mod html;
 pub mod parse;
 pub mod secrets;

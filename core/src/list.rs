@@ -1,5 +1,6 @@
 //! The lines of the list of the mails: a conversation is one line, unfolded on demand.
 
+use crate::account::Account;
 use crate::mail::{Envelope, Folder, FolderKind, MailId};
 use crate::threads::{flat, group};
 use crate::wire::Action;
@@ -80,6 +81,23 @@ pub fn in_junk(folders: &[Folder], mails: &[Envelope]) -> bool {
     !mails.is_empty() && mails.iter().all(|e| folders.iter().any(|f| f.kind == FolderKind::Junk && f.account == e.id.account && f.name == e.id.folder))
 }
 
+/// Whether one of these mails is in the trash: deleted, it is gone for good.
+pub fn in_trash(folders: &[Folder], ids: &[MailId]) -> bool {
+    folders.iter().any(|f| f.kind == FolderKind::Trash && ids.iter().any(|id| f.account == id.account && f.name == id.folder))
+}
+
+/// Whether these mails can go to one folder: they are of one account.
+pub fn of_one_account(ids: &[MailId]) -> bool { ids.windows(2).all(|w| w[0].account == w[1].account) }
+
+/// The account in use: that of the folder shown, else of the mail of the cursor, else the first one.
+pub fn account_in_use<'a>(source: &'a crate::wire::Source, selected: Option<&'a Envelope>, mailboxes: &'a [Account]) -> &'a str {
+    match (source, selected) {
+        (crate::wire::Source::Folder { account, .. }, _) => account,
+        (_, Some(e)) => &e.id.account,
+        _ => mailboxes.first().map_or("", |a| &a.name),
+    }
+}
+
 /// What dropping `mails` on the folder `to` does, and to which of them; none when they
 /// are all there, or when one is of another account.
 pub fn dropped(folders: &[Folder], to: &Folder, mails: &[Envelope]) -> Option<(Vec<MailId>, Action)> {
@@ -129,7 +147,7 @@ mod tests {
 
     #[test]
     fn dropped_on_a_folder() {
-        let folder = |account: &str, name: &str| Folder { account: account.into(), name: name.into(), label: name.into(), kind: FolderKind::guess(name, &[]), unread: 0 };
+        let folder = |account: &str, name: &str| Folder { account: account.into(), name: name.into(), label: name.into(), kind: FolderKind::guess(name, &[]), unread: 0, sign: None };
         let account = envelope(1).id.account;
         let folders = ["INBOX", "Trash", "Archive", "Spam", "Bills"].map(|n| folder(&account, n));
         let at = |uid: u32, name: &str| { let mut e = envelope(uid); e.id.folder = name.into(); e };
@@ -140,6 +158,11 @@ mod tests {
         assert_eq!(on(4, &[at(1, "INBOX"), at(2, "Bills")]), Some((1, Action::Move("Bills".into()))));
         assert_eq!((on(0, &[at(1, "Spam")]), on(0, &[at(1, "Bills")])), (Some((1, Action::NotSpam)), Some((1, Action::Move("INBOX".into())))));
         assert_eq!((dropped(&folders, &folder("other", "Bills"), &inbox), on(4, &[])), (None, None));
+        assert!(in_trash(&folders, &[at(2, "INBOX").id, at(1, "Trash").id]) && !in_trash(&folders, &[at(1, "INBOX").id]));
+        let elsewhere = MailId { account: "other".into(), ..envelope(3).id };
+        assert!(of_one_account(&[]) && of_one_account(&[at(1, "INBOX").id, at(2, "Bills").id]) && !of_one_account(&[at(1, "INBOX").id, elsewhere]));
+        let (source, mine) = (crate::wire::Source::Folder { account: "f".into(), name: "x".into() }, [Account { name: "first".into(), ..Account::default() }]);
+        assert_eq!((account_in_use(&source, None, &mine), account_in_use(&crate::wire::Source::Inboxes, Some(&inbox[0]), &mine), account_in_use(&crate::wire::Source::Starred, None, &mine), account_in_use(&crate::wire::Source::Starred, None, &[])), ("f", account.as_str(), "first", ""));
         assert!(in_junk(&folders, &[at(1, "Spam")]) && !in_junk(&folders, &[at(1, "Spam"), at(2, "INBOX")]) && !in_junk(&folders, &[]));
     }
 
@@ -152,7 +175,7 @@ mod tests {
         assert_eq!((next(0, &[1]), next(2, &[3]), next(0, &[1, 2]), next(1, &[1, 2, 3]), next(9, &[])), (Some(2), Some(2), Some(3), None, Some(3)));
         for a in [Action::Seen(true), Action::Star(true), Action::Tag("x".into(), true), Action::Tag("x".into(), true)] { apply(&mut mails, &ids(&[1]), &a); }
         assert!(mails[0].flags.seen && mails[0].flags.starred && mails[0].tags == ["x"] && mails[1].tags.is_empty());
-        let folder = |account: &str, name: &str| Folder { account: account.into(), name: name.into(), label: name.into(), kind: crate::mail::FolderKind::guess(name, &[]), unread: 0 };
+        let folder = |account: &str, name: &str| Folder { account: account.into(), name: name.into(), label: name.into(), kind: crate::mail::FolderKind::guess(name, &[]), unread: 0, sign: None };
         let folders = [folder("work", "x"), folder("work", "Été"), folder("work", "Trash"), folder("home", "z")];
         assert_eq!(tag_choices(&folders, &mails[..1]), [("Été".to_string(), false), ("x".to_string(), true)]);
         assert_eq!(tag_choices(&folders, &mails)[1], ("x".to_string(), false));

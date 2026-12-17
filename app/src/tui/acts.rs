@@ -4,8 +4,8 @@
 use super::popup::{Choice, Command, Popup};
 use super::state::{App, Entry, Focus, Source};
 use mince_core::keybindings::display;
-use mince_core::list::{after, apply, behind, in_junk, tag_choices};
-use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
+use mince_core::list::{after, apply, behind, in_junk, in_trash, of_one_account, tag_choices};
+use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::wire::Action;
 use std::collections::HashSet;
 
@@ -83,8 +83,8 @@ impl App {
     /// The mails deleted: asked first when it is for good.
     pub fn delete(&mut self) {
         let ids: Vec<MailId> = self.targets().into_iter().map(|e| e.id).collect();
-        let in_trash = self.folders().any(|f| f.kind == FolderKind::Trash && ids.iter().any(|id| f.account == id.account && f.name == id.folder));
-        if in_trash { self.popup = Some(Popup::Confirm { text: self.t("delete_for_good"), then: Command::Act(ids, Action::Delete) }); } else { self.act(ids, Action::Delete); }
+        let folders: Vec<Folder> = self.folders().cloned().collect();
+        if in_trash(&folders, &ids) { self.popup = Some(Popup::Confirm { text: self.t("delete_for_good"), then: Command::Act(ids, Action::Delete) }); } else { self.act(ids, Action::Delete); }
     }
 
     /// The mails out of the spam, the server told that they are not.
@@ -98,7 +98,7 @@ impl App {
     pub fn choose_folder(&mut self) {
         let ids: Vec<MailId> = self.targets().into_iter().map(|e| e.id).collect();
         let Some(first) = ids.first() else { return };
-        if ids.iter().any(|i| i.account != first.account) { return self.error_text("error_move_accounts", ""); }
+        if !of_one_account(&ids) { return self.error_text("error_move_accounts", ""); }
         let items = self.folders().filter(|f| f.account == first.account && f.name != first.folder).map(|f| (f.label.clone(), Command::Act(ids.clone(), Action::Move(f.name.clone())))).collect();
         self.popup = Some(Popup::Choose(Choice::new(&self.t("move_to"), items)));
     }

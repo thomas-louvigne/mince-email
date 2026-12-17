@@ -67,6 +67,10 @@ export default async function steps(b) {
     await b.key('F7');
     await b.key('Enter');
     await b.check('a shortcut changed', "wasAsked('set_keybindings', a => a.keybindings.tables.app.compose[0] === 'F7')");
+    await b.click('.key + .tool + .key');
+    await b.key('F4');
+    await b.key('Enter');
+    await b.check('a second shortcut beside it', "wasAsked('set_keybindings', a => a.keybindings.tables.app.compose[1] === 'F4')");
     await b.click('.key');
     await b.key('ctrl+k');
     await b.key('Enter');
@@ -191,7 +195,21 @@ export default async function steps(b) {
     await b.check('a profile of shortcuts chosen', "wasAsked('set_settings', a => a.settings.keybindings === 'vi')");
     await b.shot('settings-profiles');
     await b.click('.file button');
-    await b.check('their file opened', "wasAsked('edit_file', a => a.which === 'Keybindings')");
+    await b.check('their file opened', "wasAsked('edit_file', a => a.which === 'Keybindings') && document.querySelector('.tab.front').textContent.includes('keybindings.yaml') && !document.querySelector('.field')");
+    await b.check('with the keyboard in its text', `document.activeElement.matches('.edit-layer') && ${TEXT}.startsWith('beside: true')`);
+    await b.type('i[');
+    await b.shot('file');
+    await b.click('.compose .tool.end');
+    await b.check('one that can not be read is kept open', "!!document.querySelector('dialog .danger') && !!document.querySelector('.compose')");
+    await b.click('dialog button:not(.danger)');
+    // The bracket closed itself
+    await b.key('Backspace');
+    await b.key('Delete');
+    await b.type('a');
+    await b.key('ctrl+s');
+    await b.check('saved as text', "wasAsked('save_file', a => a.was === 'beside: true\\n' && a.text === 'abeside: true\\n')");
+    await b.click('.tab.front .tool');
+    await b.check('closed, back to the settings', "!document.querySelector('.compose') && !!document.querySelector('.settings')");
     await b.click('.tabs button:nth-child(5)');
     await b.click('.card:nth-child(4)');
     await b.check('a theme chosen', "wasAsked('set_settings', a => a.settings.theme === 'paper')");
@@ -247,10 +265,10 @@ async function contacts(b) {
     await fill(3, 'wrong', SERVER);
     await b.shot('contacts-server');
     await b.key('Enter');
-    await b.check('a wrong password is told there', "!!document.querySelector('.toast.error') && !!document.querySelector('.contacts-server form, form.contacts-server')");
+    await b.check('a wrong password is told there', "!!document.querySelector('.toast.error') && !!document.querySelector('.contacts-server input')");
     await fill(3, 'secret', SERVER);
     await b.key('Enter');
-    await b.check('connected, under the accounts', "document.querySelector('.contacts-server').textContent.includes('sync.infomaniak.com') && !!document.querySelector('.toast.done')");
+    await b.check('connected, in the account', "wasAsked('connect_contacts', a => a.server.account && a.server.login === 'AB12345') && document.querySelector('.contacts-server .danger') && document.querySelector('.contacts-server input').value.includes('sync.infomaniak.com') && !!document.querySelector('.toast.done')");
     await b.shot('accounts');
     await b.key('F9');
     await b.check('the contacts are there', `document.querySelectorAll('.cards-list li').length === 4 && ${NAME} === 'Anaïs Gautier'`);
@@ -314,6 +332,21 @@ async function sorting(b) {
     await b.check('not a spam', `${asked('NotSpam', 1)} && document.querySelectorAll('.mails .line').length === 0`);
     await b.key('ctrl+z');
 
+    await b.drag(folder('Atelier', 'Factures'), folder('Atelier', 'Catalogue'), true);
+    await b.check('a tag held over another', `document.querySelector('.entry.under')?.dataset.folder === 'Catalogue' && document.querySelector('.held').textContent === 'Factures' && document.querySelector('${folder('Perso', 'Archives')}').classList.contains('refused')`);
+    await b.shot('drag-tag');
+    await b.key('Escape');
+    await b.drag(folder('Atelier', 'Factures'), folder('Atelier', 'Catalogue'));
+    await b.check('a tag put in another', `wasAsked('move_folder', a => a.name === 'Factures' && a.into === 'Catalogue') && !!document.querySelector('${folder('Atelier', 'Catalogue/Factures')}')`);
+    await b.right(folder('Atelier', 'Catalogue/Factures'));
+    await b.click('.menu button:nth-child(4)');
+    await b.check('the colours of a tag', "document.querySelectorAll('.menu button').length === 8 && document.querySelectorAll('.menu .dot').length === 7");
+    await b.shot('tag-colours');
+    await b.click('.menu button:nth-child(3)');
+    await b.check('a tag in its colour', `!!document.querySelector('${folder('Atelier', 'Catalogue/Factures')} .dot')?.getAttribute('style').includes('--orange') && ANSWERS.setup.settings.tag_colors['Catalogue/Factures'] === 'orange'`);
+    await b.drag(folder('Atelier', 'Catalogue/Factures'), folder('Atelier', ''));
+    await b.check('then in none', `!!document.querySelector('${folder('Atelier', 'Factures')}')`);
+
     await b.click('.account:nth-of-type(2) h3 .tool');
     await b.type('Devis');
     await b.key('Enter');
@@ -367,7 +400,7 @@ async function writing(b) {
 async function menus(b, folder, asked) {
     const line = n => b.click(`.menu button:nth-child(${n})`);
     await b.right(folder('Atelier', 'Factures'));
-    await b.check('the menu of a tag', "document.querySelectorAll('.menu button').length === 4 && document.activeElement.matches('.menu button')");
+    await b.check('the menu of a tag', "document.querySelectorAll('.menu button').length === 5 && document.activeElement.matches('.menu button')");
     await b.shot('menu-folder');
     await line(3);
     await b.check('its name to change', "document.querySelector('dialog input')?.value === 'Factures' && document.activeElement.matches('dialog input')");
@@ -376,7 +409,7 @@ async function menus(b, folder, asked) {
     await b.key('Enter');
     await b.check('renamed', `!!document.querySelector('${folder('Atelier', 'Achats')}')`);
     await b.right(folder('Atelier', 'Achats'));
-    await line(4);
+    await line(5);
     await b.click('dialog .danger');
     await b.check('deleted', `wasAsked('delete_folder', a => a.name === 'Achats') && !document.querySelector('${folder('Atelier', 'Achats')}')`);
     await b.right('.account:nth-of-type(2) h3 span');

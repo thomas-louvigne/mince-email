@@ -41,6 +41,8 @@ li[aria-selected=true] kbd { color: #fff; }
 .option input[type=color] { width: 4em; height: 2em; padding: 0; border: 1px solid var(--border); background: none; }
 .option small { margin-left: .8em; color: var(--fg-dim); }
 .key { min-width: 9em; }
+.key.none { color: var(--fg-dim); }
+.key + .tool:disabled { visibility: hidden; }
 .key.waiting { border-color: var(--accent2); color: var(--accent2); }
 .wide { width: 100%; margin-bottom: .6em; }
 .help { margin: 0 0 1em; color: var(--fg-dim); line-height: 1.5; }
@@ -76,4 +78,3 @@ form > .toolbar { margin-top: 1.4em; }
 .colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(20em, 1fr)); gap: 0 2em; }
 .option + button.main { margin-top: 1em; }
 label + .help { margin: .8em 0 0; }
-.contacts-server { margin-top: 1.8em; }

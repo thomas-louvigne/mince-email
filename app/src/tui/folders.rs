@@ -3,10 +3,11 @@
 
 use super::popup::{Ask, Choice, Command, New, Popup};
 use super::state::{App, Entry, Focus, Source};
-use mince_core::folders::{own_name, parents};
+use mince_core::folders::{parents, renamed};
 use mince_core::keybindings::MailAction;
 use mince_core::list::{behind, in_junk};
-use mince_core::mail::{short, Folder, MailId};
+use mince_core::mail::{Folder, MailId};
+use mince_core::tags::COLORS;
 
 impl App {
     /// Where the new folder goes, asked when it can be in another.
@@ -32,12 +33,32 @@ impl App {
     pub fn rename_folder(&mut self, f: Folder, new: &str) {
         let (new, shown) = (new.to_string(), new.trim().to_string());
         self.job({ let f = f.clone(); move |e| e.rename_folder(&f.account, &f.name, &new) }, move |app, r| {
-            let Some(to) = app.ok(r) else { return };
-            // Open, it stays so
-            if app.source == (Source::Folder { account: f.account.clone(), name: f.name }) { app.source = Source::Folder { account: f.account, name: to }; }
-            app.refresh();
-            app.say_with("folder_renamed", &[("name", &shown)]);
+            if let Some(to) = app.ok(r) { app.folder_is(&f, &to); app.say_with("folder_renamed", &[("name", &shown)]); }
         });
+    }
+
+    /// The tag `f` put in the folder `into`, or in none.
+    pub fn move_folder(&mut self, f: Folder, into: Option<String>) {
+        let shown = self.name_alone(&f);
+        self.job({ let f = f.clone(); move |e| e.move_folder(&f.account, &f.name, into.as_deref()) }, move |app, r| {
+            if let Some(to) = app.ok(r) { app.folder_is(&f, &to); app.say_with("folder_moved", &[("name", &shown)]); }
+        });
+    }
+
+    /// The folder `f` has the name `to` now. Open, or the mail read in it, it stays so.
+    fn folder_is(&mut self, f: &Folder, to: &str) {
+        let follow = |account: &str, name: &mut String| if account == f.account && let Some(new) = renamed(name, &f.name, to, f.sign) { *name = new; };
+        if let Source::Folder { account, name } = &mut self.source { follow(account, name); }
+        if let Some(r) = &mut self.reading { let id = &mut r.mail.envelope.id; follow(&id.account, &mut id.folder); }
+        self.refresh();
+    }
+
+    pub fn color_tag(&mut self, tag: String, color: Option<&str>) {
+        let mut s = self.settings.clone();
+        match color { Some(c) => s.tag_colors.insert(tag, c.into()), None => s.tag_colors.remove(&tag) };
+        let kept = self.engine.set_settings(s);
+        self.ok(kept);
+        self.settings = self.engine.settings();
     }
 
     /// What can be done to the folder, or in the account, of the line `at`.
@@ -46,10 +67,11 @@ impl App {
         let mut items = vec![(self.t("menu_new"), Command::Ask(Ask::Folder(account.clone(), None), String::new()))];
         let title = folder.as_ref().map_or(account.clone(), |f| f.label.clone());
         if let Some(f) = folder && let Some(tag) = f.tag().map(String::from) {
-            let all: Vec<Folder> = self.folders().cloned().collect();
-            let own = short(own_name(&all, &f)).to_string();
+            let own = self.name_alone(&f);
+            let colors = std::iter::once(None).chain(COLORS.map(Some)).map(|c| (self.t(&format!("tag_color_{}", c.unwrap_or("none"))), Command::Color(tag.clone(), c))).collect();
             items.push((self.texts.with("menu_new_inside", &[("name", &own)]), Command::Ask(Ask::Folder(account.clone(), Some(tag)), String::new())));
             items.push((self.t("menu_rename"), Command::Ask(Ask::Rename(f.clone()), own.clone())));
+            items.push((self.t("menu_color"), Command::Colors(own.clone(), colors)));
             items.push((self.t("menu_delete"), Command::Confirm(self.texts.with("folder_delete", &[("name", &own)]), Box::new(Command::DeleteFolder(account, f.name, own)))));
         }
         self.popup = Some(Popup::Choose(Choice::new(&title, items)));

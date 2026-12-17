@@ -84,7 +84,7 @@ pub fn Mails() -> impl IntoView {
                 <button class="pick" tabindex="-1" aria-label=ctx.t("action_select_mail") title=format!("{} ({})", ctx.t("action_select_mail"), ctx.shortcut("select_mail")) on:click=move |ev| { ev.stop_propagation(); ctx.pick(row, ev.shift_key()); focus_soon(".mails"); }></button>
                 <i class="station" style=style>{icon("check")}</i>
             });
-            let tags = l.tags.into_iter().filter(|t| Some(t) != here.as_ref()).map(|t| view! { <em class="tag">{t}</em> }).collect_view();
+            let tags = l.tags.into_iter().filter(|t| Some(t) != here.as_ref()).map(|t| { let color = ctx.tag_color(&t); view! { <em class="tag" style=color>{t}</em> } }).collect_view();
             let (id, again) = (l.id.clone(), l.id);
             view! {
                 <div class=l.class id=format!("mail-{row}") role="option" class:picked=move || ctx.picked.with(|p| p.contains(&id)) aria-checked=move || ctx.picked.with(|p| p.contains(&again)).to_string() aria-selected=move || (ctx.row_at.get() == row).to_string() style=move || format!("top: {}px; height: {}px", row as f64 * tall(), tall())

@@ -59,13 +59,13 @@ pub fn is_drawer_start(chars: &[char], ls: usize) -> bool {
 }
 
 /// A line that starts an element of its own, ending the paragraph above.
-fn starts_element(chars: &[char], ls: usize) -> bool {
+fn starts_element(chars: &[char], f: Format, ls: usize) -> bool {
     let t = ls + indent_of(chars, ls);
-    headline_level(&chars[ls..]).is_some() || item_contents(chars, ls).is_some()
+    f.heading_level(&chars[ls..]).is_some() || item_contents(chars, ls).is_some()
         || is_table_line(chars, ls) || starts_with_ci(chars, t, "#+") || is_drawer_start(chars, ls)
 }
 
-struct Elements<'a> { chars: &'a [char], elems: Vec<Elem> }
+struct Elements<'a> { chars: &'a [char], f: Format, elems: Vec<Elem> }
 
 impl Elements<'_> {
     fn next_line(&self, ls: usize) -> usize {
@@ -89,7 +89,7 @@ impl Elements<'_> {
                 if let Some(i) = last { self.elems[i].end = ls; }
                 continue;
             }
-            if headline_level(&self.chars[ls..]).is_some() { break; }
+            if self.f.heading_level(&self.chars[ls..]).is_some() { break; }
             if item.is_some_and(|k| indent_of(self.chars, ls) <= k) { break; }
             let i = self.element(ls, ls, limit, item, parent);
             ls = self.elems[i].end;
@@ -112,14 +112,14 @@ impl Elements<'_> {
         } else if starts_with_ci(chars, t, "#+begin_") || is_drawer_start(chars, ls) {
             let end = if is_drawer_start(chars, ls) { ":end:" } else { "#+end_" };
             let mut f = e;
-            while f < limit && headline_level(&chars[f..]).is_none() {
+            while f < limit && self.f.heading_level(&chars[f..]).is_none() {
                 let g = self.next_line(f).min(limit);
                 if starts_with_ci(chars, f + indent_of(chars, f), end) { e = g; break; }
                 f = g;
             }
         }
-        if at != ls || !starts_element(chars, ls) {
-            while e < limit && !is_blank(chars, e) && !starts_element(chars, e)
+        if at != ls || !starts_element(chars, self.f, ls) {
+            while e < limit && !is_blank(chars, e) && !starts_element(chars, self.f, e)
                 && item.is_none_or(|k| indent_of(chars, e) > k)
             {
                 e = self.next_line(e).min(limit);
@@ -141,7 +141,7 @@ impl Elements<'_> {
             // blank lines in a row end the list.
             let mut e = self.next_line(cur).min(limit);
             let mut blanks = 0;
-            while e < limit && headline_level(&chars[e..]).is_none() {
+            while e < limit && self.f.heading_level(&chars[e..]).is_none() {
                 if is_blank(chars, e) {
                     blanks += 1;
                     if blanks == 2 { break; }
@@ -166,7 +166,7 @@ impl Elements<'_> {
             let last = self.section(rest, e, Some(k), Some(item), first);
             self.elems[item].contents_end = last.map_or(e, |p| self.elems[p].end);
             let next_item = !two_blanks && e < limit && indent_of(chars, e) == k
-                && item_contents(chars, e).is_some() && headline_level(&chars[e..]).is_none();
+                && item_contents(chars, e).is_some() && self.f.heading_level(&chars[e..]).is_none();
             if !next_item {
                 self.elems[list].end = e;
                 self.elems[list].contents_end = e;
@@ -177,14 +177,14 @@ impl Elements<'_> {
     }
 }
 
-fn elements(chars: &[char]) -> Vec<Elem> {
-    let mut els = Elements { chars, elems: vec![] };
+fn elements(chars: &[char], f: Format) -> Vec<Elem> {
+    let mut els = Elements { chars, f, elems: vec![] };
     let n = chars.len();
     let mut ls = 0;
     while ls < n {
-        if headline_level(&chars[ls..]).is_some() { ls = els.next_line(ls); continue; }
+        if f.heading_level(&chars[ls..]).is_some() { ls = els.next_line(ls); continue; }
         let mut limit = ls;
-        while limit < n && headline_level(&chars[limit..]).is_none() { limit = els.next_line(limit); }
+        while limit < n && f.heading_level(&chars[limit..]).is_none() { limit = els.next_line(limit); }
         els.section(ls, limit, None, None, None);
         ls = limit;
     }
@@ -193,10 +193,10 @@ fn elements(chars: &[char]) -> Vec<Elem> {
 
 /// A line a paragraph can't be rewrapped with: not prose, though it is no element
 /// of its own (a Markdown fence or quote, an org comment, a planning line…).
-fn unfillable_line(line: &[char]) -> bool {
+fn unfillable_line(line: &[char], f: Format) -> bool {
     let t: String = line.iter().collect();
     let t = t.trim_start();
-    match format() {
+    match f {
         Format::Markdown => is_fence(t) || t.starts_with('>') || t.starts_with("---"),
         _ => t == "#" || t == ":" || t.starts_with("# ") || t.starts_with(": ")
             || ["SCHEDULED:", "DEADLINE:", "CLOSED:"].iter().any(|k| t.starts_with(k)),
@@ -231,20 +231,20 @@ fn fill_words(text: &[char]) -> Vec<String> {
 /// What Emacs' `fill-paragraph` does: the prose paragraph holding `pos` (or the
 /// text of its list item) rewrapped at `width` columns. Its range and new text;
 /// `None` elsewhere (a table, a block, a headline…) or when it is already so.
-pub fn fill_paragraph(chars: &[char], pos: usize, width: usize) -> Option<(usize, usize, String)> {
+pub fn fill_paragraph(chars: &[char], f: Format, pos: usize, width: usize) -> Option<(usize, usize, String)> {
     let ls = line_start(chars, pos);
     if is_blank(chars, ls) { return None; }
     let at = item_contents(chars, ls).map_or(pos, |text| pos.max(text));
-    let els = elements(chars);
+    let els = elements(chars, f);
     let e = &els[element_at(&els, at, chars.len())?];
     let first = line_start(chars, e.begin);
     let in_item = e.begin > first && item_contents(chars, first) == Some(e.begin);
-    if !in_item && starts_element(chars, first) { return None; }
+    if !in_item && starts_element(chars, f, first) { return None; }
     // Blank lines after it belong to the element, not to the text
     let end = e.begin + chars[e.begin..e.end].iter().rposition(|c| !c.is_whitespace())? + 1;
     let lines = |a: usize, b: usize| chars[a..b].split(|&c| c == '\n');
-    if lines(first, end).any(unfillable_line) { return None; }
-    if format() == Format::Markdown {
+    if lines(first, end).any(|l| unfillable_line(l, f)) { return None; }
+    if f == Format::Markdown {
         let fence = |l: &[char]| is_fence(l.iter().collect::<String>().trim_start());
         if lines(0, first).filter(|l| fence(l)).count() % 2 == 1 { return None; }
     }
@@ -277,11 +277,11 @@ pub fn fill_paragraph(chars: &[char], pos: usize, width: usize) -> Option<(usize
 /// The bullet that starts a new item after the list item holding `pos` (org
 /// `M-RET`): its indentation, the same bullet or the next number, and an empty
 /// checkbox when it has one.
-pub fn new_item_bullet(chars: &[char], pos: usize) -> Option<String> {
+pub fn new_item_bullet(chars: &[char], f: Format, pos: usize) -> Option<String> {
     let mut ls = line_start(chars, pos);
     let mut below = usize::MAX;
     loop {
-        if is_blank(chars, ls) || headline_level(&chars[ls..]).is_some() { return None; }
+        if is_blank(chars, ls) || f.heading_level(&chars[ls..]).is_some() { return None; }
         let ind = indent_of(chars, ls);
         if ind < below {
             if let Some(text) = item_contents(chars, ls) {
@@ -316,20 +316,20 @@ fn element_at(els: &[Elem], pos: usize, n: usize) -> Option<usize> {
 /// The next element (org `M-}`, `org-forward-element`): on a headline, the next
 /// one past its subtree; else the end of the element holding the caret (of its
 /// parent too when it is the last child: from an item, the next item).
-pub fn forward_element(chars: &[char], pos: usize) -> usize {
+pub fn forward_element(chars: &[char], f: Format, pos: usize) -> usize {
     let n = chars.len();
     if pos >= n { return pos; }
     let ls = line_start(chars, pos);
-    if let Some(level) = headline_level(&chars[ls..]) {
+    if let Some(level) = f.heading_level(&chars[ls..]) {
         let mut e = line_end(chars, ls);
         while e < n {
             let s = e + 1;
-            if headline_level(&chars[s..]).is_some_and(|l| l <= level) { return s; }
+            if f.heading_level(&chars[s..]).is_some_and(|l| l <= level) { return s; }
             e = line_end(chars, s);
         }
         return pos;
     }
-    let els = elements(chars);
+    let els = elements(chars, f);
     match element_at(&els, pos, n) {
         Some(i) => match els[i].parent {
             Some(p) if els[p].contents_end == els[i].end => els[p].end,
@@ -337,7 +337,7 @@ pub fn forward_element(chars: &[char], pos: usize) -> usize {
         },
         // Blank lines under a headline: the first element below, or the next headline
         None => {
-            let h = next_heading(chars, pos);
+            let h = next_heading(chars, f, pos);
             let h = if h == pos { n } else { h };
             els.iter().map(|e| e.begin).filter(|&b| b > pos).fold(h, usize::min)
         }
@@ -347,15 +347,15 @@ pub fn forward_element(chars: &[char], pos: usize) -> usize {
 /// The previous element (org `M-{`, `org-backward-element`): on a headline, the
 /// previous one of the same level, else its parent; else the start of the
 /// element holding the caret, or of the one before when already there.
-pub fn backward_element(chars: &[char], pos: usize) -> usize {
+pub fn backward_element(chars: &[char], f: Format, pos: usize) -> usize {
     if pos == 0 { return 0; }
     let n = chars.len();
     let ls = line_start(chars, pos);
-    if headline_level(&chars[ls..]).is_some() {
-        let b = heading_same_level(chars, pos, false);
-        return if b != pos { b } else { up_heading(chars, pos) };
+    if f.heading_level(&chars[ls..]).is_some() {
+        let b = heading_same_level(chars, f, pos, false);
+        return if b != pos { b } else { up_heading(chars, f, pos) };
     }
-    let els = elements(chars);
+    let els = elements(chars, f);
     let beg = match element_at(&els, pos, n) {
         Some(i) if els[i].begin != pos => return els[i].begin,
         Some(i) => els[i].begin,
@@ -364,7 +364,7 @@ pub fn backward_element(chars: &[char], pos: usize) -> usize {
     let mut j = beg;
     while j > 0 && chars[j - 1].is_whitespace() { j -= 1; }
     if j == 0 { return 0; }
-    if headline_level(&chars[line_start(chars, j)..]).is_some() { return line_start(chars, j); }
+    if f.heading_level(&chars[line_start(chars, j)..]).is_some() { return line_start(chars, j); }
     let Some(mut cur) = element_at(&els, j, n) else { return line_start(chars, j) };
     let mut dest = els[cur].begin;
     while let Some(p) = els[cur].parent {

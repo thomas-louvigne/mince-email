@@ -3,10 +3,13 @@
 //! loads nothing from the Internet unless the user asks.
 
 use html2text::render::{TaggedLine, TextDecorator};
+use mail_parser::decoders::html::html_to_text;
 use mince_core::Format;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
+
+mod harm;
 
 /// HTML safe to show.
 pub struct Clean {
@@ -15,27 +18,55 @@ pub struct Clean {
     pub blocked: bool,
 }
 
-/// The style a mail may set: nothing that loads a file or leaves its place.
+/// The style a mail may set: nothing that leaves its place. What loads a file is left out by `safe_style`.
 const STYLES: &[&str] = &[
     "color", "background-color", "font-family", "font-size", "font-style", "font-weight", "line-height", "letter-spacing",
     "text-align", "text-decoration", "text-transform", "vertical-align", "white-space", "width", "max-width", "height", "max-height",
     "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
     "border", "border-top", "border-right", "border-bottom", "border-left", "border-color", "border-radius", "border-collapse", "border-spacing", "display",
+    "background", "background-image", "background-clip", "-webkit-background-clip", "background-position", "background-repeat", "background-size", "float", "table-layout",
 ];
+
+/// The functions a style may call. Any other could load a file: `image-set("https://…")`.
+const FUNCTIONS: &[&str] = &["rgb", "rgba", "hsl", "hsla", "linear-gradient", "radial-gradient", "repeating-linear-gradient", "repeating-radial-gradient", "calc", "min", "max", "clamp"];
+
+/// `style` without the declarations that could load a file, but for `url()` when `remote`;
+/// and whether an image of the Internet was left out.
+fn safe_style(style: &str, remote: bool) -> (String, bool) {
+    let mut blocked = false;
+    // A `;` in a text or an address cuts too, which is safe: every piece is checked, whatever it is part of
+    let kept: Vec<String> = style.split(';').filter(|piece| {
+        let lower = piece.to_ascii_lowercase();
+        let calls: Vec<&str> = lower.match_indices('(').map(|(at, _)| {
+            lower[..at].rsplit(|c: char| !c.is_alphanumeric() && c != '-' && c != '_').next().unwrap_or_default()
+        }).collect();
+        if !remote && calls.contains(&"url") && lower.contains("http") { blocked = true; }
+        // An escape can write the name of a function otherwise
+        !piece.contains('\\') && calls.iter().all(|f| f.is_empty() || FUNCTIONS.contains(f) || (remote && *f == "url"))
+    }).map(|piece| match piece.split_once(':') {
+        // `Margin` is as good as `margin` for a browser, not for the list above
+        Some((name, value)) => format!("{}:{value}", name.to_ascii_lowercase()),
+        None => piece.to_string(),
+    }).collect();
+    (kept.join(";"), blocked)
+}
 
 /// `source` cleaned. `remote`: the images of the Internet are kept; `inline`:
 /// the `data:` addresses of the images of the mail itself, by their `cid:`.
 pub fn clean(source: &str, remote: bool, inline: HashMap<String, String>) -> Clean {
+    if harm::is_meant(source) {
+        return Clean { html: format!("<div style=\"white-space:pre-wrap\">{}</div>", mince_core::html::escape(&html_to_text(source))), blocked: false };
+    }
     let blocked = Arc::new(AtomicBool::new(false));
     let found = blocked.clone();
     let html = ammonia::Builder::default()
         .add_tags(["font", "center", "u"])
-        .add_generic_attributes(["style", "align", "valign", "width", "height", "bgcolor", "color", "border", "cellpadding", "cellspacing"])
+        .add_generic_attributes(["style", "align", "valign", "width", "height", "bgcolor", "color", "border", "cellpadding", "cellspacing", "background"])
         .filter_style_properties(STYLES.iter().copied().collect::<HashSet<_>>())
         .url_schemes(["http", "https", "mailto", "cid", "data"].into())
         .url_relative(ammonia::UrlRelative::Deny)
         .attribute_filter(move |tag, attribute, value| match (tag, attribute) {
-            ("img", "src") => {
+            ("img", "src") | (_, "background") => {
                 let lower = value.trim().to_ascii_lowercase();
                 if lower.starts_with("data:image/") { return Some(value.into()); }
                 if let Some(cid) = lower.starts_with("cid:").then(|| &value.trim()[4..]) { return inline.get(cid).map(|data| data.clone().into()); }
@@ -45,8 +76,11 @@ pub fn clean(source: &str, remote: bool, inline: HashMap<String, String>) -> Cle
             }
             // `cid:` and `data:` are for images
             (_, "href" | "cite") if !["http:", "https:", "mailto:"].iter().any(|s| value.trim().to_ascii_lowercase().starts_with(s)) => None,
-            // Kept by older programs: a style may still name a file
-            (_, "style") if value.to_ascii_lowercase().contains("url(") => None,
+            (_, "style") => {
+                let (style, left_out) = safe_style(value, remote);
+                if left_out { found.store(true, Relaxed); }
+                Some(style.into())
+            }
             _ => Some(value.into()),
         })
         .clean(source).to_string();
@@ -63,6 +97,7 @@ pub fn to_text(source: &str) -> String { render(source, Markup(None)) }
 pub fn to_markup(source: &str, format: Format) -> String { render(source, Markup(Some(format))) }
 
 fn render(source: &str, markup: Markup) -> String {
+    if harm::is_meant(source) { return html_to_text(source).trim().to_string(); }
     let text = html2text::config::with_decorator(markup).raw_mode(true).no_link_wrapping()
         .string_from_read(source.as_bytes(), WIDTH).unwrap_or_default();
     // Layouts made of tables leave many blank lines
@@ -152,9 +187,30 @@ mod tests {
         assert!(blocked && !out.contains("https://t"), "{out}");
         assert!(out.contains("data:image/png") && !out.contains("position"), "{out}");
         let (out, blocked) = cleaned(source, true);
-        assert!(!blocked && out.contains("https://t/2.png") && !out.contains("https://t/1.png"), "{out}");
+        assert!(!blocked && out.contains("https://t/2.png") && out.contains("https://t/1.png"), "{out}");
         assert_eq!(cleaned("<p>x</p>", false), ("<p>x</p>".into(), false));
         assert!(!cleaned("<img src='cid:gone'>", false).0.contains("src"));
+    }
+
+    #[test]
+    fn backgrounds_are_remote_images_too() {
+        let source = "<table><tr><td background='https://t/1.png' style='padding: 4px; background-image: url(https://t/2.png)'>x</td></tr></table>";
+        let (out, blocked) = cleaned(source, false);
+        assert!(blocked && !out.contains("https://t") && out.contains("padding"), "{out}");
+        let (out, blocked) = cleaned(source, true);
+        assert!(!blocked && out.contains("https://t/1.png") && out.contains("https://t/2.png"), "{out}");
+        for bad in ["background: URL(https://t/1)", "background: url('https://t/1')", "background: u\\72l(https://t/1)", "background: image-set('https://t/1' 1x)",
+            "background: -webkit-image-set(url(https://t/1) 1x)", "color: red/*;*/; background: src('https://t/1')", "color: 'a;b'; background: linear-gradient(red, red), url(https://t/1)",
+            "background: url(https://t/1;2)", "color: red/*;*/ background: image('https://t/1')", "background: url(//t/1)", "background: é-url(https://t/1)"] {
+            let out = cleaned(&format!("<p style=\"{bad}\">x</p>"), false).0;
+            assert!(!out.contains("//t") && !out.contains("t/1"), "{bad} → {out}");
+        }
+    }
+
+    #[test]
+    fn text_painted_by_its_background_is_seen() {
+        let out = cleaned("<p style='Margin:0;color:transparent;background:linear-gradient(to right,#ccc,#ccc) !important;background-clip:text !important'>x</p>", false).0;
+        assert!(out.contains("linear-gradient") && out.contains("background-clip:text") && out.contains("margin:0"), "{out}");
     }
 
     #[test]
@@ -172,6 +228,13 @@ mod tests {
         assert!(md.contains("# T") && md.contains("**b** *c* [link](<https://a.org/x>)"), "{md}");
         let text = to_text(source);
         assert!(text.contains("a b c link") && !text.contains('*'), "{text}");
+    }
+
+    #[test]
+    fn a_mail_made_to_harm_is_a_text() {
+        let trap = format!("{}<style>p {{ color: red }}</style>Hello &amp; Zo&eacute;<script>x</script>", "<div>".repeat(100_000));
+        assert_eq!(to_text(&trap), "Hello & Zoé");
+        assert_eq!(cleaned(&trap, true).0, "<div style=\"white-space:pre-wrap\">Hello &amp; Zoé</div>");
     }
 
     #[test]

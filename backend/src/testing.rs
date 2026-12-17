@@ -98,7 +98,7 @@ impl Connect for Fake {
 
 impl Server for Fake {
     fn folders(&mut self) -> Result<Vec<RemoteFolder>> {
-        Ok(self.world().folders.keys().map(|n| RemoteFolder { name: n.clone(), attributes: vec![] }).collect())
+        Ok(self.world().folders.keys().map(|n| RemoteFolder { name: n.clone(), attributes: vec![], sign: Some('.') }).collect())
     }
 
     fn state(&mut self, folder: &str) -> Result<RemoteState> {
@@ -106,6 +106,8 @@ impl Server for Fake {
         let mails = w.folders.get(folder).ok_or(Error::NotFound)?;
         Ok(RemoteState { validity: w.validity, flags: mails.iter().map(|(u, (f, _))| (*u, *f)).collect() })
     }
+
+    fn validity(&mut self, _: &str) -> Result<u32> { Ok(self.world().validity) }
 
     fn fetch(&mut self, folder: &str, uids: &[u32]) -> Result<Vec<(u32, Vec<u8>)>> {
         let mut w = self.world();
@@ -143,6 +145,8 @@ impl Server for Fake {
         self.world().folders.get_mut(folder).ok_or(Error::NotFound)?.retain(|u, _| !uids.contains(u));
         Ok(())
     }
+
+    fn sign(&mut self) -> Result<String> { Ok(".".into()) }
 
     fn create(&mut self, parent: Option<&str>, name: &str) -> Result<()> { self.world().folders.insert(parent.map_or(name.into(), |p| format!("{p}.{name}")), BTreeMap::new()); Ok(()) }
 

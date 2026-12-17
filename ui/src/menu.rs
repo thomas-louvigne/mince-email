@@ -3,12 +3,13 @@
 use crate::api::ask;
 use crate::icons::icon;
 use crate::popup::{AskFor, Command, Popup};
-use crate::state::{Ctx, Focus};
+use crate::state::{Answer, Ctx, Focus};
 use leptos::prelude::*;
-use mince_core::folders::own_name;
+use mince_core::folders::{own_name, renamed};
 use mince_core::keybindings::{MailAction, Place};
 use mince_core::list::in_junk;
 use mince_core::mail::{short, Folder};
+use mince_core::tags::{color, COLORS};
 use mince_core::wire::Source;
 use serde_json::json;
 use wasm_bindgen::JsCast;
@@ -21,6 +22,9 @@ fn place(ev: &MouseEvent) -> (f64, f64) {
     if (x, y) != (0.0, 0.0) { return (x, y); }
     ev.current_target().and_then(|t| t.dyn_into::<HtmlElement>().ok()).map(|e| under(&e)).unwrap_or_default()
 }
+
+/// Blue is the colour of the links of the theme.
+fn tag_style(color: &str) -> String { format!("--line: var(--{})", if color == "blue" { "link" } else { color }) }
 
 fn under(e: &HtmlElement) -> (f64, f64) { let r = e.get_bounding_client_rect(); (r.left() + 24.0, r.bottom()) }
 
@@ -45,6 +49,8 @@ impl Ctx {
             let own = short(own_name(all, f)).to_string();
             lines.push(("tag_mail", self.with_values("menu_new_inside", &[("name", &own)]), asked(Some(tag.to_string()))));
             lines.push(("edit", self.t("menu_rename"), open(Popup::Ask(AskFor::Rename(f.clone()), own.clone()))));
+            let colors = std::iter::once(("close", None)).chain(COLORS.map(|c| (c, Some(c)))).map(|(sign, c)| (sign, self.t(&format!("tag_color_{}", c.unwrap_or("none"))), Command::Color(tag.to_string(), c)));
+            lines.push(("more", self.t("menu_color"), open(Popup::Menu(colors.collect(), at))));
             let delete = Command::DeleteFolder(f.account.clone(), f.name.clone(), own.clone());
             lines.push(("delete_mail", self.t("menu_delete"), open(Popup::Confirm(self.with_values("folder_delete", &[("name", &own)]), delete))));
         });
@@ -52,15 +58,32 @@ impl Ctx {
     }
 
     pub fn rename_folder(self, f: Folder, new: String) {
-        self.run(async move {
-            let to: String = ask("rename_folder", json!({ "account": f.account, "name": f.name, "new": new })).await?;
-            // Open, it stays so
-            self.source.update(|s| if *s == (Source::Folder { account: f.account.clone(), name: f.name.clone() }) { *s = Source::Folder { account: f.account, name: to }; });
-            self.refresh().await?;
-            self.say(self.with_values("folder_renamed", &[("name", new.trim())]));
-            Ok(())
-        });
+        let said = self.with_values("folder_renamed", &[("name", new.trim())]);
+        self.run(async move { let to = ask("rename_folder", json!({ "account": f.account, "name": f.name, "new": new })).await?; self.folder_is(f, to, said).await });
     }
+
+    /// The tag `f` put in the folder `into`, or in none.
+    pub fn move_folder(self, f: Folder, into: Option<String>) {
+        let said = self.with_values("folder_moved", &[("name", &self.name_alone(&f))]);
+        self.run(async move { let to = ask("move_folder", json!({ "account": f.account, "name": f.name, "into": into })).await?; self.folder_is(f, to, said).await });
+    }
+
+    /// The folder `f` has the name `to` now. Open, or the mail read in it, it stays so.
+    async fn folder_is(self, f: Folder, to: String, said: String) -> Answer<()> {
+        let follow = |account: &str, name: &mut String| if account == f.account && let Some(new) = renamed(name, &f.name, &to, f.sign) { *name = new; };
+        self.source.update(|s| if let Source::Folder { account, name } = s { follow(account, name); });
+        self.opened.update(|o| if let Some(o) = o { let id = &mut o.mail.envelope.id; follow(&id.account, &mut id.folder); });
+        self.load_setup().await?;
+        self.refresh().await?;
+        self.say(said);
+        Ok(())
+    }
+
+    /// The name of the folder without those it is in.
+    pub fn name_alone(&self, f: &Folder) -> String { self.folders.with_untracked(|all| short(own_name(all, f)).to_string()) }
+
+    /// The colour of a tag, for a style.
+    pub fn tag_color(&self, tag: &str) -> Option<String> { self.setup.with(|s| color(&s.settings.tag_colors, tag)).map(tag_style) }
 
     /// What can be done to the mails of the line `row`: all those selected when it is one of them.
     pub fn mail_menu(self, ev: &MouseEvent, row: usize) {
@@ -98,7 +121,7 @@ pub fn Menu(lines: Vec<(&'static str, String, Command)>, at: (f64, f64)) -> impl
             on:cancel=move |ev: web_sys::Event| { ev.prevent_default(); ctx.close_popup(); } on:mousedown=beside on:contextmenu=|ev| ev.prevent_default() on:keydown=key>
             {lines.into_iter().map(|(sign, label, command)| {
                 let keys = if let Command::Run(_, id) = &command { ctx.shortcut(id) } else { String::new() };
-                view! { <button role="menuitem" on:click=move |_| { ctx.close_popup(); ctx.command(command.clone()); }>{icon(sign)}<span>{label}</span><kbd>{keys}</kbd></button> }
+                view! { <button role="menuitem" on:click=move |_| { ctx.close_popup(); ctx.command(command.clone()); }>{if COLORS.contains(&sign) { view! { <i class="dot" style=tag_style(sign)></i> }.into_any() } else { icon(sign).into_any() }}<span>{label}</span><kbd>{keys}</kbd></button> }
             }).collect_view()}
         </dialog>
     }

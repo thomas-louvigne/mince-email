@@ -54,9 +54,11 @@ pub fn app(ctx: Ctx, action: AppAction) {
 }
 
 pub fn compose(ctx: Ctx, action: ComposeAction) {
+    let file = ctx.editing_file();
+    if file && action != ComposeAction::SaveDraft { return; }
     match action {
         ComposeAction::Send => ctx.run(ctx.send()),
-        ComposeAction::SaveDraft => ctx.run(async move { if ctx.save_draft().await? { ctx.say(ctx.t("draft_saved")); } Ok(()) }),
+        ComposeAction::SaveDraft => ctx.run(async move { if ctx.save_draft().await? && !file { ctx.say(ctx.t("draft_saved")); } Ok(()) }),
         ComposeAction::Attach => ctx.run(ctx.attach()),
         ComposeAction::ToggleHtml => ctx.writing.update(|w| if let Some(w) = w { w.draft.html = !w.draft.html; }),
         ComposeAction::ToggleFormat => ctx.switch_format(),

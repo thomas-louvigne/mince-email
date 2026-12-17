@@ -19,7 +19,7 @@ type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
-        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, create_folder, rename_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, save_contact, delete_contact, open_link, edit_file, reload, quit]
+        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
 }
 
 /// The themes built in.
@@ -65,6 +65,9 @@ pub fn create_folder(engine: E, account: String, name: String) -> Answer<()> { O
 
 #[command(async)]
 pub fn rename_folder(engine: E, account: String, name: String, new: String) -> Answer<String> { Ok(engine.rename_folder(&account, &name, &new)?) }
+
+#[command(async)]
+pub fn move_folder(engine: E, account: String, name: String, into: Option<String>) -> Answer<String> { Ok(engine.move_folder(&account, &name, into.as_deref())?) }
 
 #[command(async)]
 pub fn delete_folder(engine: E, account: String, name: String) -> Answer<()> { Ok(engine.delete_folder(&account, &name)?) }
@@ -160,26 +163,23 @@ pub fn save_contact(engine: E, id: Option<ContactId>, book: String, typed: Typed
 #[command(async)]
 pub fn delete_contact(engine: E, id: ContactId) -> Answer<()> { Ok(engine.delete_contact(&id)?) }
 
-/// A file of the configuration opened in the editor of the user.
+/// The name and the text of a file of the configuration, to be changed in a tab.
 #[command(async)]
-pub fn edit_file(engine: E, which: ConfigFile) -> Answer<String> {
-    let path = engine.file_to_edit(which, &setup(engine.clone()).theme)?.display().to_string();
-    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| Error::Storage(format!("{path} : {e}")))?;
-    Ok(path)
-}
+pub fn edit_file(engine: E, which: ConfigFile) -> Answer<(String, String)> { Ok(engine.read_file(which, &setup(engine.clone()).theme)?) }
+
+#[command(async)]
+pub fn save_file(engine: E, which: ConfigFile, was: String, text: String) -> Answer<()> { Ok(engine.save_file(which, &was, &text)?) }
 
 /// The files changed by hand meanwhile read again; whether there were any.
 #[command(async)]
-pub fn reload(engine: E) -> Answer<bool> {
-    let changed = engine.reload()?;
-    if changed { for a in engine.accounts() { engine.watch(&a.name); } }
-    Ok(changed)
-}
+pub fn reload(engine: E) -> Answer<bool> { Ok(engine.reload()?) }
 
-/// A link of a mail opened in the browser: nothing but web addresses.
+/// A link of a mail opened in the browser chosen, else in that of the system: nothing but web addresses.
 #[command(async)]
-pub fn open_link(url: String) -> Answer<()> {
+pub fn open_link(engine: E, url: String) -> Answer<()> {
     if !is_web(&url) { return Err(Error::NotFound.into()); }
+    let browser = engine.settings().browser;
+    if !browser.is_empty() && mince_backend::browser::open(&browser, &url) { return Ok(()); }
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| Error::Storage(e.to_string()).into())
 }
 

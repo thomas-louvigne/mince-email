@@ -76,12 +76,12 @@ impl App {
             AppAction::OpenContacts => self.open_contacts(),
             AppAction::OpenSettings => self.open_settings(),
             AppAction::Close => self.close(),
-            AppAction::Quit => self.quit = self.save_draft(),
+            AppAction::Quit => self.quit = self.put_away(),
         }
     }
 
     pub fn compose_action(&mut self, action: ComposeAction) {
-        if self.compose.is_none() { return; }
+        if self.compose.is_none() || (self.editing_file() && action != ComposeAction::SaveDraft) { return; }
         match action {
             ComposeAction::Send => self.send(),
             ComposeAction::SaveDraft => { self.save_draft(); }
@@ -249,7 +249,8 @@ impl App {
         match focus {
             Focus::Folders => {
                 let at = row + self.folder_list.offset();
-                if at < self.entries.len() && self.open_entry(at) { self.focus = Focus::Mails; }
+                // A tag is opened once the button is up: it may be dragged
+                if at < self.entries.len() && !self.grab_tag(at, here) && self.open_entry(at) { self.focus = Focus::Mails; }
             }
             Focus::Mails => {
                 let at = row / 2 + self.mail_list.offset();
@@ -261,7 +262,7 @@ impl App {
             Focus::Compose => if let Some(c) = &mut self.compose {
                 let (head, rows) = (view::compose_head(c), c.rows());
                 if let Some(field) = rows.get(row) { c.field = Some(*field); }
-                else if row == rows.len() {
+                else if row < head && row == rows.len() {
                     // The buttons, a space after each
                     let mut left = column;
                     let hit = c.bar(&self.texts).into_iter().find(|(name, ..)| { let wide = name.chars().count(); let hit = left < wide; left = left.saturating_sub(wide + 1); hit });

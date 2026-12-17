@@ -69,31 +69,6 @@ impl Format {
         let n = line.chars().take_while(|&c| c == mark).count();
         (n > 0 && matches!(line.chars().nth(n), Some(' ' | '\n') | None)).then_some(n)
     }
-
-    /// The lines of `text` (from 0) that are code, not prose: in Markdown, its
-    /// front matter and fenced code blocks, where `# x` is no headline; none in org-mode.
-    pub fn code_lines(self, text: &str) -> std::collections::HashSet<usize> {
-        if self == Format::Org { return Default::default(); }
-        crate::highlight::code_lines(&text.split('\n').collect::<Vec<_>>(), text).into_keys().collect()
-    }
-
-    /// The title written in the page `text`: its `#+TITLE:` (org-mode), or the
-    /// `title:` of its front matter (Markdown).
-    pub fn title(self, text: &str) -> Option<String> {
-        match self {
-            Format::Org => crate::org::title(text),
-            Format::Markdown => crate::frontmatter::title(text),
-        }
-    }
-
-    /// `text` with its title set to `title` (see `title`).
-    pub fn set_title(self, text: &str, title: &str) -> String {
-        match self {
-            Format::Org => crate::org::set_title(text, title),
-            Format::Markdown => crate::frontmatter::set_title(text, title),
-        }
-    }
-
 }
 
 /// `name` without a page extension (`Note.md` → (`Note`, Markdown)), when it has one.
@@ -101,19 +76,6 @@ pub fn split_ext(name: &str) -> Option<(&str, Format)> {
     let (stem, ext) = name.rsplit_once('.')?;
     let format = Format::from_ext(ext)?;
     (!stem.trim().is_empty()).then_some((stem, format))
-}
-
-/// Which files are pages, and which one `[[Note]]` leads to when there are both
-/// `Note.org` and `Note.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Formats {
-    /// The format of new pages, preferred between two pages of the same name.
-    pub default: Format,
-    /// Only the pages of `default` are read; the others are left aside.
-    pub single: bool,
-}
-
-impl Formats {
 }
 
 #[cfg(test)]
@@ -145,23 +107,5 @@ mod tests {
         assert_eq!(Format::Org.heading_level_of("**gras**"), None);
         assert_eq!(Format::Markdown.heading_level_of("#"), Some(1));
         assert_eq!(Format::Org.heading_level_of("# commentaire"), None);
-    }
-
-    #[test]
-    fn titles_and_page_tags_per_format() {
-        let md = Format::Markdown.set_title("texte\n", "Titre");
-        assert_eq!(Format::Markdown.title(&md).as_deref(), Some("Titre"));
-        let org = Format::Org.set_title("texte\n", "Titre");
-        assert_eq!(Format::Org.title(&org).as_deref(), Some("Titre"));
-    }
-
-    #[test]
-    fn markdown_code_has_no_headlines() {
-        let md = "---\n# yaml\n---\n# A\n```bash\n# TODO pas une tâche\necho <2026-12-09 Wed>\n```\n# B\n";
-        let f = Format::Markdown;
-        let kw = crate::TodoKeywords::parse("TODO | DONE");
-        assert_eq!(crate::links::headlines(md, None, f), ["A", "B"]);
-        assert!(crate::todo::headlines(md, &kw, f).is_empty());
-        assert!(Format::Org.code_lines(md).is_empty());
     }
 }

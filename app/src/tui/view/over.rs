@@ -73,11 +73,11 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
         None => {}
         Some(Over::Account(form)) => account(f, app, form),
         Some(Over::Contacts(it)) => {
-            let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.shown(i))).collect();
-            form(f, app, &app.t("action_contact_server"), &fields, it.at, &app.t("contacts_help"));
+            let fields: Vec<_> = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.fields.shown(i))).collect();
+            form(f, app, &app.t("action_contact_server"), &fields, it.fields.at, &app.t("contacts_help"));
         }
         Some(Over::Value(id, input)) => { let inside = open(f, &app.t(&format!("option_{id}")), 70, 3); input::draw(f, inside, PROMPT, input, true); }
-        Some(Over::Keys(_, id, keys)) => {
+        Some(Over::Keys(_, id, _, keys)) => {
             let inside = open(f, &app.t(&format!("action_{id}")), 70, 5);
             f.render_widget(Paragraph::new(vec![Line::styled(display(&keys.join(" ")), BOLD), Line::raw(""), Line::styled(app.t("press_key"), DIM)]).wrap(Wrap { trim: true }), inside);
         }

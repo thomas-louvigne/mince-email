@@ -63,6 +63,9 @@ ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 En trois colonnes, le mail se lit à côté de la liste ; en deux, il prend sa place, et
 ~Échap~ y revient.
 
+Les liens s'ouvrent dans le navigateur du système, ou dans un autre, installé, choisi
+dans les préférences.
+
 Aucun script ne s'exécute. Les images distantes sont bloquées, car elles disent à
 l'expéditeur que tu as lu le mail : ~i~ affiche celles du mail ouvert, et une
 préférence les affiche toujours. Le terminal montre les mails en texte.
@@ -101,7 +104,11 @@ puis choisis le tag où le ranger, ou aucun (ou tape directement =Clients/Dupont
 Chacun de tes dossiers est un tag, sauf la boîte de réception, l'archive, les envoyés,
 les brouillons, les indésirables et la corbeille.
 
-Un clic droit sur un tag en crée un autre, le renomme ou le supprime. Supprimer un tag garde
+Glisse un tag sur un autre pour le ranger dedans, avec les tags qu'il contient ; sur le nom
+du compte pour l'en sortir.
+
+Un clic droit sur un tag en crée un autre, le renomme, lui donne une couleur ou le supprime. La
+couleur se voit à côté du tag et sur ses mails ; un tag du même nom dans un autre compte l'a aussi. Supprimer un tag garde
 ses mails : ceux qui ne sont nulle part ailleurs vont dans l'archive. Un clic droit sur un mail
 permet de répondre, de mettre des tags, de le marquer comme spam ou de le supprimer.
 
@@ -152,9 +159,11 @@ se met dans le compte.
 protocole que parlent presque tous les fournisseurs. L'adresse et le mot de passe de tes mails
 sont essayés d'abord, à l'ajout d'un compte et à l'ouverture des contacts : chez Infomaniak,
 Fastmail et iCloud, sinon sur le serveur de tes mails lui-même. S'ils ne marchent pas, donne
-le serveur, un identifiant et un mot de passe dans les préférences, sous /Comptes/.
+le serveur, un identifiant et un mot de passe dans les préférences : dans ton compte,
+/Contacts (CardDAV)/. Laissés vides, l'identifiant et le mot de passe sont ceux des mails. Les
+contacts viennent d'un seul compte à la fois.
 
-| Infomaniak   | =sync.infomaniak.com=, ton identifiant (du type =AB12345=, pas ton adresse)   |
+| Infomaniak   | =sync.infomaniak.com=, ton adresse ou ton identifiant (du type =AB12345=)     |
 | Fastmail     | =carddav.fastmail.com=, ton adresse, un mot de passe d'application             |
 | iCloud       | =contacts.icloud.com=, ton adresse Apple, un mot de passe d'application        |
 | Nextcloud    | =https://ton.serveur/remote.php/dav=                                           |
@@ -201,9 +210,10 @@ ordinateur. Ne le synchronise pas. Il peut être effacé : il sera téléchargé
 * Fichiers de configuration
 
 Dans =~/.config/mince-email= sous Linux. Un réglage absent a sa valeur par défaut.
-/Modifier le fichier/, en bas des préférences, ouvre celui de l'onglet dans ton éditeur
-de texte (~e~ dans le terminal, avec =$VISUAL= ou =$EDITOR=). Les changements sont lus
-quand tu reviens dans la fenêtre, ou quand tu quittes l'éditeur du terminal.
+/Modifier le fichier/, en bas des préférences (~e~ dans le terminal), ouvre celui de
+l'onglet dans un onglet à lui, avec l'éditeur des mails. ~Ctrl+S~ l'enregistre, le fermer
+aussi ; s'il contient une erreur, il n'est pas écrit et l'erreur est dite. Les fichiers
+changés avec un autre programme sont relus quand tu reviens dans la fenêtre.
 
 | =settings.yaml=      | les préférences et la place des cadres   |
 | =accounts.yaml=      | les comptes, sans leurs mots de passe    |
@@ -214,8 +224,8 @@ quand tu reviens dans la fenêtre, ou quand tu quittes l'éditeur du terminal.
 ** Raccourcis
 
 Trois profils sont fournis : =classic=, =emacs= et =vi=, à choisir en haut de l'onglet
-/Raccourcis/ des préférences. Changer un raccourci dans les
-préférences crée le tien, =keybindings/custom.yaml=. Un profil part d'un profil
+/Raccourcis/ des préférences. Une action y a jusqu'à deux raccourcis, plus dans un
+fichier. En changer un crée le tien, =keybindings/custom.yaml=. Un profil part d'un profil
 fourni et dit ce qui change :
 
 #+begin_src yaml

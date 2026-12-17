@@ -237,6 +237,18 @@ fn footnotes_inserted() {
 }
 
 #[test]
+fn links_put_lead_where_they_say() {
+    let put = |format, text: &str, target: &str| { let mut e = Editor::new(format, text); e.cursor = 0; e.put_link(target); e.text() };
+    let wiki = "https://fr.wikipedia.org/wiki/Rust_(langage)?a=%20b";
+    let md = put(Format::Markdown, "", wiki);
+    assert_eq!(md, format!("[{wiki}](https://fr.wikipedia.org/wiki/Rust_%28langage%29?a=%20b)"));
+    assert!(crate::export::html(&md, Format::Markdown).contains("href='https://fr.wikipedia.org/wiki/Rust_%28langage%29?a=%20b'"));
+    assert_eq!(put(Format::Markdown, "", "a 100%.pdf"), "[a 100%.pdf](a%20100%25.pdf)");
+    assert_eq!(put(Format::Org, "[[https://a.b][ici]]", wiki), format!("[[{wiki}][ici]]"));
+    assert_eq!(put(Format::Markdown, "x", "  "), "x");
+}
+
+#[test]
 fn images_put_and_dropped() {
     let mut e = Editor::new(Format::Markdown, "é  z");
     e.cursor = 2;

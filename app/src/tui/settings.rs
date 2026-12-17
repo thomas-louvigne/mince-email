@@ -6,14 +6,16 @@ use super::popup::{Command, Popup};
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
 use mince_core::account::{Account, Security};
-use mince_core::keybindings::{display, AppAction, Place, Resolution};
+use mince_core::keybindings::{display, AppAction, Place, Resolution, SLOTS};
 use mince_core::layout::{Column, Move};
 use mince_core::options::{self, Kind, Opt};
 use mince_core::wire::ConfigFile;
 use mince_core::Frame;
 
 mod form;
+mod server;
 pub use form::{Form, INBOX};
+pub use server::ServerForm;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab { #[default] Accounts, Options, Shortcuts, Layout }
@@ -34,11 +36,11 @@ impl Tab {
 pub enum Over {
     Account(Form),
     /// The server of the contacts.
-    Contacts(super::contacts::Form),
+    Contacts(ServerForm),
     /// The value of an option typed.
     Value(&'static str, Input),
-    /// The keys pressed for a new shortcut.
-    Keys(Place, &'static str, Vec<String>),
+    /// The keys pressed for a new shortcut, in the place of the one of this number.
+    Keys(Place, &'static str, usize, Vec<String>),
 }
 
 #[derive(Default)]
@@ -46,7 +48,7 @@ pub struct Panel { pub tab: Tab, pub at: usize, pub over: Option<Over> }
 
 impl Panel {
     pub fn paste(&mut self, text: &str) {
-        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Contacts(f)) => f.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
+        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Contacts(f)) => f.fields.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
     }
 }
 
@@ -57,19 +59,14 @@ pub fn place_label(p: Place) -> &'static str {
 impl App {
     fn options(&self) -> Vec<Opt> { options::all(&self.settings, &self.engine.own()) }
 
-    /// Back from the editor of the user: the files are read again.
-    pub fn edited(&mut self, how: std::io::Result<()>) {
-        let read = how.map_err(mince_backend::Error::from).and_then(|()| self.engine.reload());
-        if self.ok(read) == Some(true) {
-            for a in self.engine.accounts() { self.engine.watch(&a.name); }
-            self.load_settings();
-            self.refresh();
-        }
-    }
-
     /// The actions with their places, in the order shown.
     fn actions(&self) -> Vec<(Place, &'static str)> {
         Place::ALL.into_iter().filter(|p| *p != Place::Vi || self.kb.is_vi()).flat_map(|p| p.actions().into_iter().map(move |id| (p, id))).collect()
+    }
+
+    /// The accounts, each with an inbox followed by the line of its contacts (`true`).
+    pub fn account_lines(&self) -> Vec<(Account, bool)> {
+        self.engine.accounts().into_iter().flat_map(|a| { let contacts = (!a.only_sends()).then(|| (a.clone(), true)); std::iter::once((a, false)).chain(contacts) }).collect()
     }
 
     fn frames(&self) -> Vec<(Column, Frame)> {
@@ -79,8 +76,15 @@ impl App {
     /// The lines of the tab: the name, the value.
     pub fn panel_lines(&self, tab: Tab) -> Vec<(String, String)> {
         match tab {
-            Tab::Accounts => self.engine.accounts().into_iter().map(|a| (a.name.clone(), a.shown()))
-                .chain([(self.t("contacts_section"), if self.settings.contacts.is_set() { self.settings.contacts.url.clone() } else { self.t("contacts_not_connected") })]).collect(),
+            Tab::Accounts => {
+                let accounts = self.engine.accounts();
+                let owner = self.settings.contacts.owner(&accounts);
+                self.account_lines().into_iter().map(|(a, contacts)| {
+                    if !contacts { return (a.name.clone(), a.shown()); }
+                    let on = owner.is_some_and(|o| o.name == a.name);
+                    (format!("  └ {}", self.t("contacts_section")), if on { self.settings.contacts.url.clone() } else { self.t("contacts_not_connected") })
+                }).collect()
+            }
             Tab::Options => self.options().into_iter().map(|o| (self.t(&format!("option_{}", o.id)), self.value_shown(&o))).collect(),
             // The profile, then what it binds
             Tab::Shortcuts => [(self.t("option_keybindings"), self.profile_shown())].into_iter().chain(self.actions().into_iter().map(|(p, id)| {
@@ -123,8 +127,8 @@ impl App {
             _ if panel.tab == Tab::Layout && self.layout_key(&mut panel, key) => {}
             KeyCode::Char('e') => {
                 let which = match panel.tab { Tab::Accounts => ConfigFile::Accounts, Tab::Shortcuts => ConfigFile::Keybindings, Tab::Options | Tab::Layout => ConfigFile::Settings };
-                let path = self.engine.file_to_edit(which, "");
-                self.to_edit = self.ok(path);
+                self.popup = Some(Popup::Settings(panel));
+                return self.edit_file(which);
             }
             KeyCode::Up => panel.at = panel.at.saturating_sub(1),
             KeyCode::Down => panel.at = (panel.at + 1).min(last),
@@ -156,10 +160,12 @@ impl App {
 
     /// True when the settings give way to a question.
     fn accounts_key(&mut self, panel: &mut Panel, key: &KeyEvent) -> bool {
-        let account = self.engine.accounts().into_iter().nth(panel.at);
+        let line = self.account_lines().into_iter().nth(panel.at);
+        let contacts = line.clone().filter(|(_, contacts)| *contacts).map(|(a, _)| a);
+        let account = line.filter(|(_, contacts)| !contacts).map(|(a, _)| a);
         let inboxes = |was: &Option<Account>| self.engine.mailboxes().into_iter().map(|a| a.name).filter(|n| was.as_ref().is_none_or(|w| w.name != *n)).collect();
         match key.code {
-            KeyCode::Enter if account.is_none() && panel.at > 0 => { self.open_server_form(); return true; }
+            KeyCode::Enter if contacts.is_some() => { self.open_server_form(contacts); return true; }
             KeyCode::Char('a') => panel.over = Some(Over::Account(Form::new(None, inboxes(&None)))),
             KeyCode::Enter => panel.over = Some(Over::Account({ let inboxes = inboxes(&account); Form::new(account, inboxes) })),
             KeyCode::Delete => if let Some(a) = account {
@@ -217,16 +223,17 @@ impl App {
         }
         let Some((place, id)) = self.actions().get(panel.at - 1).copied() else { return };
         match key.code {
-            KeyCode::Enter => panel.over = Some(Over::Keys(place, id, vec![])),
-            KeyCode::Delete | KeyCode::Backspace => self.bind(place, id, vec![]),
+            KeyCode::Enter => panel.over = Some(Over::Keys(place, id, 0, vec![])),
+            KeyCode::Char('a') => panel.over = Some(Over::Keys(place, id, SLOTS - 1, vec![])),
+            KeyCode::Delete | KeyCode::Backspace => self.bind(place, id, self.kb.tables.table(place).get(id).map_or(0, |k| k.len().saturating_sub(1)), ""),
             _ => {}
         }
     }
 
-    /// The action `id` given the shortcuts `keys`.
-    pub fn bind(&mut self, place: Place, id: &str, keys: Vec<String>) {
+    /// The shortcut number `slot` of the action `id` made `keys`; none when empty.
+    pub fn bind(&mut self, place: Place, id: &str, slot: usize, keys: &str) {
         let mut kb = self.kb.clone();
-        kb.tables.table_mut(place).insert(id.into(), keys);
+        kb.set_slot(place, id, slot, keys);
         if let Some(other) = kb.taken_by(id) { let other = self.t(&format!("action_{other}")); return self.error_text("shortcut_taken", &other); }
         let kept = self.engine.set_keybindings(&kb);
         if self.ok(kept).is_some() { self.load_settings(); }
@@ -234,10 +241,10 @@ impl App {
 
     fn over_key(&mut self, mut panel: Box<Panel>, over: Over, key: &KeyEvent) {
         match over {
-            Over::Keys(place, id, mut keys) => match key.code {
+            Over::Keys(place, id, slot, mut keys) => match key.code {
                 KeyCode::Esc => {}
-                KeyCode::Enter if !keys.is_empty() => self.bind(place, id, vec![keys.join(" ")]),
-                _ => { keys.extend(super::keys::token(key)); panel.over = Some(Over::Keys(place, id, keys)); }
+                KeyCode::Enter if !keys.is_empty() => self.bind(place, id, slot, &keys.join(" ")),
+                _ => { keys.extend(super::keys::token(key)); panel.over = Some(Over::Keys(place, id, slot, keys)); }
             },
             Over::Value(id, mut input) => match key.code {
                 KeyCode::Esc => {}
@@ -246,8 +253,8 @@ impl App {
             },
             Over::Contacts(mut form) => match key.code {
                 KeyCode::Esc => {}
-                KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_server(form),
-                _ => { form.key(key); panel.over = Some(Over::Contacts(form)); }
+                KeyCode::Enter if form.fields.on_last() => self.save_server(form),
+                _ => { form.fields.key(key); panel.over = Some(Over::Contacts(form)); }
             },
             Over::Account(mut form) => match key.code {
                 KeyCode::Esc => {}

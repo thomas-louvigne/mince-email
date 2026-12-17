@@ -8,15 +8,16 @@ use mince_core::query::Query;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod contacts;
 
 /// Changed with the tables: an older cache is made again.
-const VERSION: i32 = 2;
+const VERSION: i32 = 3;
 
 const TABLES: &str = "
-CREATE TABLE folders (account TEXT, name TEXT, label TEXT, kind TEXT, validity INTEGER DEFAULT 0, PRIMARY KEY (account, name));
+CREATE TABLE folders (account TEXT, name TEXT, label TEXT, kind TEXT, validity INTEGER DEFAULT 0, sign TEXT, PRIMARY KEY (account, name));
 CREATE TABLE mails (
     id INTEGER PRIMARY KEY, account TEXT, folder TEXT, uid INTEGER, message_id TEXT, date INTEGER,
     seen INTEGER, starred INTEGER, answered INTEGER, envelope TEXT, raw BLOB, UNIQUE (account, folder, uid));
@@ -37,11 +38,20 @@ pub struct Copy { pub id: MailId, pub kind: FolderKind, pub label: String }
 #[derive(Debug, Clone)]
 pub struct Print(String, i64, i64);
 
-pub struct Store(Mutex<Connection>);
+pub struct Store {
+    db: Mutex<Connection>,
+    /// The numbers of a folder changed, see `renumbered`.
+    renumbered: AtomicBool,
+}
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+            // The mails are for their owner alone
+            #[cfg(unix)]
+            std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+        }
         match Self::prepare(Connection::open(path)?) {
             Ok(store) => Ok(store),
             // A cache damaged or of another version: the servers have the mails
@@ -59,22 +69,24 @@ impl Store {
         db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")?;
         match db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? {
             0 => { db.execute_batch(TABLES)?; db.pragma_update(None, "user_version", VERSION)?; }
+            // Only this was added since: the mails are not downloaded again
+            2 => { db.execute_batch("ALTER TABLE folders ADD COLUMN sign TEXT")?; db.pragma_update(None, "user_version", VERSION)?; }
             VERSION => {}
             v => return Err(crate::Error::Storage(format!("version {v}"))),
         }
         db.execute_batch(contacts::TABLES)?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self { db: Mutex::new(db), renumbered: AtomicBool::new(false) })
     }
 
     /// A panic elsewhere while it was held leaves the database itself sound.
-    fn db(&self) -> MutexGuard<'_, Connection> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
+    fn db(&self) -> MutexGuard<'_, Connection> { self.db.lock().unwrap_or_else(PoisonError::into_inner) }
 
     // Folders
 
     pub fn folders(&self) -> Result<Vec<Folder>> {
         let db = self.db();
-        let mut q = db.prepare_cached("SELECT account, name, label, kind, (SELECT count(*) FROM mails m WHERE m.account = f.account AND m.folder = f.name AND NOT seen) FROM folders f")?;
-        let mut all = q.query_map([], |r| Ok(Folder { account: r.get(0)?, name: r.get(1)?, label: r.get(2)?, kind: kind_read(&r.get::<_, String>(3)?), unread: r.get(4)? }))?
+        let mut q = db.prepare_cached("SELECT account, name, label, kind, (SELECT count(*) FROM mails m WHERE m.account = f.account AND m.folder = f.name AND NOT seen), sign FROM folders f")?;
+        let mut all = q.query_map([], |r| Ok(Folder { account: r.get(0)?, name: r.get(1)?, label: r.get(2)?, kind: kind_read(&r.get::<_, String>(3)?), unread: r.get(4)?, sign: r.get::<_, Option<String>>(5)?.and_then(|s| s.chars().next()) }))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         all.sort_by(|a, b| (&a.account, a.kind, a.label.to_lowercase()).cmp(&(&b.account, b.kind, b.label.to_lowercase())));
         Ok(all)
@@ -90,19 +102,19 @@ impl Store {
             tx.execute("DELETE FROM folders WHERE account = ? AND name = ?", [account, name])?;
         }
         for f in folders {
-            tx.execute("INSERT INTO folders (account, name, label, kind) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET label = excluded.label, kind = excluded.kind",
-                params![account, f.name, f.label, kind_written(f.kind)])?;
+            tx.execute("INSERT INTO folders (account, name, label, kind, sign) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET label = excluded.label, kind = excluded.kind, sign = excluded.sign",
+                params![account, f.name, f.label, kind_written(f.kind), f.sign.map(String::from)])?;
         }
         Ok(tx.commit()?)
     }
 
     /// A folder under another name, with those it holds and their mails.
-    pub fn rename_folder(&self, account: &str, folder: &str, to: &str) -> Result<()> {
+    pub fn rename_folder(&self, f: &Folder, to: &str) -> Result<()> {
         let mut db = self.db();
         let tx = db.transaction()?;
         for (table, column) in [("folders", "name"), ("mails", "folder")] {
             tx.execute(&format!("UPDATE {table} SET {column} = ?3 || substr({column}, length(?2) + 1) WHERE account = ?1
-                AND ({column} = ?2 OR substr({column}, 1, length(?2) + 1) IN (?2 || '/', ?2 || '.'))"), [account, folder, to])?;
+                AND ({column} = ?2 OR substr({column}, 1, length(?2) + 1) IN (?2 || ?4, ?2 || ?5))"), params![f.account, f.name, to, f.sign.unwrap_or('/').to_string(), f.sign.unwrap_or('.').to_string()])?;
         }
         Ok(tx.commit()?)
     }
@@ -117,11 +129,20 @@ impl Store {
         let db = self.db();
         let known: Option<u32> = db.query_row("SELECT validity FROM folders WHERE account = ? AND name = ?", [account, folder], |r| r.get(0)).optional()?;
         if known != Some(validity) {
+            if known.is_some_and(|k| k != 0) { self.renumbered.store(true, Relaxed); }
             forget(&db, account, folder)?;
             db.execute("UPDATE folders SET validity = ? WHERE account = ? AND name = ?", params![validity, account, folder])?;
         }
         Ok(())
     }
+
+    /// Whether the numbers known of `folder` have the meaning `validity`.
+    pub fn is_valid(&self, account: &str, folder: &str, validity: u32) -> Result<bool> {
+        Ok(self.db().query_row("SELECT validity = ?3 FROM folders WHERE account = ?1 AND name = ?2", params![account, folder, validity], |r| r.get(0)).optional()?.unwrap_or(false))
+    }
+
+    /// Whether the numbers of a folder changed since the last time it was asked: those kept elsewhere may be of other mails now.
+    pub fn renumbered(&self) -> bool { self.renumbered.swap(false, Relaxed) }
 
     // Mails
 

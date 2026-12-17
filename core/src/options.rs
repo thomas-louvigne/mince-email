@@ -25,9 +25,9 @@ pub struct Opt {
     pub value: String,
 }
 
-/// The names of the user's own files, offered beside what is built in.
+/// The names of the user's own files and browsers, offered beside what is built in.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Own { pub themes: Vec<String>, pub keybindings: Vec<String>, pub languages: Vec<String> }
+pub struct Own { pub themes: Vec<String>, pub keybindings: Vec<String>, pub languages: Vec<String>, pub browsers: Vec<String> }
 
 /// Every option, with its value in `s`.
 pub fn all(s: &Settings, own: &Own) -> Vec<Opt> {
@@ -49,6 +49,7 @@ pub fn all(s: &Settings, own: &Own) -> Vec<Opt> {
         ("beside", switch(s.beside)),
         ("mark_read", switch(s.mark_read)),
         ("remote_images", switch(s.remote_images)),
+        ("browser", (with(&[""], &own.browsers), s.browser.clone())),
         ("notifications", switch(s.notifications)),
         ("sync_minutes", number(s.sync_minutes)),
         ("folder", (Kind::Text, s.folder.clone())),
@@ -66,6 +67,7 @@ pub fn set(s: &mut Settings, id: &str, value: &str) -> bool {
         "language" => put(&mut s.language, text()),
         "theme" => put(&mut s.theme, text().filter(|v| !v.is_empty())),
         "keybindings" => put(&mut s.keybindings, text().filter(|v| !v.is_empty())),
+        "browser" => put(&mut s.browser, text()),
         "folder" => put(&mut s.folder, text()),
         "format" => put(&mut s.format, Format::from_id(value)),
         "recent_format" => put(&mut s.recent_format, Format::from_id(value)),
@@ -132,6 +134,9 @@ mod tests {
         let mut s = Settings::default();
         set(&mut s, "theme", "sea");
         assert_eq!((next(&theme(&s), true).as_deref(), next(&theme(&Settings::default()), false).as_deref()), (Some("metro"), Some("sea")));
+        let own = Own { browsers: vec!["Firefox".into()], ..Own::default() };
+        let browser = all(&s, &own).into_iter().find(|o| o.id == "browser").unwrap();
+        assert_eq!((browser.value.as_str(), next(&browser, true).as_deref()), ("", Some("Firefox")));
         assert_eq!(next(&Opt { id: "folder", kind: Kind::Text, value: String::new() }, true), None);
     }
 }

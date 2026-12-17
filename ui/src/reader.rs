@@ -82,8 +82,9 @@ pub fn Reader() -> impl IntoView {
     let tool = move |a: MailAction| view! { <button class="tool" class:on=move || a == MailAction::ToggleStar && flags.get().starred aria-label=move || name(a) title=move || format!("{} ({})", name(a), ctx.shortcut(a.id())) on:click=move |_| act(a)>{icon(a.id())}</button> };
     let mail = move |read: fn(&Mail) -> String| ctx.opened.with(|o| o.as_ref().map(|o| read(&o.mail)).unwrap_or_default());
     let tags = move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), o.mail.envelope.tags.clone()))).map(|(id, tags)| tags.into_iter().map(|t| {
+        let color = ctx.tag_color(&t);
         let (id, label, name) = (id.clone(), ctx.with_values("tag_remove", &[("name", &t)]), t.clone());
-        view! { <span class="tag">{t}<button class="tool" aria-label=label.clone() title=label on:click=move |_| ctx.act(vec![id.clone()], Action::Tag(name.clone(), false))>{icon("close")}</button></span> }
+        view! { <span class="tag" style=color>{t}<button class="tool" aria-label=label.clone() title=label on:click=move |_| ctx.act(vec![id.clone()], Action::Tag(name.clone(), false))>{icon("close")}</button></span> }
     }).collect_view());
     let people = move |key: &'static str, read: fn(&Mail) -> String| view! {
         <Show when=move || !mail(read).is_empty()><div class="people"><span>{move || ctx.t(key)}</span>{move || mail(read)}</div></Show>

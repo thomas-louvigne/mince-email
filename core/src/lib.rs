@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod compose;
+pub mod drag;
 pub mod edit;
 pub mod editor;
 pub mod export;
@@ -31,6 +32,7 @@ pub mod query;
 pub mod search;
 pub mod settings;
 pub mod table;
+pub mod tags;
 pub mod tabs;
 pub mod theme;
 pub mod threads;
@@ -41,8 +43,5 @@ pub mod wire;
 mod testing;
 
 pub use format::Format;
-pub use hashtags::{Hashtags, OrgTags, TagSyntax};
 pub use layout::{Frame, Layout};
-pub use search::SearchOptions;
 pub use settings::Settings;
-pub use todo::TodoKeywords;

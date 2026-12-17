@@ -173,7 +173,7 @@ fn a_tag_in_another() {
     // Those it is in are made with it
     b.engine.create_folder("work", "A/B/C").unwrap();
     assert!(b.fake.world().folders.contains_key("A.B.C"));
-    for wrong in ["", "A/", "A/*"] { assert_eq!(b.engine.create_folder("work", wrong), Err(Error::Config("error_tag_name")), "{wrong}"); }
+    for wrong in ["", "A/", "A/*", "v1.2"] { assert_eq!(b.engine.create_folder("work", wrong), Err(Error::Config("error_tag_name")), "{wrong}"); }
 }
 
 #[test]
@@ -217,6 +217,25 @@ fn a_tag_deleted_keeps_its_mails() {
 }
 
 #[test]
+fn mails_numbered_anew_are_left_alone() {
+    let b = bench();
+    let id = lunch(&b);
+    b.engine.act(std::slice::from_ref(&id), &Action::Star(true)).unwrap();
+    // The folder was made again: the number is that of another mail, and this program does not know yet
+    b.fake.world().validity = 2;
+    for action in [Action::Seen(true), Action::Delete, Action::Archive, Action::Move("Sent".into()), named("Work")] {
+        assert_eq!(b.engine.act(std::slice::from_ref(&id), &action), Err(Error::Config("error_folder_renumbered")), "{action:?}");
+    }
+    assert!(b.engine.undo().is_err());
+    holds(&b, &[("INBOX", 2)]);
+    // Known now, the mails can be sorted again, but what was done to the others is not undone to them
+    b.engine.sync_all();
+    assert_eq!(b.engine.undo(), Ok(None));
+    b.engine.act(&[lunch(&b)], &Action::Archive).unwrap();
+    holds(&b, &[("Archive", 1), ("INBOX", 1)]);
+}
+
+#[test]
 fn a_spam() {
     let b = bench();
     assert_eq!(b.engine.act(&[lunch(&b)], &Action::Spam), Err(Error::Config("error_no_junk")));
@@ -227,4 +246,29 @@ fn a_spam() {
     assert_eq!(b.fake.world().judged, [("INBOX".to_string(), true)]);
     undo(&b);
     holds(&b, &[("INBOX", 2)]);
+}
+
+#[test]
+fn a_tag_put_in_another() {
+    let b = bench();
+    for name in ["Clients", "Été/Août"] { b.engine.create_folder("work", name).unwrap(); }
+    b.engine.act(&[lunch(&b)], &Action::Move("&AMk-t&AOk-.Ao&APs-t".into())).unwrap();
+    let colors = |b: &Bench| b.engine.settings().tag_colors.into_iter().map(|(t, c)| format!("{t} {c}")).collect::<Vec<_>>();
+    b.engine.set_settings(Settings { tag_colors: [("Été.Août".into(), "red".into())].into(), ..b.engine.settings() }).unwrap();
+    let fetched = b.fake.world().fetched;
+    assert_eq!(b.engine.move_folder("work", "&AMk-t&AOk-", Some("Clients")), Ok("Clients.&AMk-t&AOk-".into()));
+    // With what it holds, its mails, their undoing and its colour
+    holds(&b, &[("Clients.&AMk-t&AOk-.Ao&APs-t", 1), ("INBOX", 1)]);
+    assert_eq!((b.fake.world().fetched, colors(&b)), (fetched, vec!["Clients.Été.Août red".to_string()]));
+    undo(&b);
+    holds(&b, &[("INBOX", 2)]);
+    assert_eq!(b.engine.move_folder("work", "Clients.&AMk-t&AOk-.Ao&APs-t", None), Ok("Ao&APs-t".into()));
+    assert_eq!(colors(&b), ["Août red"]);
+    for (name, into, wrong) in [("Clients", Some("Clients.&AMk-t&AOk-"), "error_folder_place"), ("Clients", None, "error_folder_place"), ("INBOX", Some("Clients"), "error_folder_fixed")] {
+        assert_eq!(b.engine.move_folder("work", name, into), Err(Error::Config(wrong)));
+    }
+    b.engine.create_folder("work", "Clients/Août").unwrap();
+    assert_eq!(b.engine.move_folder("work", "Ao&APs-t", Some("Clients")), Err(Error::Config("error_folder_exists")));
+    b.engine.delete_folder("work", "Ao&APs-t").unwrap();
+    assert!(colors(&b).is_empty());
 }

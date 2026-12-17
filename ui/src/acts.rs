@@ -8,8 +8,8 @@ use crate::popup::{Command, Popup};
 use crate::state::{Ctx, Focus, Status};
 use leptos::prelude::*;
 use mince_core::keybindings::MailAction;
-use mince_core::list::{after, apply, behind, in_junk};
-use mince_core::mail::{Envelope, FolderKind, MailId};
+use mince_core::list::{after, apply, behind, in_junk, in_trash, of_one_account};
+use mince_core::mail::{Envelope, MailId};
 use mince_core::wire::{Action, Source};
 use serde_json::json;
 use std::collections::HashSet;
@@ -115,14 +115,13 @@ impl Ctx {
     /// The mails deleted: asked first when it is for good.
     pub fn delete(self) {
         let ids = ids(&self.targets());
-        let in_trash = self.folders.with_untracked(|f| f.iter().any(|f| f.kind == FolderKind::Trash && ids.iter().any(|id| f.account == id.account && f.name == id.folder)));
-        if in_trash { self.popup.set(Some(Popup::Confirm(self.t("delete_for_good"), Command::Act(ids, Action::Delete)))); } else { self.act(ids, Action::Delete); }
+        if self.folders.with_untracked(|f| in_trash(f, &ids)) { self.popup.set(Some(Popup::Confirm(self.t("delete_for_good"), Command::Act(ids, Action::Delete)))); } else { self.act(ids, Action::Delete); }
     }
 
     pub fn choose_folder(self) {
         let ids = ids(&self.targets());
-        let Some(first) = ids.first() else { return };
-        if ids.iter().any(|i| i.account != first.account) { return self.fail_with("error_move_accounts", ""); }
+        if ids.is_empty() { return; }
+        if !of_one_account(&ids) { return self.fail_with("error_move_accounts", ""); }
         self.popup.set(Some(Popup::Move(ids)));
     }
 

@@ -8,6 +8,8 @@ pub enum Kind {
     Mail(String),
     Settings,
     Contacts,
+    /// A file of the configuration changed as text, by its name.
+    File(String),
 }
 
 #[derive(Debug, Clone)]

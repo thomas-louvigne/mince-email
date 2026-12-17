@@ -9,7 +9,6 @@ use mince_core::editor::{Editor, Mode, Vi};
 use mince_core::highlight::{runs, Marks};
 use mince_core::keybindings::EditorAction;
 use mince_core::wire::Setup;
-use mince_core::Format;
 use web_sys::HtmlTextAreaElement;
 
 /// The editor set as the profile and the settings ask.
@@ -89,20 +88,6 @@ pub fn act(ctx: Ctx, action: EditorAction, token: &str) -> bool {
     true
 }
 
-/// A link to `target` in place of the one under the cursor, or on the region.
-pub fn link(ctx: Ctx, target: &str) {
-    let target = target.trim();
-    if target.is_empty() { return; }
-    ctx.editor.update(|e| if let Some(e) = e {
-        let (a, b, _, text) = e.link_here();
-        let link = match e.format() {
-            Format::Org => mince_core::edit::format_link(target, &text),
-            Format::Markdown => format!("[{}]({target})", if text.is_empty() { target } else { &text }),
-        };
-        e.put(a, b, &link);
-    });
-}
-
 /// The text in colour, a block for each line not folded.
 fn drawn(e: &Editor) -> String {
     let marks = Marks { found: e.matches(), current: e.search.as_ref().and_then(|s| s.current), region: e.vi_selected().or(e.region().filter(|_| e.prefs.emacs_mark)), caret: Some(e.cursor) };
@@ -139,7 +124,7 @@ pub fn EditorView() -> impl IntoView {
         <div class="editor" class:numbers=move || ctx.setup.with(|s| s.settings.line_numbers) class:commands=move || ctx.editor.with(|e| e.as_ref().is_some_and(Editor::commands))>
             <div class="layers">
                 <div class="hl-layer" aria-hidden="true" inner_html=colours></div>
-                <textarea class="edit-layer" node_ref=node spellcheck="false" aria-label=move || ctx.t("mail_text")
+                <textarea class="edit-layer" node_ref=node spellcheck="false" aria-label=move || ctx.t(if ctx.editing_file() { "file_text" } else { "mail_text" })
                     on:input=move |ev| { let text = event_target_value(&ev); ctx.editor.update(|e| if let Some(e) = e { e.retype(&text); }); }
                     on:keyup=move |_| moved() on:mouseup=move |_| moved()></textarea>
             </div>

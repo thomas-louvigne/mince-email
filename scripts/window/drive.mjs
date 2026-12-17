@@ -55,7 +55,7 @@ const browser = {
     /** A key written as a shortcut: `ctrl+shift+a`. */
     async key(shortcut) {
         const parts = shortcut.split('+');
-        const key = parts.pop().replace('space', ' ');
+        const key = parts.pop().replace(/^space$/, ' ');
         const modifiers = parts.reduce((all, p) => all | { alt: 1, ctrl: 2, shift: 8 }[p], 0);
         const text = key === 'Enter' ? '\r' : key.length === 1 && !(modifiers & 3) ? key : undefined;
         const event = { key, modifiers, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: CODES[key] ?? key.toUpperCase().charCodeAt(0) };
@@ -82,7 +82,8 @@ const browser = {
     },
     /** The mouse pressed on `from`, moved to `to`; let go unless `hold`. */
     async drag(from, to, hold = false) {
-        const at = css => this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); if (e.dataset.folder) e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`);
+        const at = css => this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`);
+        for (const css of [from, to]) await this.js(`(e => { if ('folder' in e.dataset) e.scrollIntoView({ block: 'center' }) })(document.querySelector(${JSON.stringify(css)}))`);
         const [[x, y], [toX, toY]] = [await at(from), await at(to)];
         const mouse = (type, x, y) => chromeDo('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
         await mouse('mousePressed', x, y);

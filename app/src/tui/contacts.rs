@@ -1,62 +1,40 @@
 //! The tab of the contacts in the terminal: their list, the one of the cursor, and
 //! the forms over them.
 
-use super::input::{self, Input};
+use super::input::{self, Fields, Input};
 use super::keys;
 use super::popup::{Choice, Command, Popup};
-use super::settings::{Over, Panel, Tab};
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
-use mince_core::contact::{Book, CardServer, Contact, ContactId, Contacts, Typed};
+use mince_core::contact::{Book, Contact, ContactId, Contacts, Typed};
 use mince_core::keybindings::{ContactAction, Place, Resolution};
 use mince_core::tabs::Kind;
 
-/// What a form is about.
+/// A contact changed, or a new one with the books it can go to and the one chosen.
 #[derive(Clone)]
-pub enum About {
-    Server,
-    /// A contact; none for a new one, then the books it can go to and the one chosen.
-    Contact(Option<ContactId>, Vec<Book>, usize),
-}
+pub struct ContactForm { pub id: Option<ContactId>, books: Vec<Book>, chosen: usize, pub fields: Fields }
 
-/// Lines to fill, by the key of their names.
-#[derive(Clone)]
-pub struct Form { pub about: About, pub fields: Vec<(&'static str, Input)>, pub at: usize }
-
-const PASSWORD: [&str; 2] = ["contacts_password", "contacts_password_kept"];
 const BOOK: &str = "contact_book";
 
-impl Form {
-    fn new(about: About, fields: &[(&'static str, &str)]) -> Self { Self { about, fields: fields.iter().map(|(k, v)| (*k, Input::from(*v))).collect(), at: 0 } }
-
-    /// The field `i` as it is drawn: not the password.
-    pub fn shown(&self, i: usize) -> Input {
-        let (key, field) = &self.fields[i];
-        if PASSWORD.contains(key) { Input::new("•".repeat(field.value().chars().count())).with_cursor(field.cursor()) } else { field.clone() }
+impl ContactForm {
+    fn new(id: Option<ContactId>, books: Vec<Book>, t: &Typed) -> Self {
+        let mut fields = Fields::new(&[("contact_first", &t.first), ("contact_last", &t.last), ("contact_organization", &t.organization), ("contact_emails", &t.emails), ("contact_phones", &t.phones), ("contact_note", &t.note.replace('\n', "\\n"))]);
+        if let [first, _, ..] = books.as_slice() { fields.list.push((BOOK, Input::from(first.name.as_str()))); }
+        Self { id, books, chosen: 0, fields }
     }
 
-    fn value(&self, i: usize) -> String { self.fields.get(i).map(|(_, f)| f.value().to_string()).unwrap_or_default() }
-
-    pub fn paste(&mut self, text: &str) { if self.fields[self.at].0 != BOOK { input::paste(&mut self.fields[self.at].1, text); } }
+    pub fn paste(&mut self, text: &str) { if self.fields.list[self.fields.at].0 != BOOK { self.fields.paste(text); } }
 
     pub fn key(&mut self, key: &KeyEvent) {
-        let last = self.fields.len() - 1;
-        match key.code {
-            KeyCode::Enter | KeyCode::Down | KeyCode::Tab => self.at = (self.at + 1).min(last),
-            KeyCode::Up | KeyCode::BackTab => self.at = self.at.saturating_sub(1),
-            _ => match (&mut self.about, &mut self.fields[self.at]) {
-                (About::Contact(_, books, chosen), (BOOK, field)) => if matches!(key.code, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) {
-                    *chosen = (*chosen + 1) % books.len();
-                    *field = Input::from(books[*chosen].name.as_str());
-                },
-                (_, (_, field)) => input::press(field, key),
-            },
-        }
+        if self.fields.list[self.fields.at].0 != BOOK { return self.fields.key(key); }
+        if self.fields.step(key) || !matches!(key.code, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) { return; }
+        self.chosen = (self.chosen + 1) % self.books.len();
+        self.fields.list[self.fields.at].1 = Input::from(self.books[self.chosen].name.as_str());
     }
 
     /// A note has several lines, a field one: they are written `\n`.
     fn typed(&self) -> Typed {
-        let v = |i| self.value(i);
+        let v = |i| self.fields.value(i);
         Typed { first: v(0), last: v(1), organization: v(2), emails: v(3), phones: v(4), note: v(5).replace("\\n", "\n") }
     }
 }
@@ -69,7 +47,7 @@ pub struct Cards {
     /// The filter has the keys.
     pub finding: bool,
     pub at: usize,
-    pub form: Option<Form>,
+    pub form: Option<ContactForm>,
     /// What a form asks is being done.
     busy: bool,
     /// The login of the mails was tried: once is enough.
@@ -113,31 +91,6 @@ impl App {
         self.say_with("contacts_connected", &[("count", &count.to_string())]);
     }
 
-    /// The form of the server, over the accounts of the settings.
-    pub fn open_server_form(&mut self) {
-        let server = self.settings.contacts.clone();
-        let known = server.is_set();
-        let server = if known { server } else { CardServer::guess(&self.engine.accounts()) };
-        let form = Form::new(About::Server, &[("contacts_url", &server.url), ("contacts_login", &server.login), (PASSWORD[usize::from(known)], "")]);
-        self.show_server_form(form);
-    }
-
-    fn show_server_form(&mut self, form: Form) {
-        self.open_settings();
-        self.popup = Some(Popup::Settings(Box::new(Panel { tab: Tab::Accounts, at: self.engine.accounts().len(), over: Some(Over::Contacts(form)) })));
-    }
-
-    /// The server of the form tried in the background; the form comes back when it fails.
-    pub fn save_server(&mut self, form: Form) {
-        let (server, password) = (CardServer::typed(&form.value(0), &form.value(1)), form.value(2));
-        self.say("contacts_connecting");
-        self.job(move |e| e.connect_contacts(server, &password), move |app, r| match r {
-            Ok(count) if app.engine.settings().contacts.is_set() => app.contacts_here(count),
-            Ok(_) => { app.load_settings(); app.load_contacts(); app.say("contacts_disconnected"); }
-            Err(e) => { app.error(&e); app.show_server_form(form); }
-        });
-    }
-
     /// The contacts of the cache read again, the cursor on the same one.
     pub fn load_contacts(&mut self) {
         let here = self.cards.current().map(|c| c.id.clone());
@@ -151,7 +104,7 @@ impl App {
         if let Some(form) = &mut self.cards.form {
             match key.code {
                 KeyCode::Esc => self.cards.form = None,
-                KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_form(),
+                KeyCode::Enter if form.fields.on_last() => self.save_form(),
                 _ => form.key(key),
             }
             return;
@@ -200,14 +153,11 @@ impl App {
             ContactAction::Write => if let Some(c) = here { self.write_to(&c); },
             ContactAction::New if connected => {
                 let books: Vec<Book> = self.cards.data.writable().into_iter().cloned().collect();
-                let Some(first) = books.first().map(|b| b.name.clone()) else { return self.error_text("error_book_locked", "") };
-                let several = books.len() > 1;
-                let mut form = contact_form(About::Contact(None, books, 0), &Typed::default());
-                if several { form.fields.push((BOOK, Input::from(first))); }
-                self.cards.form = Some(form);
+                if books.is_empty() { return self.error_text("error_book_locked", ""); }
+                self.cards.form = Some(ContactForm::new(None, books, &Typed::default()));
             }
-            ContactAction::New | ContactAction::Server => self.open_server_form(),
-            ContactAction::Edit => if let Some(c) = here { self.cards.form = Some(contact_form(About::Contact(Some(c.id.clone()), vec![], 0), &Typed::of(&c))); },
+            ContactAction::New | ContactAction::Server => self.open_server_form(None),
+            ContactAction::Edit => if let Some(c) = here { self.cards.form = Some(ContactForm::new(Some(c.id.clone()), vec![], &Typed::of(&c))); },
             ContactAction::Delete => if let Some(c) = here { self.popup = Some(Popup::Confirm { text: self.texts.with("contact_delete", &[("name", c.shown())]), then: Command::DeleteContact(c.id) }); },
         }
     }
@@ -242,17 +192,12 @@ impl App {
     fn save_form(&mut self) {
         let Some(form) = self.cards.form.clone().filter(|_| !self.cards.busy) else { return };
         self.cards.busy = true;
-        match &form.about {
-            About::Server => {}
-            About::Contact(id, books, chosen) => {
-                let (id, book, typed) = (id.clone(), books.get(*chosen).map(|b| b.url.clone()).unwrap_or_default(), form.typed());
-                self.job(move |e| e.save_contact(id.as_ref(), &book, &typed), |app, r| if let Some(id) = app.form_done(r) {
-                    app.say("contact_saved");
-                    app.load_contacts();
-                    app.cards.select(&id);
-                });
-            }
-        }
+        let (id, book, typed) = (form.id.clone(), form.books.get(form.chosen).map(|b| b.url.clone()).unwrap_or_default(), form.typed());
+        self.job(move |e| e.save_contact(id.as_ref(), &book, &typed), |app, r| if let Some(id) = app.form_done(r) {
+            app.say("contact_saved");
+            app.load_contacts();
+            app.cards.select(&id);
+        });
     }
 
     fn form_done<T>(&mut self, r: mince_backend::Result<T>) -> Option<T> {
@@ -261,8 +206,4 @@ impl App {
         if done.is_some() { self.cards.form = None; }
         done
     }
-}
-
-fn contact_form(about: About, t: &Typed) -> Form {
-    Form::new(about, &[("contact_first", &t.first), ("contact_last", &t.last), ("contact_organization", &t.organization), ("contact_emails", &t.emails), ("contact_phones", &t.phones), ("contact_note", &t.note.replace('\n', "\\n"))])
 }

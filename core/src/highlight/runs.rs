@@ -1,8 +1,8 @@
 //! A whole text cut into coloured pieces, line by line: the classes of the
 //! highlighting, with the search, the region and the cursor over them.
 
-use super::{block_lines, code_lines, lines, Draw, Node};
-use crate::{Format, Hashtags};
+use super::{block_lines, code_lines, lines, Node};
+use crate::Format;
 
 /// What is marked in the text, by ranges of chars.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,7 +45,7 @@ pub fn runs(text: &str, format: Format, marks: &Marks) -> Vec<Vec<Run>> {
         Format::Markdown => (code_lines(&all, text), Default::default()),
         Format::Org => (Default::default(), block_lines(&all)),
     };
-    let nodes = lines(&all, &Draw::new(format, Hashtags::Off.into()), |n| code.contains_key(&n));
+    let nodes = lines(&all, format, |n| code.contains_key(&n));
     let edges = marks.edges();
     let mut start = 0;
     all.iter().zip(nodes).enumerate().map(|(n, (line, nodes))| {
@@ -68,7 +68,7 @@ fn flatten(nodes: &[Node], under: &str, out: &mut Vec<Run>) {
         match node {
             Node::Text(t) if t.is_empty() => {}
             Node::Text(t) => out.push(Run { class: under.to_string(), text: t.clone() }),
-            Node::Span { class, children, .. } => flatten(children, format!("{under} {class}").trim_start(), out),
+            Node::Span { class, children } => flatten(children, format!("{under} {class}").trim_start(), out),
         }
     }
 }

@@ -40,10 +40,17 @@ impl App {
 
     /// The tab in front closed; the mail written there goes to the drafts.
     pub fn close_tab(&mut self) {
-        if self.writing_here() { if !self.save_draft() { return; } self.compose = None; }
-        self.popup = None;
-        self.reading = None;
-        if let Some(kept) = self.tabs.close(self.tabs.at()) { self.shown(kept); }
+        let id = self.tabs.id();
+        if self.writing_here() { self.close_compose(); }
+        // It could not be saved, or the tab went with the file
+        if self.writing_here() || self.tabs.id() != id { return; }
+        self.drop_tab(self.tabs.at());
+    }
+
+    /// The tab `at` gone, with what it showed when it was in front.
+    pub fn drop_tab(&mut self, at: usize) {
+        if at == self.tabs.at() { self.popup = None; self.reading = None; }
+        if let Some(kept) = self.tabs.close(at) { self.shown(kept); }
     }
 
     /// The mail `id` in a tab behind.
@@ -60,7 +67,7 @@ impl App {
     /// The names of the tabs, short enough to be several.
     pub fn tab_names(&self) -> Vec<String> {
         self.tabs.kinds().map(|k| match k {
-            Kind::Mailbox => self.t("tab_mailbox"), Kind::Settings => self.t("action_open_settings"), Kind::Contacts => self.t("action_open_contacts"), Kind::Mail(subject) => super::view::cut(subject, 24),
+            Kind::Mailbox => self.t("tab_mailbox"), Kind::Settings => self.t("action_open_settings"), Kind::Contacts => self.t("action_open_contacts"), Kind::Mail(name) | Kind::File(name) => super::view::cut(name, 24),
         }).collect()
     }
 

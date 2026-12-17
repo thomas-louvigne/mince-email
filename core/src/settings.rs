@@ -2,6 +2,7 @@
 
 use crate::contact::CardServer;
 use crate::layout::Layout;
+use crate::tags::Colors;
 use crate::Format;
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +34,8 @@ pub struct Settings {
     pub undo_send_seconds: u32,
     /// Show the images mails load from the Internet: it tells their senders they are read.
     pub remote_images: bool,
+    /// The name of the browser that opens the links; empty, or no longer installed: that of the system.
+    pub browser: String,
     /// Mails grouped by conversation.
     pub conversations: bool,
     /// The mail read beside the list (three columns), else in its place (two).
@@ -48,6 +51,9 @@ pub struct Settings {
     /// The server of the contacts, when there is one.
     #[serde(skip_serializing_if = "is_none")]
     pub contacts: CardServer,
+    /// The colours of the tags, by their names: one of `tags::COLORS`.
+    #[serde(skip_serializing_if = "Colors::is_empty")]
+    pub tag_colors: Colors,
 }
 
 fn is_none(server: &CardServer) -> bool { !server.is_set() }
@@ -57,8 +63,8 @@ impl Default for Settings {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
             format: Format::Markdown, send_html: true, recent_days: 30, recent_format: Format::Org, folder: String::new(),
-            sync_minutes: 5, notifications: true, undo_send_seconds: 10, remote_images: false, conversations: true, beside: true, mark_read: true,
-            line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(),
+            sync_minutes: 5, notifications: true, undo_send_seconds: 10, remote_images: false, browser: String::new(), conversations: true, beside: true, mark_read: true,
+            line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(), tag_colors: Colors::new(),
         }
     }
 }

@@ -4,7 +4,7 @@
 use super::{Engine, Event};
 use crate::{sync, Result};
 use mince_core::mail::{Envelope, FolderKind};
-use std::sync::{Arc, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 /// The longest wait on an inbox: an account removed is noticed after it.
@@ -13,15 +13,22 @@ const WATCH: Duration = Duration::from_secs(5 * 60);
 const MAX_PAUSE: Duration = Duration::from_secs(5 * 60);
 
 impl Engine {
+    /// What lets one synchronisation of `account` run at a time.
+    pub(super) fn turn(&self, account: &str) -> Arc<Mutex<()>> { self.syncing.lock().unwrap_or_else(PoisonError::into_inner).entry(account.into()).or_default().clone() }
+
     /// Every account and the contacts synchronised now, those that fail told by an event.
     pub fn sync_all(&self) {
-        for a in self.mailboxes() { self.sync(&a.name); }
-        self.sync_contacts_told();
+        // A server that does not answer keeps nobody waiting
+        std::thread::scope(|s| {
+            for a in self.mailboxes() { s.spawn(move || self.sync(&a.name)); }
+            self.sync_contacts_told();
+        });
     }
 
     /// An account synchronised; a failure is told by an event.
     pub fn sync(&self, account: &str) {
-        let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = self.turn(account);
+        let _one = turn.lock().unwrap_or_else(PoisonError::into_inner);
         self.tell(Event::Syncing(account.into(), true));
         match self.sync_folders(account, None) {
             Ok(new) if !new.is_empty() => self.tell(Event::New(new)),
@@ -51,6 +58,7 @@ impl Engine {
 
     /// The files of the recent mails, as the settings ask.
     pub fn update_recent(&self) -> Result<()> {
+        let _one = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         let s = self.settings();
         self.synced().update_recent(&self.store, s.recent_days, s.recent_format, chrono::Utc::now().timestamp())
     }
@@ -101,7 +109,8 @@ impl Engine {
     fn watch_inbox(&self, account: &str, timeout: Duration) -> Result<()> {
         let Some(inbox) = self.store.folder_of(account, FolderKind::Inbox)? else { return Err(crate::Error::NotFound) };
         self.connect(account)?.wait(&inbox, timeout)?;
-        let _one = self.syncing.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = self.turn(account);
+        let _one = turn.lock().unwrap_or_else(PoisonError::into_inner);
         let new = self.sync_folders(account, Some(FolderKind::Inbox))?;
         if !new.is_empty() {
             self.update_recent()?;

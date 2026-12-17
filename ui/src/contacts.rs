@@ -20,7 +20,7 @@ pub struct Cards {
     at: RwSignal<Option<ContactId>>,
     /// The contact changed, or a new one, in place of the one chosen.
     form: RwSignal<Option<Option<Contact>>>,
-    /// The form of the server is open, in the settings.
+    /// The form of the server is asked for, in the settings.
     pub connecting: RwSignal<bool>,
     /// The login of the mails was tried: once is enough.
     tried: StoredValue<bool>,

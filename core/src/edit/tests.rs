@@ -165,44 +165,42 @@ fn transpose() {
 #[test]
 fn new_heading_uses_the_level_in_effect() {
     let t = c("* a\n** b\ntexte");
-    assert_eq!(new_heading(&t, 14), (14, 14, "\n** ".to_string()));
-    assert_eq!(new_heading(&c("rien"), 4), (4, 4, "\n* ".to_string()));
-    let _md = motion::FormatGuard::set(crate::Format::Markdown);
-    assert_eq!(new_heading(&c("# A\n## B\ntexte"), 14), (14, 14, "\n## ".to_string()));
-    drop(_md);
+    assert_eq!(new_heading(&t, Format::Org, 14), (14, 14, "\n** ".to_string()));
+    assert_eq!(new_heading(&c("rien"), Format::Org, 4), (4, 4, "\n* ".to_string()));
+    assert_eq!(new_heading(&c("# A\n## B\ntexte"), Format::Markdown, 14), (14, 14, "\n## ".to_string()));
     // On a list item: a new item
-    assert_eq!(new_heading(&c("- a\n  suite"), 11), (11, 11, "\n- ".to_string()));
-    assert_eq!(new_heading(&c("  9) [X] a"), 10), (10, 10, "\n  10) [ ] ".to_string()));
+    assert_eq!(new_heading(&c("- a\n  suite"), Format::Org, 11), (11, 11, "\n- ".to_string()));
+    assert_eq!(new_heading(&c("  9) [X] a"), Format::Org, 10), (10, 10, "\n  10) [ ] ".to_string()));
 }
 
 #[test]
 fn new_heading_cuts_a_list_item_at_the_caret() {
     // In the text of an item, or of a line continuing it
-    assert_eq!(new_heading(&c("- ab"), 3), (3, 3, "\n- ".to_string()));
-    assert_eq!(new_heading(&c("  9) [X] un deux"), 12), (11, 12, "\n  10) [ ] ".to_string()));
-    assert_eq!(new_heading(&c("- a\n  suite"), 7), (7, 7, "\n- ".to_string()));
+    assert_eq!(new_heading(&c("- ab"), Format::Org, 3), (3, 3, "\n- ".to_string()));
+    assert_eq!(new_heading(&c("  9) [X] un deux"), Format::Org, 12), (11, 12, "\n  10) [ ] ".to_string()));
+    assert_eq!(new_heading(&c("- a\n  suite"), Format::Org, 7), (7, 7, "\n- ".to_string()));
     // At the start of a line continuing it: that line becomes the item
-    assert_eq!(new_heading(&c("- a\n  suite"), 6), (4, 6, "- ".to_string()));
+    assert_eq!(new_heading(&c("- a\n  suite"), Format::Org, 6), (4, 6, "- ".to_string()));
     // On the bullet, or just after it: the new item goes below
-    assert_eq!(new_heading(&c("- ab"), 0), (4, 4, "\n- ".to_string()));
-    assert_eq!(new_heading(&c("- ab"), 2), (4, 4, "\n- ".to_string()));
-    assert_eq!(new_heading(&c("  9) [X] a"), 4), (10, 10, "\n  10) [ ] ".to_string()));
+    assert_eq!(new_heading(&c("- ab"), Format::Org, 0), (4, 4, "\n- ".to_string()));
+    assert_eq!(new_heading(&c("- ab"), Format::Org, 2), (4, 4, "\n- ".to_string()));
+    assert_eq!(new_heading(&c("  9) [X] a"), Format::Org, 4), (10, 10, "\n  10) [ ] ".to_string()));
 }
 
 #[test]
 fn new_heading_cuts_the_line_at_the_caret() {
     // In a text, in a heading: what follows the caret is the new heading's text
-    assert_eq!(new_heading(&c("* a\nun deux"), 5), (5, 5, "\n* ".to_string()));
-    assert_eq!(new_heading(&c("** titre suite"), 6), (6, 6, "\n** ".to_string()));
+    assert_eq!(new_heading(&c("* a\nun deux"), Format::Org, 5), (5, 5, "\n* ".to_string()));
+    assert_eq!(new_heading(&c("** titre suite"), Format::Org, 6), (6, 6, "\n** ".to_string()));
     // The blanks around the cut go
-    assert_eq!(new_heading(&c("un deux"), 2), (2, 3, "\n* ".to_string()));
-    assert_eq!(new_heading(&c("un deux"), 3), (2, 3, "\n* ".to_string()));
+    assert_eq!(new_heading(&c("un deux"), Format::Org, 2), (2, 3, "\n* ".to_string()));
+    assert_eq!(new_heading(&c("un deux"), Format::Org, 3), (2, 3, "\n* ".to_string()));
     // At the start of a line of text: that line becomes the heading
-    assert_eq!(new_heading(&c("* a\nb"), 4), (4, 4, "* ".to_string()));
+    assert_eq!(new_heading(&c("* a\nb"), Format::Org, 4), (4, 4, "* ".to_string()));
     // On a heading's stars, on an empty line: nothing to cut
-    assert_eq!(new_heading(&c("** a"), 0), (4, 4, "\n** ".to_string()));
-    assert_eq!(new_heading(&c("** a"), 3), (4, 4, "\n** ".to_string()));
-    assert_eq!(new_heading(&c("* a\n"), 4), (4, 4, "\n* ".to_string()));
+    assert_eq!(new_heading(&c("** a"), Format::Org, 0), (4, 4, "\n** ".to_string()));
+    assert_eq!(new_heading(&c("** a"), Format::Org, 3), (4, 4, "\n** ".to_string()));
+    assert_eq!(new_heading(&c("* a\n"), Format::Org, 4), (4, 4, "\n* ".to_string()));
 }
 
 #[test]
@@ -213,7 +211,7 @@ fn pairs() {
     assert_eq!(link_of("[", "Dragon"), Some("[[Dragon]]".into()));
     assert_eq!(link_of("[", "a\nb"), None);
     assert_eq!(link_of("(", "Dragon"), None);
-    use crate::Format::{Markdown, Org};
+    use Format::{Markdown, Org};
     assert_eq!(emphasis_pair("/", Org), Some(("/", "/")));
     assert_eq!(emphasis_pair("/", Markdown), None);
     assert_eq!(emphasis_pair("_", Markdown), Some(("_", "_")));
@@ -222,11 +220,11 @@ fn pairs() {
 #[test]
 fn motions() {
     let t = c("ab\ncd");
-    assert_eq!(motion_target(EditorAction::EndOfLine, &t, 3), Some(5));
-    assert_eq!(motion_target(EditorAction::BeginningOfLine, &t, 4), Some(3));
-    assert_eq!(motion_target(EditorAction::BackwardChar, &t, 0), Some(0));
-    assert_eq!(motion_target(EditorAction::ForwardChar, &t, 5), Some(5));
-    assert_eq!(motion_target(EditorAction::Copy, &t, 0), None);
+    assert_eq!(motion_target(EditorAction::EndOfLine, &t, Format::Org, 3), Some(5));
+    assert_eq!(motion_target(EditorAction::BeginningOfLine, &t, Format::Org, 4), Some(3));
+    assert_eq!(motion_target(EditorAction::BackwardChar, &t, Format::Org, 0), Some(0));
+    assert_eq!(motion_target(EditorAction::ForwardChar, &t, Format::Org, 5), Some(5));
+    assert_eq!(motion_target(EditorAction::Copy, &t, Format::Org, 0), None);
 }
 
 #[test]
@@ -244,13 +242,13 @@ fn emphasis_toggles() {
     assert_eq!(toggle_emphasis(&c("un mot"), 3, 6, "<u>", "</u>"), (3, 6, "<u>mot</u>".into(), 6, 9));
     assert_eq!(toggle_emphasis(&c("un <u>mot</u>"), 6, 9, "<u>", "</u>"), (3, 13, "mot".into(), 3, 6));
     assert_eq!(toggle_emphasis(&c("un **mot**"), 3, 10, "**", "**"), (3, 10, "mot".into(), 3, 6));
-    assert_eq!(emphasis_marks(EditorAction::Bold, crate::Format::Markdown), Some(("**", "**")));
-    assert_eq!(emphasis_marks(EditorAction::Strikethrough, crate::Format::Org), Some(("+", "+")));
+    assert_eq!(emphasis_marks(EditorAction::Bold, Format::Markdown), Some(("**", "**")));
+    assert_eq!(emphasis_marks(EditorAction::Strikethrough, Format::Org), Some(("+", "+")));
 }
 
 #[test]
 fn quote_toggles() {
-    use crate::Format::{Markdown, Org};
+    use Format::{Markdown, Org};
     let t = c("avant\nun\ndeux\napres");
     let (a, b, with, s, e) = toggle_quote(&t, 7, 10, Org);
     assert_eq!((a, b, with.as_str()), (6, 13, "#+begin_quote\nun\ndeux\n#+end_quote"));
@@ -265,7 +263,7 @@ fn quote_toggles() {
 
 #[test]
 fn comment_toggles() {
-    use crate::Format::{Markdown, Org};
+    use Format::{Markdown, Org};
     let t = c("avant\nun\ndeux\napres");
     let (a, b, with, s, e) = toggle_comment(&t, 7, 10, Org);
     assert_eq!((a, b, with.as_str()), (6, 13, "#+begin_comment\nun\ndeux\n#+end_comment"));
@@ -289,7 +287,7 @@ fn lists_put_and_taken_away() {
 
 #[test]
 fn images_are_shown_by_the_page() {
-    for format in [crate::Format::Org, crate::Format::Markdown] {
+    for format in [Format::Org, Format::Markdown] {
         for path in ["/home/a/pic.png", "/home/a/My pics (1)/é.jpg"] {
             for text in [crate::links::write(format, path, "", true), format!("See {} here", crate::links::write(format, path, "", true))] {
                 let html = crate::export::html(&text, format);

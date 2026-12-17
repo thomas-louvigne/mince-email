@@ -27,7 +27,8 @@ pub fn Settings() -> impl IntoView {
     };
     // What the tab shows is a file, that may be changed by hand too
     let file = move || match tab.get() { 0 => ConfigFile::Accounts, 2 => ConfigFile::Keybindings, 4 => ConfigFile::Theme, _ => ConfigFile::Settings };
-    Effect::new(move |_| if ctx.adding.get() || ctx.cards.connecting.get() { set_tab.set(0); });
+    // Already there, its form just opened stays
+    Effect::new(move |_| if (ctx.adding.get() || ctx.cards.connecting.get()) && tab.get_untracked() != 0 { set_tab.set(0); });
     view! {
         <section class="settings">
         <div class="tabs" role="tablist">

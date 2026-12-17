@@ -50,7 +50,7 @@ fn App() -> impl IntoView {
     // Back from a text editor: the files of the configuration may have changed
     window_event_listener(leptos::ev::focus, move |_| ctx.run(ctx.reload_files()));
     // What is written is saved from time to time
-    set_interval(move || ctx.run(async move { ctx.save_draft().await.map(|_| ()) }), std::time::Duration::from_secs(10));
+    set_interval(move || ctx.run(async move { if !ctx.editing_file() { ctx.save_draft().await?; } Ok(()) }), std::time::Duration::from_secs(10));
     let theme = move || ctx.setup.with(|s| format!("<style>{}</style>", s.theme.replace("</", "")));
     let place = Memo::new(move |_| (ctx.in_settings(), ctx.in_contacts()));
     let size = move || format!("font-size: {}px", ctx.setup.with(|s| s.settings.font_size));

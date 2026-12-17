@@ -14,16 +14,23 @@ pub struct Nested {
     pub name: String,
 }
 
-/// What is left of `name` past the folder `of`.
-fn inside<'a>(of: &str, name: &'a str) -> Option<&'a str> { name.strip_prefix(of)?.strip_prefix(['/', '.']).filter(|n| !n.is_empty()) }
+/// What is left of `name` past the folder `of`, on a server with this `sign` between them (see `Folder::sign`).
+pub(crate) fn inside<'a>(of: &str, name: &'a str, sign: Option<char>) -> Option<&'a str> {
+    name.strip_prefix(of)?.strip_prefix(|c| sign.map_or(c == '/' || c == '.', |s| c == s)).filter(|n| !n.is_empty())
+}
+
+/// What `name` is once the folder `was` is `to`: that folder or one inside it, else none.
+pub fn renamed(name: &str, was: &str, to: &str, sign: Option<char>) -> Option<String> {
+    (name == was || inside(was, name, sign).is_some()).then(|| format!("{to}{}", &name[was.len()..]))
+}
 
 /// The folder `f` is in. Not the inbox: some servers put all the others in it.
 pub fn parent<'a>(folders: &'a [Folder], f: &Folder) -> Option<&'a Folder> {
-    folders.iter().filter(|p| p.account == f.account && p.kind != FolderKind::Inbox && inside(&p.name, &f.name).is_some()).max_by_key(|p| p.name.len())
+    folders.iter().filter(|p| p.account == f.account && p.kind != FolderKind::Inbox && inside(&p.name, &f.name, f.sign).is_some()).max_by_key(|p| p.name.len())
 }
 
 /// The name of `f` in the folder it is in.
-pub fn own_name<'a>(folders: &[Folder], f: &'a Folder) -> &'a str { parent(folders, f).and_then(|p| inside(&p.label, &f.label)).unwrap_or(&f.label) }
+pub fn own_name<'a>(folders: &[Folder], f: &'a Folder) -> &'a str { parent(folders, f).and_then(|p| inside(&p.label, &f.label, f.sign)).unwrap_or(&f.label) }
 
 /// The folders, each followed by those it holds.
 pub fn nested(folders: &[Folder]) -> Vec<Nested> {
@@ -50,7 +57,12 @@ pub fn parents(folders: &[Folder], accounts: &[&str]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn folder(name: &str) -> Folder { Folder { account: "a".into(), name: name.into(), label: name.into(), kind: FolderKind::guess(name, &[]), unread: 0 } }
+    fn folder(name: &str) -> Folder { Folder { account: "a".into(), name: name.into(), label: name.into(), kind: FolderKind::guess(name, &[]), unread: 0, sign: None } }
+
+    #[test]
+    fn those_inside_follow() {
+        assert_eq!(["A", "A.B", "AB", "Z"].map(|n| renamed(n, "A", "X.A", None)), [Some("X.A".into()), Some("X.A.B".into()), None, None]);
+    }
 
     #[test]
     fn each_under_its_own() {
@@ -58,6 +70,10 @@ mod tests {
         let shown: Vec<(usize, String)> = nested(&all).into_iter().map(|n| (n.depth, n.name)).collect();
         assert_eq!(shown.iter().map(|(d, n)| (*d, n.as_str())).collect::<Vec<_>>(),
             [(0, "INBOX"), (0, "INBOX.Old"), (0, "Clients"), (1, "Dupont"), (1, "Été"), (2, "Août"), (0, "Clients 2"), (0, "Lost/Child")]);
+        // Once the sign of the server is known, the other is only a letter
+        let slash: Vec<Folder> = ["v1", "v1.2", "v1/b"].map(|n| Folder { sign: Some('/'), ..folder(n) }).into();
+        assert_eq!(nested(&slash).into_iter().map(|n| (n.depth, n.name)).collect::<Vec<_>>(), [(0, "v1".into()), (1, "b".into()), (0, "v1.2".to_string())]);
+        assert_eq!((renamed("v1.2", "v1", "x", Some('/')), renamed("v1/b", "v1", "x", Some('/'))), (None, Some("x/b".into())));
         let other = Folder { account: "b".into(), ..folder("Clients.Z") };
         assert_eq!(parent(&all, &other), None);
         assert_eq!(parents(&all, &["a"]), ["Clients", "Clients 2", "Clients.Été", "Clients.Été.Août", "Clients/Dupont", "Lost/Child", "Old"]);

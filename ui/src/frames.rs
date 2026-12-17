@@ -195,19 +195,23 @@ fn folder_name(ctx: Ctx, f: &Folder) -> String { if f.kind == FolderKind::Inbox 
 #[component]
 fn Folders() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
-    let entry = move |icon: Option<&'static str>, label: String, unread: u32, depth: usize, source: Source| {
+    let entry = move |icon: Option<&'static str>, label: String, unread: u32, depth: usize, color: Option<String>, source: Source| {
         let here = { let source = source.clone(); move || ctx.source.with(|s| *s == source) };
         // Mails are dropped on the folders
         let (account, name) = match &source { Source::Folder { account, name } => (Some(account.clone()), Some(name.clone())), _ => (None, None) };
         let folder = account.clone().zip(name.clone());
         let under = { let folder = folder.clone(); move || folder.as_ref().is_some_and(|(a, n)| ctx.is_under(a, n)) };
-        let menu = folder.clone();
+        let (menu, taken) = (folder.clone(), folder.clone());
         let refused = move || ctx.drag.moving.get() && folder.as_ref().is_none_or(|(a, n)| ctx.dropping(a, n).is_none());
         view! {
             <button class="entry" style=(depth > 0).then(|| format!("--depth: {depth}")) data-account=account data-folder=name class:under=under class:refused=refused disabled=source == Source::Starred && ctx.setup.with(|s| s.accounts.is_empty()) class:unread={unread > 0} aria-current=move || here().to_string()
                 on:contextmenu=move |ev| match &menu { Some((a, n)) => ctx.folder_menu(&ev, a, Some(n)), None => ev.prevent_default() }
-                on:click=move |_| { if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); ctx.focus.set(Focus::Mails); }>
-                {icon.map(icons::icon)}<span>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
+                on:pointerdown=move |ev| if let Some((a, n)) = &taken { ctx.grab_tag(a, n, &ev); }
+                on:click=move |_| {
+                    // The end of a drag
+                    if ctx.drag.moving.get_untracked() { return; }
+                    if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); ctx.focus.set(Focus::Mails); }>
+                {icon.map(icons::icon)}{color.map(|c| view! { <i class="dot" style=c></i> })}<span>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
             </button>
         }
     };
@@ -215,16 +219,19 @@ fn Folders() -> impl IntoView {
     let unread = move || ctx.folders.with(|f| f.iter().filter(|f| f.kind == FolderKind::Inbox).map(|f| f.unread).sum());
     view! {
         <nav class="entries" data-focus="folders" on:focusin=move |_| ctx.focus.set(Focus::Folders)>
-            {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), 0, Source::Inboxes))}
-            {move || entry(Some("starred"), ctx.t("starred"), 0, 0, Source::Starred)}
-            {move || entry(Some("drafts"), ctx.t("drafts"), 0, 0, Source::Drafts)}
+            {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), 0, None, Source::Inboxes))}
+            {move || entry(Some("starred"), ctx.t("starred"), 0, 0, None, Source::Starred)}
+            {move || entry(Some("drafts"), ctx.t("drafts"), 0, 0, None, Source::Drafts)}
             {move || ctx.setup.with(|s| mailboxes(&s.accounts).cloned().collect::<Vec<_>>()).into_iter().map(|a| {
                 let folders = ctx.folders.with(|f| f.iter().filter(|f| f.account == a.name).cloned().collect::<Vec<_>>());
                 let (name, account) = (a.name.clone(), a.name.clone());
                 let add = view! { <button class="tool" aria-label=ctx.t("action_new_folder") title=ctx.t("action_new_folder") on:click=move |_| ctx.popup.set(Some(Popup::Ask(AskFor::Folder(name.clone(), None), String::new())))>{icons::icon("new_folder")}</button> };
                 let email = (a.email != a.name).then(|| view! { <small>{a.email}</small> });
-                view! { <div class="account"><h3 on:contextmenu=move |ev| ctx.folder_menu(&ev, &account, None)>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span>{add}{email}</h3>
-                    {nested(&folders).into_iter().map(|n| { let f = n.folder; entry(None, if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { n.name }, f.unread, n.depth, Source::Folder { account: f.account, name: f.name }) }).collect_view()}</div> }
+                // A tag dropped there goes in no other
+                let at = a.name.clone();
+                let (under, refused) = ({ let a = a.name.clone(); move || ctx.is_under(&a, "") }, { let a = a.name.clone(); move || ctx.drag.moving.get() && ctx.dropping(&a, "").is_none() });
+                view! { <div class="account"><h3 data-account=at data-folder="" class:under=under class:refused=refused on:contextmenu=move |ev| ctx.folder_menu(&ev, &account, None)>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span>{add}{email}</h3>
+                    {nested(&folders).into_iter().map(|n| { let f = n.folder; let color = f.tag().and_then(|t| ctx.tag_color(t)); entry(None, if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { n.name }, f.unread, n.depth, color, Source::Folder { account: f.account, name: f.name }) }).collect_view()}</div> }
             }).collect_view()}
         </nav>
         <button class="entry add" on:click=move |_| ctx.open_settings(true)>{icons::icon("add")}<span>{move || ctx.t("account_add")}</span></button>

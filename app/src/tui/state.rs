@@ -6,7 +6,7 @@ use mince_backend::{Engine, Error, Event};
 use mince_core::i18n::Texts;
 use mince_core::folders::nested;
 use mince_core::keybindings::{Chord, Keybindings};
-use mince_core::list::{apply, rows, Row};
+use mince_core::list::{account_in_use, apply, rows, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, Mail, MailId};
 pub use mince_core::wire::Source;
 use mince_core::wire::{Action, Saved};
@@ -83,8 +83,6 @@ pub struct App {
     pub clipboard: Option<String>,
     pub notify: fn(&str, &str),
     pub quit: bool,
-    /// A file to open in the editor of the user.
-    pub to_edit: Option<std::path::PathBuf>,
     /// Where each part was drawn last, for the mouse.
     pub areas: Vec<(Rect, Focus)>,
     pub tab_bar: Rect,
@@ -96,7 +94,7 @@ impl App {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
             reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), syncing: BTreeSet::new(), clipboard: None,
-            notify: |_, _| (), quit: false, to_edit: None, areas: vec![], tab_bar: Rect::ZERO, engine,
+            notify: |_, _| (), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();
         app.refresh();
@@ -172,6 +170,8 @@ impl App {
 
     /// The folders and the mails of the list read again, the cursors on the same ones.
     pub fn refresh(&mut self) {
+        // The contacts and the colours of the tags follow the accounts and the folders
+        self.settings = self.engine.settings();
         let folders = self.engine.folders();
         let folders = self.ok(folders).unwrap_or_default();
         let here = self.entries.get(self.entry_at).cloned();
@@ -253,11 +253,7 @@ impl App {
 
     /// The account in use: that of the folder, else of the mail, else the first one.
     pub fn account(&self) -> String {
-        match (&self.source, self.selected()) {
-            (Source::Folder { account, .. }, _) => account.clone(),
-            (_, Some(e)) => e.id.account.clone(),
-            _ => self.engine.mailboxes().first().map(|a| a.name.clone()).unwrap_or_default(),
-        }
+        account_in_use(&self.source, self.selected(), &self.engine.mailboxes()).to_string()
     }
 
     /// The mail the actions are done on: the one read when it has the keyboard, else that of the list.

@@ -218,3 +218,39 @@ fn the_menu_of_a_mail() {
     b.press("Enter");
     b.sees(&["To: Ann"]);
 }
+
+#[test]
+fn a_tag_dragged_then_coloured() {
+    let mut b = bench();
+    for name in ["Bills", "Clients"] { b.app.engine.create_folder("work", name).unwrap(); }
+    b.app.refresh();
+    let (down, drag, up) = (MouseEventKind::Down(MouseButton::Left), MouseEventKind::Drag(MouseButton::Left), MouseEventKind::Up(MouseButton::Left));
+    b.click("  Bills");
+    b.mouse(down, "  Bills");
+    b.mouse(drag, "INBOX");
+    b.sees(&["Bills → …"]);
+    b.mouse(drag, "  Clients");
+    b.sees(&["Bills → Clients"]);
+    b.mouse(up, "  Clients");
+    b.sees(&["Tag “Bills” moved.", "    Bills"]);
+    assert_eq!(b.app.source, Source::Folder { account: "work".into(), name: "Clients.Bills".into() });
+    right(&mut b, "    Bills");
+    b.write("colour");
+    b.press("Enter");
+    b.write("orange");
+    b.press("Enter");
+    b.sees(&["  ● Bills"]);
+    let at = b.place("● Bills");
+    assert_eq!(b.terminal.backend().buffer()[(at.0 + 1, at.1)].fg, ratatui::style::Color::Indexed(208));
+    // On the account, out of the other; its colour follows
+    b.mouse(down, "● Bills");
+    b.mouse(drag, "◉ work");
+    b.mouse(up, "◉ work");
+    b.sees(&["Tag “Bills” moved.", "● Bills"]);
+    assert_eq!(b.app.settings.tag_colors.keys().collect::<Vec<_>>(), ["Bills"]);
+    right(&mut b, "● Bills");
+    b.write("colour");
+    b.press("Enter");
+    b.press("Enter");
+    assert!(b.app.settings.tag_colors.is_empty() && !b.screen().contains("● Bills"));
+}

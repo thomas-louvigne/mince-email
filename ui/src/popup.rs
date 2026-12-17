@@ -2,7 +2,7 @@
 
 use crate::api::ask;
 use crate::state::{Ctx, Focus};
-use crate::{actions, editor};
+use crate::actions;
 use leptos::prelude::*;
 use mince_core::contact::ContactId;
 use mince_core::folders::parents;
@@ -15,7 +15,7 @@ use serde_json::json;
 
 /// What a line chosen, or a yes, does.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Command { None, Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), Open(Box<Popup>) }
+pub enum Command { None, Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
 
 /// What the line typed is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +45,7 @@ impl Ctx {
             Command::None => {}
             Command::Run(place, id) => { actions::run(self, place, id, ""); }
             Command::Act(ids, action) => self.act(ids, action),
+            Command::DropFile => { self.status.set(Default::default()); self.leave_compose(); }
             Command::DeleteDraft(file) => self.run(async move { ask::<()>("delete_draft", json!({ "file": file })).await?; self.reload().await }),
             Command::NewTag(ids, name) => self.place(New::Tag(ids), name),
             Command::CreateFolder(account, name) => self.run(async move {
@@ -55,10 +56,17 @@ impl Ctx {
             }),
             Command::DeleteFolder(account, name, shown) => self.run(async move {
                 ask::<()>("delete_folder", json!({ "account": account, "name": name })).await?;
+                // Its colour is gone with it
+                self.load_setup().await?;
                 self.refresh().await?;
                 self.say(self.with_values("folder_deleted", &[("name", &shown)]));
                 Ok(())
             }),
+            Command::Color(tag, color) => {
+                let mut s = self.setup.with_untracked(|s| s.settings.clone());
+                match color { Some(c) => s.tag_colors.insert(tag, c.into()), None => s.tag_colors.remove(&tag) };
+                self.run(self.set_settings(s));
+            }
             Command::Open(popup) => self.popup.set(Some(*popup)),
             Command::DeleteContact(id) => self.run(self.delete_contact(id)),
             Command::RemoveAccount(name) => self.run(async move {
@@ -200,7 +208,7 @@ fn AskView(what: AskFor, text: String) -> impl IntoView {
             AskFor::Rename(f) => ctx.rename_folder(f, text),
             AskFor::Search if !text.trim().is_empty() => { ctx.focus.set(Focus::Mails); ctx.show(Source::Search(text)); }
             AskFor::Search => {}
-            AskFor::Link => editor::link(ctx, &text),
+            AskFor::Link => ctx.editor.update(|e| if let Some(e) = e { e.put_link(&text); }),
         }
     };
     view! { <Dialog class="ask"><form on:submit=done><label>{label}<input type="text" autofocus node_ref=node value=text/></label>{searching.then(|| view! { <p class="help">{ctx.t("search_help")}</p> })}</form></Dialog> }

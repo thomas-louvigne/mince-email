@@ -14,7 +14,7 @@ impl Editor {
                 let n = match action { NextLine => 1, PreviousLine => -1, ScrollDown => page.max(1) as isize, _ => -(page.max(1) as isize) };
                 Some(self.vertical(n))
             }
-            _ => edit::motion_target(action, &self.text, c),
+            _ => edit::motion_target(action, &self.text, self.format, c),
         };
         if let Some(t) = target {
             self.cursor = t;
@@ -78,7 +78,7 @@ impl Editor {
                 let with = edit::change_case(&self.text[a..b], case);
                 self.replace(a, b, &with, c, Change::Other);
             },
-            FillParagraph => if let Some((a, b, with)) = motion::fill_paragraph(&self.text, c, edit::FILL_COLUMN) {
+            FillParagraph => if let Some((a, b, with)) = motion::fill_paragraph(&self.text, self.format, c, edit::FILL_COLUMN) {
                 // The cursor stays on the same word: as many non-blank characters before it
                 let kept = self.text[a..c].iter().filter(|c| !c.is_whitespace()).count();
                 let at = with.char_indices().filter(|(_, c)| !c.is_whitespace()).nth(kept)
@@ -91,7 +91,7 @@ impl Editor {
                 self.top = row.saturating_sub(page / 2);
             }
             NewHeading => {
-                let (a, b, with) = edit::new_heading(&self.text, c);
+                let (a, b, with) = edit::new_heading(&self.text, self.format, c);
                 let end = a + with.chars().count();
                 self.replace(a, b, &with, end, Change::Other);
             }
@@ -122,7 +122,7 @@ impl Editor {
                 let end = a + with.chars().count();
                 self.replace(a, b, &with, end, Change::Other);
             }
-            TableNextCell | TablePrevCell => match table::move_cell(&self.text, c, action == TableNextCell) {
+            TableNextCell | TablePrevCell => match table::move_cell(&self.text, self.format, c, action == TableNextCell) {
                 Some(table::CellMove::Caret(p)) => self.cursor = p,
                 Some(table::CellMove::Edit { from, to, text, caret }) => self.replace(from, to, &text, caret, Change::Other),
                 // Out of a table: a headline folds as org-mode's TAB does (when the settings say so)

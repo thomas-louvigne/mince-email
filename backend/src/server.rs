@@ -16,6 +16,8 @@ pub struct RemoteFolder {
     pub name: String,
     /// `\Sent`, `\Trash`…
     pub attributes: Vec<String>,
+    /// What stands between its name and those of the folders it holds.
+    pub sign: Option<char>,
 }
 
 /// What a folder holds: its mails by number, with their flags.
@@ -43,6 +45,8 @@ impl Flag {
 pub trait Server: Send {
     fn folders(&mut self) -> Result<Vec<RemoteFolder>>;
     fn state(&mut self, folder: &str) -> Result<RemoteState>;
+    /// The `validity` of its state alone.
+    fn validity(&mut self, folder: &str) -> Result<u32>;
     /// The messages `uids`; those no longer there are left out.
     fn fetch(&mut self, folder: &str, uids: &[u32]) -> Result<Vec<(u32, Vec<u8>)>>;
     // Of the mails `uids`, those no longer there are left out too
@@ -58,6 +62,8 @@ pub trait Server: Send {
     fn rename(&mut self, folder: &str, to: &str) -> Result<()>;
     /// The folder deleted, with the mails still in it.
     fn remove(&mut self, folder: &str) -> Result<()>;
+    /// What stands between a folder and those it holds.
+    fn sign(&mut self) -> Result<String>;
     /// A new folder, in another or not; the names as servers write them.
     fn create(&mut self, parent: Option<&str>, name: &str) -> Result<()>;
     /// A message added, already read.
@@ -165,7 +171,7 @@ impl Imap {
 impl Server for Imap {
     fn folders(&mut self) -> Result<Vec<RemoteFolder>> {
         let names = self.session.list(None, Some("*"))?;
-        Ok(names.iter().map(|n| RemoteFolder { name: n.name().into(), attributes: n.attributes().iter().map(attribute).collect() })
+        Ok(names.iter().map(|n| RemoteFolder { name: n.name().into(), attributes: n.attributes().iter().map(attribute).collect(), sign: n.delimiter().and_then(|d| d.chars().next()) })
             .filter(|f| !f.attributes.iter().any(|a| a.eq_ignore_ascii_case("\\Noselect") || a.eq_ignore_ascii_case("\\NonExistent"))).collect())
     }
 
@@ -180,6 +186,11 @@ impl Server for Imap {
             }
         }
         Ok(RemoteState { validity, flags })
+    }
+
+    fn validity(&mut self, folder: &str) -> Result<u32> {
+        self.select(folder)?;
+        Ok(self.selected.as_ref().map_or(0, |(_, v, _)| *v))
     }
 
     fn fetch(&mut self, folder: &str, uids: &[u32]) -> Result<Vec<(u32, Vec<u8>)>> {
@@ -233,14 +244,16 @@ impl Server for Imap {
         Ok(())
     }
 
+    fn sign(&mut self) -> Result<String> {
+        // An empty name asks for it
+        let sign = self.session.list(None, Some("\"\""))?.iter().next().and_then(|n| n.delimiter().map(String::from));
+        sign.ok_or(Error::Config("error_no_subfolders"))
+    }
+
     fn create(&mut self, parent: Option<&str>, name: &str) -> Result<()> {
         let folder = match parent {
             None => name.to_string(),
-            Some(parent) => {
-                // An empty name asks what stands between a folder and those it holds
-                let sign = self.session.list(None, Some("\"\""))?.iter().next().and_then(|n| n.delimiter().map(String::from));
-                format!("{parent}{}{name}", sign.ok_or(Error::Config("error_no_subfolders"))?)
-            }
+            Some(parent) => format!("{parent}{}{name}", self.sign()?),
         };
         let folder = folder.as_str();
         self.session.create(folder)?;

@@ -20,6 +20,8 @@ pub enum Command {
     Editor(EditorAction),
     Act(Vec<MailId>, Action),
     DeleteDraft(String),
+    /// The file of the configuration closed, its changes lost.
+    DropFile,
     RemoveAccount(String),
     Contact(ContactAction),
     DeleteContact(ContactId),
@@ -31,6 +33,10 @@ pub enum Command {
     CreateFolder(String, String),
     /// In this account, the folder and the name it shows.
     DeleteFolder(String, String, String),
+    /// The colour of this tag.
+    Color(String, Option<&'static str>),
+    /// Those to choose from, under this title.
+    Colors(String, Vec<(String, Command)>),
     Ask(Ask, String),
     Confirm(String, Box<Command>),
 }
@@ -128,7 +134,7 @@ impl App {
             }
             Popup::Ask { title, ask, mut input } => {
                 if key.code == KeyCode::Enter {
-                    return match ask { Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => self.link(input.value()), Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
+                    return match ask { Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
                 }
                 input::press(&mut input, key);
                 self.popup = Some(Popup::Ask { title, ask, input });
@@ -150,6 +156,7 @@ impl App {
             Command::Compose(a) => self.compose_action(a),
             Command::Editor(a) => self.edit(a, &KeyEvent::from(KeyCode::Null)),
             Command::Act(ids, action) => self.act(ids, action),
+            Command::DropFile => { self.status = Default::default(); self.leave_compose(); }
             Command::DeleteDraft(file) => {
                 let deleted = self.engine.delete_draft(&file);
                 self.ok(deleted);
@@ -159,6 +166,8 @@ impl App {
             Command::DeleteContact(id) => self.delete_contact(id),
             Command::NewTag(ids, name) => self.place_folder(New::Tag(ids), &name),
             Command::CreateFolder(account, name) => self.job({ let name = name.clone(); move |e| e.create_folder(&account, &name) }, move |app, r| if app.ok(r).is_some() { app.refresh(); app.say_with("folder_created", &[("name", &name)]); }),
+            Command::Color(tag, color) => self.color_tag(tag, color),
+            Command::Colors(title, items) => self.popup = Some(Popup::Choose(Choice::new(&title, items))),
             Command::Ask(ask, text) => self.popup = Some(Popup::ask(self.t(if matches!(ask, Ask::Rename(_)) { "folder_new_name" } else { "folder_name" }), ask, &text)),
             Command::Confirm(text, then) => self.popup = Some(Popup::Confirm { text, then: *then }),
             Command::DeleteFolder(account, folder, name) => self.job(move |e| e.delete_folder(&account, &folder), move |app, r| { let done = app.ok(r); app.refresh(); if done.is_some() { app.say_with("folder_deleted", &[("name", &name)]); } }),

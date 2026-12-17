@@ -68,7 +68,7 @@ pub struct Suggestion {
     pub sure: bool,
 }
 
-/// A file of the configuration the user may open in their own editor.
+/// A file of the configuration the user may change as text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConfigFile { Settings, Accounts, Keybindings, Theme }
 

@@ -77,6 +77,7 @@ impl Engine {
     /// The last action undone: the key of the text that says it, none when there is nothing left to undo.
     pub fn undo(&self) -> Result<Option<&'static str>> {
         let _one = self.history.undoing.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.store.renumbered() { self.steps().retain(|s| matches!(s, Step::Sending(_))); }
         loop {
             let step = self.steps().pop();
             match step {
@@ -101,6 +102,13 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Whether the numbers known of `folder` are still those of the server: else they may
+    /// be those of other mails, and nothing is done to them.
+    pub(super) fn same_numbers(&self, server: &mut dyn Server, account: &str, folder: &str) -> Result<()> {
+        let validity = server.validity(folder)?;
+        if self.store.is_valid(account, folder, validity)? { Ok(()) } else { Err(Error::Config("error_folder_renumbered")) }
     }
 
     fn perform(&self, ids: &[MailId], action: &Action, trace: &mut Trace) -> Result<()> {
@@ -155,6 +163,8 @@ impl Work<'_> {
         }
     }
 
+    fn same_numbers(&mut self, folder: &str) -> Result<()> { self.engine.same_numbers(&mut *self.server, &self.account, folder) }
+
     fn undone_by(&mut self, ids: Vec<MailId>, action: Action) { if !ids.is_empty() { self.trace.back.push((ids, action)); } }
 
     fn folder_of(&self, kind: FolderKind) -> Result<Option<String>> { self.engine.store.folder_of(&self.account, kind) }
@@ -175,6 +185,7 @@ impl Work<'_> {
         let mut all = changed.clone();
         for id in &changed { all.extend(self.engine.store.copies(id)?.into_iter().map(|c| c.id)); }
         for (folder, ids) in by_folder(all) {
+            self.same_numbers(&folder)?;
             self.server.set_flag(&folder, &uids(&ids), flag, on)?;
             for id in &ids { self.engine.store.mark(id, flag, on)?; }
         }
@@ -185,6 +196,7 @@ impl Work<'_> {
     /// The mails moved; each with its new place, where it is found again.
     fn relocate(&mut self, folder: &str, ids: &[MailId], to: &str) -> Result<Vec<(MailId, MailId)>> {
         if folder == to || ids.is_empty() { return Ok(vec![]); }
+        self.same_numbers(folder)?;
         let store = &self.engine.store;
         let prints = ids.iter().map(|id| Ok((id, store.print(id)?))).collect::<Result<Vec<_>>>()?;
         let (from, kind) = (self.kind(folder)?, self.kind(to)?);
@@ -229,6 +241,7 @@ impl Work<'_> {
     }
 
     fn erase(&mut self, folder: &str, ids: &[MailId]) -> Result<()> {
+        self.same_numbers(folder)?;
         self.server.delete(folder, &uids(ids))?;
         ids.iter().try_for_each(|id| self.engine.store.remove(id))
     }
@@ -280,7 +293,7 @@ impl Work<'_> {
         // The server may part the names by another sign
         let folders = self.folders()?;
         if let Some(p) = &parent && let Some(f) = folders.iter().find(|f| within(&folders, f) == Some(p) && own_name(&folders, f) == own) { return Ok(f.clone()); }
-        check_name(own)?;
+        check_name(own, folders.first().and_then(|f| f.sign))?;
         // Some servers want every folder in the inbox
         let others: Vec<&Folder> = folders.iter().filter(|f| f.kind != FolderKind::Inbox).collect();
         let inside = others.first().filter(|_| parent.is_none() && others.iter().all(|f| short(&f.label) != f.label)).and_then(|f| f.label.get(..6)).unwrap_or_default();
@@ -296,6 +309,7 @@ impl Work<'_> {
         let mut new = vec![];
         for id in ids.iter().filter(|_| folder != to.name) { if !self.engine.store.copies(id)?.iter().any(|c| c.id.folder == to.name) { new.push(id.clone()); } }
         if new.is_empty() { return Ok(()); }
+        self.same_numbers(folder)?;
         self.server.copy(folder, &uids(&new), &to.name)?;
         sync::folder(&mut *self.server, &self.engine.store, &self.account, &to.name, &|| ())?;
         self.undone_by(new, Action::Tag(to.label, false));

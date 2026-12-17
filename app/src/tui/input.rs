@@ -14,6 +14,41 @@ pub fn paste(input: &mut Input, text: &str) {
     for c in text.chars() { input.handle(InputRequest::InsertChar(if c.is_control() { ' ' } else { c })); }
 }
 
+/// Lines to fill, by the key of their names, with the cursor on one.
+#[derive(Clone)]
+pub struct Fields { pub list: Vec<(&'static str, Input)>, pub at: usize }
+
+impl Fields {
+    pub fn new(fields: &[(&'static str, &str)]) -> Self { Self { list: fields.iter().map(|(k, v)| (*k, Input::from(*v))).collect(), at: 0 } }
+
+    pub fn value(&self, i: usize) -> String { self.list.get(i).map(|(_, f)| f.value().to_string()).unwrap_or_default() }
+
+    /// The field `i` as it is drawn: not a password.
+    pub fn shown(&self, i: usize) -> Input {
+        let (key, field) = &self.list[i];
+        if key.contains("password") { Input::new("•".repeat(field.value().chars().count())).with_cursor(field.cursor()) } else { field.clone() }
+    }
+
+    /// The cursor is on the last one: Enter is done.
+    pub fn on_last(&self) -> bool { self.at + 1 == self.list.len() }
+
+    pub fn paste(&mut self, text: &str) { paste(&mut self.list[self.at].1, text); }
+
+    /// To another field; false for a key of the field itself.
+    pub fn step(&mut self, key: &KeyEvent) -> bool {
+        use crossterm::event::KeyCode::*;
+        match key.code {
+            Enter | Down | Tab => self.at = (self.at + 1).min(self.list.len() - 1),
+            Up | BackTab => self.at = self.at.saturating_sub(1),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A key: to another field, else in this one.
+    pub fn key(&mut self, key: &KeyEvent) { if !self.step(key) { press(&mut self.list[self.at].1, key); } }
+}
+
 /// The line drawn after `label`, scrolled to keep the cursor in view; `cursor`:
 /// it has the keyboard.
 pub fn draw(f: &mut Frame, area: Rect, label: Span<'static>, input: &Input, cursor: bool) {

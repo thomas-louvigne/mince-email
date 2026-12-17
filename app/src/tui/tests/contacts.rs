@@ -12,9 +12,12 @@ fn connected() -> Bench {
     // The login of the mails was tried: the server is then set under the accounts
     b.sees(&["does not open your contacts"]);
     b.press("c");
-    b.sees(&["Server of the contacts", "sync.infomaniak.com"]);
+    // In the account, with its login
+    b.sees(&["Server of the contacts", "https://imap.x.org", "me@x.org", "empty: that of the mails"]);
+    for _ in 0..30 { b.press("Backspace"); }
     b.write("https://dav.org");
     b.press("Enter");
+    for _ in 0..30 { b.press("Backspace"); }
     b.app.paste("me");
     b.press("Enter");
     b.write("wrong");
@@ -22,7 +25,6 @@ fn connected() -> Bench {
     b.press("Enter");
     b.sees(&["refused the login"]);
     for _ in 0..5 { b.press("Backspace"); }
-    b.write("secret");
     b.press("Enter");
     b.sees(&["2 found", "https://dav.org"]);
     b.press("F9");

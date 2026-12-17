@@ -6,11 +6,11 @@ use crate::drag::Drag;
 use crate::popup::Popup;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use mince_core::account::mailboxes;
+use mince_core::account::{mailboxes, Account};
 use mince_core::compose::Draft;
 use mince_core::editor::Editor;
 use mince_core::keybindings::Chord;
-use mince_core::list::{apply, rows, Row};
+use mince_core::list::{account_in_use, apply, rows, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::options::Own;
 use mince_core::tabs::Tabs;
@@ -36,6 +36,8 @@ pub struct Writing {
     /// As it was opened or last saved.
     pub saved: Draft,
     pub file: Option<String>,
+    /// Not a mail but this file of the configuration: its name is the subject, its text the body.
+    pub config: Option<ConfigFile>,
     /// The fields of the copies are shown, even empty.
     pub copies: bool,
 }
@@ -142,15 +144,6 @@ impl Ctx {
         self.tabs.update(|t| t.forget(known));
     }
 
-    /// A file of the configuration opened in the text editor of the user.
-    pub async fn edit_file(self, which: ConfigFile) -> Answer<()> {
-        let path: String = ask("edit_file", json!({ "which": which })).await?;
-        // A profile or a theme of the user's may have been made for it
-        self.load_setup().await?;
-        self.say(self.with_values("file_opened", &[("path", &path)]));
-        Ok(())
-    }
-
     /// The folders and the mails read again. Asked many times at once, it is done twice.
     pub async fn refresh(self) -> Answer<()> {
         if self.refreshing.with_value(|r| r.0) { self.refreshing.update_value(|r| r.1 = true); return Ok(()); }
@@ -231,10 +224,8 @@ impl Ctx {
 
     /// The account in use: that of the folder, else of the mail, else the first one.
     pub fn account(&self) -> String {
-        match self.source.get_untracked() {
-            Source::Folder { account, .. } => account,
-            _ => self.selected().map(|e| e.id.account).or_else(|| self.setup.with_untracked(|s| mailboxes(&s.accounts).next().map(|a| a.name.clone()))).unwrap_or_default(),
-        }
+        let mine: Vec<Account> = self.setup.with_untracked(|s| mailboxes(&s.accounts).cloned().collect());
+        account_in_use(&self.source.get_untracked(), self.selected().as_ref(), &mine).to_string()
     }
 
     /// The mail `id` shown, with the keyboard.

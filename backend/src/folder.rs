@@ -152,6 +152,7 @@ pub fn save(dir: &Path, name: &str, content: &[u8]) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::testing::{id, message, MIXED};
     use mince_core::mail::{Flags, Folder};
 
@@ -160,7 +161,7 @@ mod tests {
     fn setup() -> (tempfile::TempDir, Synced, Store) {
         let d = tempfile::tempdir().unwrap();
         let store = Store::memory();
-        store.set_folders("work", &[Folder { account: "work".into(), name: "INBOX".into(), label: "INBOX".into(), kind: FolderKind::Inbox, unread: 0 }]).unwrap();
+        store.set_folders("work", &[Folder { account: "work".into(), name: "INBOX".into(), label: "INBOX".into(), kind: FolderKind::Inbox, unread: 0, sign: None }]).unwrap();
         store.add(vec![(id(1), Flags::default(), message("<a@x>", "Lunch", "* noon"))]).unwrap();
         let synced = Synced(d.path().join("Mails"));
         (d, synced, store)

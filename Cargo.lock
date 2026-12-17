@@ -3069,7 +3069,9 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
+ "gio",
  "html2text",
+ "html5ever",
  "imap",
  "imap-proto",
  "keyring",
@@ -3091,7 +3093,6 @@ name = "mince-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "regex",
  "serde",
  "serde_yaml_ng",
  "unicode-segmentation",

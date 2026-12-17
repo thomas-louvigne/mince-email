@@ -98,8 +98,8 @@ fn found_with_the_login_of_the_mails() {
     put(&b, ANN, card("Ann", ""));
     // Its provider is not known: nothing found is no failure
     assert_eq!(b.engine.find_contacts(None), Ok(None));
-    b.fake.world().pages.insert("https://imap.y.org".into(), "https://dav.org/".into());
-    b.engine.save_account(None, Account { name: "home".into(), login: "me".into(), ..Account::guess("me@y.org") }, "secret").unwrap();
+    b.fake.world().pages.insert("https://imap.dav.org".into(), "https://dav.org/".into());
+    b.engine.save_account(None, Account { name: "home".into(), login: "me".into(), ..Account::guess("me@dav.org") }, "secret").unwrap();
     assert_eq!(b.engine.find_contacts(Some("work")), Ok(None));
     assert_eq!(b.engine.find_contacts(Some("home")), Ok(Some(1)));
     assert_eq!((names(&b), b.engine.find_contacts(None)), (vec!["Ann".to_string()], Ok(None)));
@@ -107,4 +107,18 @@ fn found_with_the_login_of_the_mails() {
     let b = bench();
     b.engine.save_account(None, Account { name: "ch".into(), ..Account::guess("me@ik.me") }, "secret").unwrap();
     assert!(matches!(b.engine.find_contacts(Some("ch")), Err(Error::Login(_))) && !b.engine.settings().contacts.is_set());
+}
+
+#[test]
+fn with_the_password_of_the_mails() {
+    let b = bench();
+    put(&b, ANN, card("Ann", ""));
+    let mine = CardServer { account: "work".into(), ..server() };
+    assert_eq!(b.engine.connect_contacts(mine, ""), Ok(1));
+    // It is not kept twice, and follows the account when it is renamed
+    assert_eq!(b.engine.connect_contacts(server(), ""), Err(Error::NoPassword));
+    b.engine.save_account(Some("work"), Account { name: "job".into(), ..account() }, "").unwrap();
+    assert_eq!((b.engine.settings().contacts.account.as_str(), b.engine.sync_contacts()), ("job", Ok(())));
+    b.engine.remove_account("job").unwrap();
+    assert!(!b.engine.settings().contacts.is_set() && names(&b).is_empty());
 }

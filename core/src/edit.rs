@@ -3,7 +3,7 @@
 //! applies the result to its textarea. See also `motion.rs`.
 
 use crate::keybindings::EditorAction;
-use crate::motion;
+use crate::{motion, Format};
 mod under_caret;
 pub use under_caret::*;
 
@@ -83,11 +83,11 @@ pub fn word_start_backward(chars: &[char], pos: usize) -> usize {
 
 /// Heading level in effect at `caret`: the current line if it is a heading,
 /// otherwise the nearest heading above it. Defaults to 1 when none is found.
-pub fn nearest_heading_level(chars: &[char], caret: usize) -> usize {
+pub fn nearest_heading_level(chars: &[char], f: Format, caret: usize) -> usize {
     let (mut line_start, _) = line_bounds(chars, caret);
     loop {
         let (_, line_end) = line_bounds(chars, line_start);
-        if let Some(l) = motion::headline_level(&chars[line_start..line_end]) { return l; }
+        if let Some(l) = f.heading_level(&chars[line_start..line_end]) { return l; }
         if line_start == 0 { return 1; }
         line_start = line_bounds(chars, line_start - 1).0;
     }
@@ -98,13 +98,13 @@ pub fn nearest_heading_level(chars: &[char], caret: usize) -> usize {
 /// at the caret, what follows it becoming the new one's text (the blanks around
 /// the cut go). At the start of a line of text, that line becomes the heading or
 /// item; on the stars or bullet of a line, the new one goes below it.
-pub fn new_heading(chars: &[char], caret: usize) -> (usize, usize, String) {
+pub fn new_heading(chars: &[char], f: Format, caret: usize) -> (usize, usize, String) {
     let (line_start, line_end) = line_bounds(chars, caret);
-    let (mark, text_start) = match motion::new_item_bullet(chars, caret) {
+    let (mark, text_start) = match motion::new_item_bullet(chars, f, caret) {
         Some(bullet) => (bullet, motion::item_contents(chars, line_start)),
         None => {
-            let stars = motion::heading_mark().to_string().repeat(nearest_heading_level(chars, caret));
-            let level = motion::headline_level(&chars[line_start..line_end]);
+            let stars = f.heading_mark().to_string().repeat(nearest_heading_level(chars, f, caret));
+            let level = f.heading_level(&chars[line_start..line_end]);
             (format!("{stars} "), level.map(|l| line_start + l + 1))
         }
     };
@@ -237,11 +237,11 @@ pub fn pair_of(key: &str) -> Option<(&'static str, &'static str)> {
 
 /// The emphasis markers electric mode wraps a selection in: `* / _` in org-mode
 /// (bold, italic, underline), `* _` in Markdown (typing `*` twice gives bold).
-pub fn emphasis_pair(key: &str, format: crate::Format) -> Option<(&'static str, &'static str)> {
+pub fn emphasis_pair(key: &str, format: Format) -> Option<(&'static str, &'static str)> {
     match (key, format) {
         ("*", _) => Some(("*", "*")),
         ("_", _) => Some(("_", "_")),
-        ("/", crate::Format::Org) => Some(("/", "/")),
+        ("/", Format::Org) => Some(("/", "/")),
         _ => None,
     }
 }
@@ -258,7 +258,7 @@ pub fn auto_closes(key: &str) -> bool {
 
 /// Where a cursor movement action takes the caret from `pos`; `None` when the
 /// action is not a movement.
-pub fn motion_target(action: EditorAction, chars: &[char], pos: usize) -> Option<usize> {
+pub fn motion_target(action: EditorAction, chars: &[char], f: Format, pos: usize) -> Option<usize> {
     use EditorAction::*;
     Some(match action {
         ForwardChar => (pos + 1).min(chars.len()),
@@ -271,18 +271,18 @@ pub fn motion_target(action: EditorAction, chars: &[char], pos: usize) -> Option
         EndOfBuffer => chars.len(),
         ScrollDown => move_lines(chars, pos, PAGE_LINES),
         ScrollUp => move_lines(chars, pos, -PAGE_LINES),
-        ForwardSentence => motion::forward_sentence_in_table(chars, pos).unwrap_or_else(|| motion::forward_sentence(chars, pos)),
-        BackwardSentence => motion::backward_sentence_in_table(chars, pos).unwrap_or_else(|| motion::backward_sentence(chars, pos)),
-        ForwardParagraph => motion::forward_paragraph(chars, pos),
-        BackwardParagraph => motion::backward_paragraph(chars, pos),
-        BackwardElement => motion::backward_element(chars, pos),
-        ForwardElement => motion::forward_element(chars, pos),
+        ForwardSentence => motion::forward_sentence_in_table(chars, f, pos).unwrap_or_else(|| motion::forward_sentence(chars, f, pos)),
+        BackwardSentence => motion::backward_sentence_in_table(chars, f, pos).unwrap_or_else(|| motion::backward_sentence(chars, f, pos)),
+        ForwardParagraph => motion::forward_paragraph(chars, f, pos),
+        BackwardParagraph => motion::backward_paragraph(chars, f, pos),
+        BackwardElement => motion::backward_element(chars, f, pos),
+        ForwardElement => motion::forward_element(chars, f, pos),
         BackToIndentation => motion::back_to_indentation(chars, pos),
-        NextHeading => motion::next_heading(chars, pos),
-        PreviousHeading => motion::previous_heading(chars, pos),
-        BackwardHeading => motion::backward_heading(chars, pos),
-        ForwardHeading => motion::forward_heading(chars, pos),
-        UpHeading => motion::up_heading(chars, pos),
+        NextHeading => motion::next_heading(chars, f, pos),
+        PreviousHeading => motion::previous_heading(chars, f, pos),
+        BackwardHeading => motion::backward_heading(chars, f, pos),
+        ForwardHeading => motion::forward_heading(chars, f, pos),
+        UpHeading => motion::up_heading(chars, f, pos),
         BeginningOfLine => line_bounds(chars, pos).0,
         EndOfLine => line_bounds(chars, pos).1,
         _ => return None,
@@ -316,9 +316,9 @@ pub fn toggle_emphasis(chars: &[char], start: usize, end: usize, open: &str, clo
 
 /// The markers of the emphasis `action` in a page of `format`: org-mode's `*` `/` `_` `+`,
 /// Markdown's `**` `*` `~~` (underline, not in Markdown, as the HTML `<u>` Obsidian reads).
-pub fn emphasis_marks(action: EditorAction, format: crate::Format) -> Option<(&'static str, &'static str)> {
+pub fn emphasis_marks(action: EditorAction, format: Format) -> Option<(&'static str, &'static str)> {
     use EditorAction::*;
-    let md = format == crate::Format::Markdown;
+    let md = format == Format::Markdown;
     Some(match action {
         Bold => if md { ("**", "**") } else { ("*", "*") },
         Italic => if md { ("*", "*") } else { ("/", "/") },
@@ -348,12 +348,12 @@ pub fn toggle_list(chars: &[char], start: usize, end: usize) -> (usize, usize, S
 
 /// The lines of `start..end` made a quote (org-mode's `#+begin_quote` block, Markdown's `> `),
 /// or no longer one when they are. Returns the range to replace, its new text and the new selection.
-pub fn toggle_quote(chars: &[char], start: usize, end: usize, format: crate::Format) -> (usize, usize, String, usize, usize) {
+pub fn toggle_quote(chars: &[char], start: usize, end: usize, format: Format) -> (usize, usize, String, usize, usize) {
     // A selection ending at the start of a line leaves that line out
     let last = if end > start && chars[end - 1] == '\n' { end - 1 } else { end };
     let (a, b) = (line_bounds(chars, start).0, line_bounds(chars, last).1);
     let text: String = chars[a..b].iter().collect();
-    let with = if format == crate::Format::Markdown {
+    let with = if format == Format::Markdown {
         if text.lines().all(|l| l.trim_start().starts_with('>')) {
             text.lines().map(|l| { let l = l.trim_start().trim_start_matches('>'); l.strip_prefix(' ').unwrap_or(l) })
                 .collect::<Vec<_>>().join("\n")
@@ -370,10 +370,10 @@ pub fn toggle_quote(chars: &[char], start: usize, end: usize, format: crate::For
 /// The lines of `start..end` made a comment, hidden from the exports (org-mode's
 /// `#+begin_comment` block, Markdown's `<!--` `-->`), or no longer one when they
 /// are. Returns as `toggle_quote`.
-pub fn toggle_comment(chars: &[char], start: usize, end: usize, format: crate::Format) -> (usize, usize, String, usize, usize) {
+pub fn toggle_comment(chars: &[char], start: usize, end: usize, format: Format) -> (usize, usize, String, usize, usize) {
     let last = if end > start && chars[end - 1] == '\n' { end - 1 } else { end };
     let (a, b) = (line_bounds(chars, start).0, line_bounds(chars, last).1);
-    let (open, close) = if format == crate::Format::Markdown { ("<!--", "-->") } else { ("#+begin_comment", "#+end_comment") };
+    let (open, close) = if format == Format::Markdown { ("<!--", "-->") } else { ("#+begin_comment", "#+end_comment") };
     toggle_block(chars, a, b, open, close)
 }
 

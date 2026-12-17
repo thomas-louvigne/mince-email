@@ -130,6 +130,17 @@ fn contacts_of_a_server() {
 }
 
 #[test]
+fn a_file_of_the_configuration_changed_as_text() {
+    let b = bench();
+    let (name, was): (String, String) = b.ask("edit_file", Args::new().with("which", "Settings")).unwrap();
+    assert_eq!(name, "settings.yaml");
+    let save = |was: &str, text: &str| b.ask::<()>("save_file", Args::new().with("which", "Settings").with("was", was).with("text", text));
+    assert_eq!(save(&was, "beside: [").unwrap_err()["key"], "error_storage");
+    save(&was, "beside: false").unwrap();
+    assert!(!b.engine.settings().beside);
+}
+
+#[test]
 fn only_web_links_are_opened() {
     for (url, web) in [("https://x.org", true), ("HTTP://x", true), ("file:///etc/passwd", false), ("javascript:1", false), ("é", false), ("", false)] { assert_eq!(commands::is_web(url), web, "{url}"); }
     assert_eq!(bench().ask::<()>("open_link", Args::new().with("url", "file:///x")).unwrap_err()["key"], "error_not_found");
