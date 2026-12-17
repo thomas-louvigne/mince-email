@@ -3,7 +3,7 @@
 use super::{block, cut, selected, BOLD, DIM, ERROR, HERE};
 use crate::tui::input::{self, Input};
 use crate::tui::popup::{Ask, Popup};
-use crate::tui::settings::{Form, Over, Panel, Tab};
+use crate::tui::settings::{Form, INBOX, Over, Panel, Tab};
 use crate::tui::state::App;
 use mince_core::keybindings::display;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -98,6 +98,6 @@ pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], a
 }
 
 fn account(f: &mut Frame, app: &App, it: &Form) {
-    let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.shown(i))).collect();
+    let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, value))| (app.t(key), if *key == INBOX && value.value().is_empty() { Input::from(app.t("account_own_inbox").as_str()) } else { it.shown(i) })).collect();
     form(f, app, &app.t("settings_accounts"), &fields, it.at, &app.t("form_help"));
 }

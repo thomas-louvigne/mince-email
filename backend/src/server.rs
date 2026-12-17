@@ -77,6 +77,8 @@ pub struct Answer { pub status: u16, pub location: String, pub body: String }
 pub trait Connect: Send + Sync {
     fn server(&self, account: &Account, password: &str) -> Result<Box<dyn Server>>;
     fn send(&self, account: &Account, password: &str, message: &lettre::Message) -> Result<()>;
+    /// The server that sends for `account` tried, nothing sent.
+    fn check_sending(&self, account: &Account, password: &str) -> Result<()>;
     /// The text at `url`, if there is one.
     fn page(&self, url: &str) -> Option<String>;
     /// A request, whatever its status; where it sends to is not followed.
@@ -108,6 +110,8 @@ impl Connect for Network {
     }
 
     fn send(&self, account: &Account, password: &str, message: &lettre::Message) -> Result<()> { crate::smtp::send(account, password, message) }
+
+    fn check_sending(&self, account: &Account, password: &str) -> Result<()> { crate::smtp::check(account, password) }
 
     fn page(&self, url: &str) -> Option<String> {
         let agent: ureq::Agent = ureq::Agent::config_builder().https_only(true).timeout_global(Some(SOON)).build().into();

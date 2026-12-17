@@ -45,6 +45,7 @@ const COMPOSE: Pairs = &[
     ("toggle_html", &["ctrl+shift+h"]),
     ("insert_image", &["ctrl+alt+i"]),
     ("show_copies", &["ctrl+shift+b"]),
+    ("next_sender", &["ctrl+shift+e"]),
     ("toggle_format", &["ctrl+shift+m"]),
 ];
 

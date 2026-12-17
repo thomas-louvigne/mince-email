@@ -116,3 +116,33 @@ fn without_an_account_little_can_be_done() {
     b.press("F5");
     assert!(b.app.status.1 && b.app.compose.is_none());
 }
+
+#[test]
+fn an_address_redirected_sends_too() {
+    let mut b = bench();
+    b.app.open_settings();
+    b.press("a");
+    b.write("me@old.org");
+    b.keys(&["Enter"; 4]);
+    b.write("secret");
+    b.keys(&["Enter"; 8]);
+    b.sees(&["Its mails arrive in", "its own inbox"]);
+    b.press("space");
+    b.press("Enter");
+    assert_eq!(b.app.engine.accounts()[1].inbox_of, "work");
+    b.sees(&["Account saved"]);
+    b.app.open_settings();
+    b.sees(&["me@old.org → work"]);
+    b.app.close_tab();
+    // It has no folders of its own, but mails leave from it
+    assert!(!b.screen().contains("◉ me@old.org"));
+    b.press("ctrl+n");
+    b.press("ctrl+shift+e");
+    b.sees(&["From: me@old.org"]);
+    b.write("ann@x.org");
+    b.press("ctrl+Enter");
+    assert!(String::from_utf8_lossy(&b.fake.world().sent[0]).contains("From: me@old.org"));
+    b.press("ctrl+n");
+    b.keys(&["ctrl+shift+e"; 2]);
+    assert_eq!(b.app.compose.as_ref().unwrap().draft.account, "work");
+}

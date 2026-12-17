@@ -121,6 +121,15 @@ impl Ctx {
         focus_soon(".copies input");
     }
 
+    /// The mail sent from the next account.
+    pub fn next_sender(self) {
+        let accounts = self.setup.with_untracked(|s| s.accounts.clone());
+        self.writing.update(|w| if let Some(w) = w {
+            let at = accounts.iter().position(|a| a.name == w.draft.account).map_or(0, |i| i + 1);
+            if let Some(next) = accounts.into_iter().cycle().nth(at) { w.draft.account = next.name; }
+        });
+    }
+
     /// The text in the other format: what is written is not converted.
     pub fn switch_format(self) {
         let Some(w) = self.now() else { return };

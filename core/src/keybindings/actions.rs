@@ -42,7 +42,7 @@ actions! {
     /// Actions on the mail being written.
     ComposeAction {
         Send => "send", SaveDraft => "save_draft", Attach => "attach", ToggleHtml => "toggle_html",
-        ToggleFormat => "toggle_format", InsertImage => "insert_image", ShowCopies => "show_copies",
+        ToggleFormat => "toggle_format", InsertImage => "insert_image", ShowCopies => "show_copies", NextSender => "next_sender",
     }
 }
 

@@ -175,7 +175,7 @@ impl App {
         let folders = self.engine.folders();
         let folders = self.ok(folders).unwrap_or_default();
         let here = self.entries.get(self.entry_at).cloned();
-        let accounts = self.engine.accounts();
+        let accounts = self.engine.mailboxes();
         self.entries = if accounts.len() > 1 { vec![Entry::Inboxes] } else { vec![] };
         self.entries.extend([Entry::Starred, Entry::Drafts]);
         for a in accounts {
@@ -256,7 +256,7 @@ impl App {
         match (&self.source, self.selected()) {
             (Source::Folder { account, .. }, _) => account.clone(),
             (_, Some(e)) => e.id.account.clone(),
-            _ => self.engine.accounts().first().map(|a| a.name.clone()).unwrap_or_default(),
+            _ => self.engine.mailboxes().first().map(|a| a.name.clone()).unwrap_or_default(),
         }
     }
 

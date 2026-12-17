@@ -25,6 +25,13 @@ Ajoute autant de comptes que tu veux. Chacun a sa couleur, celle de sa ligne à 
 des mails. /Toutes les boîtes/ les montre ensemble ; les boutons au-dessus de la
 liste, ou ~Ctrl+PageBas~, en montrent un seul.
 
+Une adresse redirigée vers un de tes comptes peut aussi envoyer : ajoute-la comme compte, et
+choisis cet autre compte dans /Ses mails arrivent dans/. Ses mails partent par son propre
+serveur SMTP, avec son propre mot de passe, essayé avant d'enregistrer. Un mail écrit à cette
+adresse reçoit sa réponse depuis elle, et les copies des mails envoyés vont dans le compte où
+arrivent ses mails. Pendant l'écriture, ~Ctrl+Maj+E~ change d'expéditeur, comme la liste /De/
+de la fenêtre.
+
 Tout le reste est dans =accounts.yaml=, qui peut être copié sur un autre
 ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 

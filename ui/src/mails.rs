@@ -7,6 +7,7 @@ use crate::icons::{color, icon, ring};
 use crate::state::{Ctx, Focus};
 use crate::{actions, frames};
 use leptos::prelude::*;
+use mince_core::account::mailboxes;
 use mince_core::list::Row;
 use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::wire::Source;
@@ -34,7 +35,7 @@ fn tag_shown(ctx: Ctx) -> Option<String> {
 fn tracks(ctx: Ctx) -> Vec<(String, f64)> {
     let accounts: Vec<String> = match ctx.source.get() {
         Source::Folder { account, .. } => vec![account],
-        s if s.is_shared() => ctx.setup.with(|s| s.accounts.iter().map(|a| a.name.clone()).collect()),
+        s if s.is_shared() => ctx.setup.with(|s| mailboxes(&s.accounts).map(|a| a.name.clone()).collect()),
         _ => vec![],
     };
     let gap = (54.0 / accounts.len() as f64).min(18.0);

@@ -62,6 +62,7 @@ pub fn compose(ctx: Ctx, action: ComposeAction) {
         ComposeAction::ToggleFormat => ctx.switch_format(),
         ComposeAction::InsertImage => ctx.run(ctx.insert_image()),
         ComposeAction::ShowCopies => ctx.show_copies(),
+        ComposeAction::NextSender => ctx.next_sender(),
     }
 }
 

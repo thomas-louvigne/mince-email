@@ -90,6 +90,7 @@ impl App {
             ComposeAction::ToggleFormat => self.toggle_format(),
             ComposeAction::InsertImage => self.popup = Some(Popup::ask(self.t("image_prompt"), Ask::Image, "")),
             ComposeAction::ShowCopies => self.show_copies(),
+            ComposeAction::NextSender => self.next_sender(),
         }
     }
 

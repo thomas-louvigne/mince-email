@@ -8,7 +8,7 @@ use crate::secrets::Secrets;
 use crate::server::{Connect, Flag, Server};
 use crate::store::Store;
 use crate::{parse, smtp, sync, Error, Result};
-use mince_core::account::Account;
+use mince_core::account::{answering, mailboxes, Account};
 use mince_core::compose::{Draft, Quoted, Start};
 use mince_core::mail::{Envelope, FolderKind, Mail, MailId};
 use mince_core::keybindings::{Keybindings, PRESETS};
@@ -151,6 +151,9 @@ impl Engine {
 
     pub fn accounts(&self) -> Vec<Account> { self.accounts.read().unwrap_or_else(PoisonError::into_inner).clone() }
 
+    /// The accounts with an inbox of their own.
+    pub fn mailboxes(&self) -> Vec<Account> { mailboxes(&self.accounts()).cloned().collect() }
+
     fn account(&self, name: &str) -> Result<Account> { self.accounts().into_iter().find(|a| a.name == name).ok_or(Error::NotFound) }
 
     /// The account of `email`, its servers looked for.
@@ -162,12 +165,14 @@ impl Engine {
         let mut all = self.accounts();
         let at = all.iter().position(|a| Some(a.name.as_str()) == was).unwrap_or(all.len());
         all.retain(|a| Some(a.name.as_str()) != was);
+        // Renamed: the accounts whose mails arrive here follow
+        if let Some(was) = was { for a in all.iter_mut().filter(|a| a.inbox_of == was) { a.inbox_of.clone_from(&account.name); } }
         account.check(&all).map_err(Error::Config)?;
         let password = match (password, was) { ("", Some(was)) => self.secrets.get(was)?, ("", None) => return Err(Error::NoPassword), (p, _) => p.to_string() };
-        self.network.server(&account, &password)?;
+        if account.only_sends() { self.network.check_sending(&account, &password)?; } else { self.network.server(&account, &password)?; }
         self.secrets.set(&account.name, &password)?;
         // Another mailbox, or another name: its mails are downloaded again
-        if let Some(old) = was.and_then(|w| self.account(w).ok()) && (&old.name, &old.imap, old.login()) != (&account.name, &account.imap, account.login()) {
+        if let Some(old) = was.and_then(|w| self.account(w).ok()) && (&old.name, &old.imap, old.login(), &old.inbox_of) != (&account.name, &account.imap, account.login(), &account.inbox_of) {
             self.store.remove_account(&old.name)?;
             if old.name != account.name { self.secrets.delete(&old.name)?; }
         }
@@ -179,6 +184,7 @@ impl Engine {
     /// The account out of the program; its mails stay on its server.
     pub fn remove_account(&self, name: &str) -> Result<()> {
         let mut all = self.accounts();
+        if all.iter().any(|a| a.inbox_of == name) { return Err(Error::Config("account_inbox_used")); }
         all.retain(|a| a.name != name);
         self.set_accounts(all)?;
         self.store.remove_account(name)?;
@@ -260,13 +266,14 @@ impl Engine {
     pub fn new_draft(&self, account: &str) -> Result<Draft> { self.started(account, Draft::new) }
 
     pub fn reply(&self, mail: &Mail, all: bool, quoted: &Quoted) -> Result<Draft> {
-        let mine: Vec<String> = self.accounts().into_iter().map(|a| a.email).collect();
-        self.started(&mail.envelope.id.account, |start| Draft::reply(start, mail, all, &mine, quoted))
+        let accounts = self.accounts();
+        let mine: Vec<String> = accounts.iter().map(|a| a.email.clone()).collect();
+        self.started(&answering(&accounts, &mail.envelope), |start| Draft::reply(start, mail, all, &mine, quoted))
     }
 
     /// `mail` sent on to someone else, its attachments with it.
     pub fn forward(&self, mail: &Mail, header: &str) -> Result<Draft> {
-        let mut draft = self.started(&mail.envelope.id.account, |start| Draft::forward(start, mail, header))?;
+        let mut draft = self.started(&answering(&self.accounts(), &mail.envelope), |start| Draft::forward(start, mail, header))?;
         if !mail.attachments.is_empty() {
             let dir = self.paths.cache.join("forwarded").join(chrono::Utc::now().format("%Y%m%d%H%M%S%6f").to_string());
             draft.attachments = self.save_attachments(&mail.envelope.id, None, &dir)?.iter().map(|p| p.display().to_string()).collect();
@@ -320,13 +327,16 @@ impl Engine {
 
     /// The copy in the sent folder of the server, and the mail answered marked so.
     fn file_sent(&self, account: &Account, draft: &Draft, raw: &[u8]) -> Result<()> {
-        let mut server = self.connect(&account.name)?;
-        if let Some(sent) = self.store.folder_of(&account.name, FolderKind::Sent)? {
-            if !account.server_keeps_sent { server.append(&sent, raw)?; }
-            sync::folder(&mut *server, &self.store, &account.name, &sent, &|| ())?;
+        let inbox = if account.only_sends() { self.account(&account.inbox_of)? } else { account.clone() };
+        // Sent through another server, that of the inbox knows nothing of it
+        let kept = inbox.server_keeps_sent && (&inbox.smtp, inbox.login()) == (&account.smtp, account.login());
+        let mut server = self.connect(&inbox.name)?;
+        if let Some(sent) = self.store.folder_of(&inbox.name, FolderKind::Sent)? {
+            if !kept { server.append(&sent, raw)?; }
+            sync::folder(&mut *server, &self.store, &inbox.name, &sent, &|| ())?;
         }
         let Some(answered) = draft.references.last() else { return Ok(()) };
-        let probe = Envelope { id: MailId { account: account.name.clone(), ..MailId::default() }, message_id: answered.clone(), ..Envelope::default() };
+        let probe = Envelope { id: MailId { account: inbox.name.clone(), ..MailId::default() }, message_id: answered.clone(), ..Envelope::default() };
         if let Some(e) = self.store.conversation(&probe)?.into_iter().find(|e| e.message_id == *answered && !e.flags.answered) {
             server.set_flag(&e.id.folder, &[e.id.uid], Flag::Answered, true)?;
             self.store.mark(&e.id, Flag::Answered, true)?;

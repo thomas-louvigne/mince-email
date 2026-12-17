@@ -6,6 +6,7 @@ use crate::drag::Drag;
 use crate::popup::Popup;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use mince_core::account::mailboxes;
 use mince_core::compose::Draft;
 use mince_core::editor::Editor;
 use mince_core::keybindings::Chord;
@@ -168,10 +169,10 @@ impl Ctx {
         let gone = match self.source.get_untracked() {
             Source::None => true,
             Source::Folder { account, name } => !folders.iter().any(|f| f.account == account && f.name == name),
-            Source::Inboxes => self.setup.with_untracked(|s| s.accounts.len() < 2),
+            Source::Inboxes => self.setup.with_untracked(|s| mailboxes(&s.accounts).count() < 2),
             _ => false,
         };
-        let shared = self.setup.with_untracked(|s| s.accounts.len() > 1).then_some(Source::Inboxes);
+        let shared = self.setup.with_untracked(|s| mailboxes(&s.accounts).count() > 1).then_some(Source::Inboxes);
         let inbox = folders.iter().find(|f| f.kind == FolderKind::Inbox).map(|f| Source::Folder { account: f.account.clone(), name: f.name.clone() });
         self.folders.set(folders);
         if gone { self.source.set(shared.or(inbox).unwrap_or_default()); }
@@ -232,7 +233,7 @@ impl Ctx {
     pub fn account(&self) -> String {
         match self.source.get_untracked() {
             Source::Folder { account, .. } => account,
-            _ => self.selected().map(|e| e.id.account).or_else(|| self.setup.with_untracked(|s| s.accounts.first().map(|a| a.name.clone()))).unwrap_or_default(),
+            _ => self.selected().map(|e| e.id.account).or_else(|| self.setup.with_untracked(|s| mailboxes(&s.accounts).next().map(|a| a.name.clone()))).unwrap_or_default(),
         }
     }
 

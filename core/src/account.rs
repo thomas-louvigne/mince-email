@@ -1,6 +1,7 @@
 //! The mail accounts (`accounts.yaml`). Passwords are never here: they are in the
 //! system's keyring.
 
+use crate::mail::Envelope;
 use serde::{Deserialize, Serialize};
 
 /// How the connection to a server is encrypted.
@@ -52,6 +53,10 @@ pub struct Account {
     /// The server keeps a copy of the mails sent by itself (Gmail): none is added.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub server_keeps_sent: bool,
+    /// The account its mails arrive in, by a redirection: this one only sends.
+    /// Empty: it has its own inbox.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub inbox_of: String,
 }
 
 /// The colours of the themes given to the accounts, in their order.
@@ -59,6 +64,17 @@ pub const LINES: [&str; 6] = ["red", "link", "yellow", "green", "purple", "cyan"
 
 /// The place in `LINES` of the colour of the account `name`.
 pub fn line(accounts: &[Account], name: &str) -> usize { accounts.iter().position(|a| a.name == name).unwrap_or(0) % LINES.len() }
+
+/// The accounts with an inbox of their own.
+pub fn mailboxes(accounts: &[Account]) -> impl Iterator<Item = &Account> { accounts.iter().filter(|a| !a.only_sends()) }
+
+/// The name of the account that answers the mail `e`: of those whose mails arrive in
+/// its inbox, the one it was written to or from.
+pub fn answering(accounts: &[Account], e: &Envelope) -> String {
+    let own = &e.id.account;
+    let named = |a: &&Account| std::iter::once(&e.from).chain(&e.to).chain(&e.cc).any(|p| p.same(&a.email));
+    accounts.iter().filter(|a| a.name == *own || a.inbox_of == *own).find(named).map_or(own, |a| &a.name).clone()
+}
 
 /// The servers of the providers known, else nothing.
 fn provider(domain: &str) -> (&'static str, &'static str) {
@@ -83,6 +99,11 @@ pub type Wrong = &'static str;
 
 impl Account {
     pub fn login(&self) -> &str { if self.login.is_empty() { &self.email } else { &self.login } }
+
+    pub fn only_sends(&self) -> bool { !self.inbox_of.is_empty() }
+
+    /// Its address, and where its mails arrive when it is elsewhere.
+    pub fn shown(&self) -> String { if self.only_sends() { format!("{} → {}", self.email, self.inbox_of) } else { self.email.clone() } }
 
     /// Whether its servers are those of a provider `guess` knows.
     pub fn is_known(&self) -> bool { self.email.rsplit_once('@').is_some_and(|(_, d)| !provider(&d.to_lowercase()).0.is_empty()) }
@@ -116,7 +137,11 @@ impl Account {
         if self.name.trim().is_empty() { return Err("account_no_name"); }
         if others.iter().any(|o| o.name == self.name) { return Err("account_name_taken"); }
         if crate::mail::parse_addresses(&self.email).map_or(true, |a| a.len() != 1) { return Err("account_bad_email"); }
-        for s in [&self.imap, &self.smtp] {
+        if self.only_sends() {
+            if !mailboxes(others).any(|o| o.name == self.inbox_of) { return Err("account_no_inbox"); }
+            if others.iter().any(|o| o.inbox_of == self.name) { return Err("account_inbox_used"); }
+        }
+        for s in [&self.imap, &self.smtp].into_iter().skip(usize::from(self.only_sends())) {
             if s.host.trim().is_empty() || s.port == 0 { return Err("account_no_server"); }
             if !s.is_safe() { return Err("account_not_encrypted"); }
         }
@@ -157,6 +182,27 @@ mod tests {
         assert_eq!(with(|a| a.imap.host.clear()), Err("account_no_server"));
         assert_eq!(with(|a| a.smtp.security = Security::None), Err("account_not_encrypted"));
         assert_eq!(with(|a| { a.smtp.security = Security::None; a.smtp.host = "localhost".into(); }), Ok(()));
+    }
+
+    #[test]
+    fn accounts_that_only_send() {
+        let home = Account { name: "home".into(), ..Account::guess("me@x.org") };
+        let old = Account { name: "old".into(), inbox_of: "home".into(), imap: Server::default(), ..Account::guess("me@old.org") };
+        assert_eq!((old.check(std::slice::from_ref(&home)), old.check(&[])), (Ok(()), Err("account_no_inbox")));
+        // Neither one that has no inbox, nor one others arrive in
+        assert_eq!(Account { name: "c".into(), inbox_of: "old".into(), ..old.clone() }.check(&[home.clone(), old.clone()]), Err("account_no_inbox"));
+        let other = Account { name: "other".into(), ..home.clone() };
+        assert_eq!(Account { inbox_of: "other".into(), ..home.clone() }.check(&[old.clone(), other]), Err("account_inbox_used"));
+        let all = [home, old];
+        assert_eq!(mailboxes(&all).map(|a| a.name.as_str()).collect::<Vec<_>>(), ["home"]);
+        assert_eq!((all[0].shown(), all[1].shown()), ("me@x.org".into(), "me@old.org → home".into()));
+        let to = |account: &str, email: &str| {
+            let mut e = crate::testing::mail("x").envelope;
+            e.id.account = account.into();
+            e.to = vec![crate::mail::Address::new("", email)];
+            answering(&all, &e)
+        };
+        assert_eq!((to("home", "Me@old.org"), to("home", "me@x.org"), to("home", "list@x.org"), to("work", "me@old.org")), ("old".into(), "home".into(), "home".into(), "work".into()));
     }
 
     #[test]

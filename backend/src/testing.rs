@@ -81,6 +81,8 @@ impl Connect for Fake {
         Ok(())
     }
 
+    fn check_sending(&self, account: &Account, password: &str) -> Result<()> { self.server(account, password).map(|_| ()) }
+
     fn page(&self, url: &str) -> Option<String> { self.world().pages.get(url).cloned() }
 
     fn web(&self, r: &Request) -> Result<Answer> {

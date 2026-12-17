@@ -51,7 +51,7 @@ impl Engine {
     pub fn find_contacts(&self, account: Option<&str>) -> Result<Option<usize>> {
         if self.settings().contacts.is_set() { return Ok(None); }
         let mut wrong = None;
-        for a in self.accounts().into_iter().filter(|a| account.is_none_or(|n| a.name == n)) {
+        for a in self.mailboxes().into_iter().filter(|a| account.is_none_or(|n| a.name == n)) {
             let Some(server) = CardServer::of(&a) else { continue };
             match self.secrets.get(&a.name).and_then(|password| self.connect_contacts(server, &password)) {
                 Ok(count) => return Ok(Some(count)),

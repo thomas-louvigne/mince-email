@@ -25,6 +25,12 @@ Add as many accounts as you like. Each has a colour, that of its line beside the
 mails. /All inboxes/ shows them together; the buttons over the list, or
 ~Ctrl+PageDown~, show one alone.
 
+An address redirected to one of your accounts can send too: add it as an account, and
+choose that other account under /Its mails arrive in/. Its mails leave through its own SMTP
+server, with its own password, which is tried before saving. A mail written to that address is
+answered from it, and the copies of the mails sent go to the account where its mails arrive.
+While writing, ~Ctrl+Shift+E~ changes the sender, as the list /From/ of the window does.
+
 Everything else is in =accounts.yaml=, which can be copied to another computer;
 the password has to be typed again there, in the account's settings.
 

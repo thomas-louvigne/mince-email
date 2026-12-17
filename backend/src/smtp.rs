@@ -74,21 +74,30 @@ fn new_id(account: &Account) -> String {
     format!("<{:x}.{random:016x}@{domain}>", chrono::Utc::now().timestamp_micros())
 }
 
-pub fn send(account: &Account, password: &str, message: &Message) -> Result<()> {
+/// The server of `account`, with its login.
+fn transport(account: &Account, password: &str) -> Result<SmtpTransport> {
     let s = &account.smtp;
     if !s.is_safe() { return Err(Error::Config("account_not_encrypted")); }
-    let told = |e: lettre::transport::smtp::Error| {
-        // 535: wrong login or password
-        if e.status().is_some_and(|c| c.to_string() == "535") { Error::Login(String::new()) }
-        else if e.is_permanent() || e.is_transient() { Error::Server(e.to_string()) }
-        else { Error::Network(e.to_string()) }
-    };
     let builder = match s.security {
         Security::Tls => SmtpTransport::relay(&s.host).map_err(told)?,
         Security::StartTls => SmtpTransport::starttls_relay(&s.host).map_err(told)?,
         Security::None => SmtpTransport::builder_dangerous(&s.host),
     };
-    builder.port(s.port).credentials(Credentials::new(account.login().into(), password.into())).build().send(message).map(|_| ()).map_err(told)
+    Ok(builder.port(s.port).credentials(Credentials::new(account.login().into(), password.into())).build())
+}
+
+fn told(e: lettre::transport::smtp::Error) -> Error {
+    // 535: wrong login or password
+    if e.status().is_some_and(|c| c.to_string() == "535") { Error::Login(String::new()) }
+    else if e.is_permanent() || e.is_transient() { Error::Server(e.to_string()) }
+    else { Error::Network(e.to_string()) }
+}
+
+pub fn send(account: &Account, password: &str, message: &Message) -> Result<()> { transport(account, password)?.send(message).map(|_| ()).map_err(told) }
+
+/// The server and the password tried, nothing sent.
+pub fn check(account: &Account, password: &str) -> Result<()> {
+    if transport(account, password)?.test_connection().map_err(told)? { Ok(()) } else { Err(Error::Network(account.smtp.host.clone())) }
 }
 
 #[cfg(test)]
@@ -209,6 +218,7 @@ mod tests {
         assert!(all.contains("RCPT TO:<ann@x.org>") && all.contains("RCPT TO:<spy@x.org>"), "{all}");
         assert!(all.contains("\n..\n"), "a dot alone does not end the mail: {all}");
         assert_eq!(send(&account, "wrong", &m), Err(Error::Login(String::new())));
+        assert_eq!((check(&account, "secret"), check(&account, "wrong")), (Ok(()), Err(Error::Login(String::new()))));
         let gone = message(&Draft { to: "gone@x.org".into(), ..draft() }, &account).unwrap();
         assert!(matches!(send(&account, "secret", &gone), Err(Error::Server(_))));
         let closed = Account { smtp: mince_core::account::Server::new("127.0.0.1", 1, Security::None), ..account.clone() };

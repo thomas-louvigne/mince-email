@@ -6,7 +6,7 @@ use super::input;
 use super::highlight::render;
 use super::state::{App, Entry, Focus, Source};
 use crate::dates;
-use mince_core::account::{line, Account};
+use mince_core::account::{line, mailboxes, Account};
 use mince_core::editor::Mode;
 use mince_core::highlight::Marks;
 use mince_core::keybindings::{display, Place};
@@ -195,7 +195,7 @@ impl Map {
         let tracks = match &app.source {
             Source::Folder { account, .. } => vec![line(&accounts, account)],
             Source::Drafts => vec![],
-            _ => (0..accounts.len().min(LINES.len())).collect(),
+            _ => mailboxes(&accounts).map(|a| line(&accounts, &a.name)).collect::<std::collections::BTreeSet<_>>().into_iter().collect(),
         };
         Self { tracks, accounts }
     }

@@ -123,6 +123,48 @@ fn an_answer_sent() {
     assert_eq!(std::fs::read_dir(b.engine.synced().0.join("sent")).unwrap().count(), 1);
 }
 
+/// An account of another address whose mails are redirected to `work`.
+fn redirected() -> Account { Account { name: "old".into(), inbox_of: "work".into(), imap: Default::default(), ..Account::guess("me@old.org") } }
+
+#[test]
+fn sent_from_a_redirected_address() {
+    let b = bench();
+    b.engine.save_account(Some("work"), Account { server_keeps_sent: true, ..account() }, "").unwrap();
+    assert!(matches!(b.engine.save_account(None, redirected(), "wrong"), Err(Error::Login(_))));
+    b.engine.save_account(None, redirected(), "secret").unwrap();
+    let raw = String::from_utf8(message("<r@x>", "Moved", "Hi")).unwrap().replace("To: me@x.org", "To: me@old.org, b@x.org");
+    b.fake.world().put("INBOX", raw.into_bytes());
+    b.events.try_iter().for_each(drop);
+    b.engine.sync_all();
+    // It has no inbox to look at
+    assert!(!b.events.try_iter().any(|e| matches!(&e, Event::Syncing(a, _) | Event::Failed(a, _) if a == "old")));
+    b.engine.watch("old");
+    assert!(b.engine.watched.lock().unwrap().is_empty());
+    let moved = inbox(&b).into_iter().find(|e| e.subject == "Moved").unwrap().id;
+    let mail = b.engine.open(&moved, false).unwrap();
+    let draft = b.engine.reply(&mail, true, &QUOTED).unwrap();
+    assert_eq!((draft.account.as_str(), draft.cc.as_str()), ("old", "b@x.org"));
+    assert_eq!(b.engine.forward(&mail, "").unwrap().account, "old");
+    assert_eq!(b.engine.reply(&b.engine.open(&lunch(&b), false).unwrap(), false, &QUOTED).unwrap().account, "work");
+    b.engine.send(None, &draft).unwrap();
+    assert!(String::from_utf8_lossy(&b.fake.world().sent[0]).contains("From: me@old.org"));
+    // The copy and the mark are where its mails arrive, whatever the server of that inbox keeps
+    assert_eq!(b.engine.mails(&folder("work", "Sent")).unwrap().len(), 1);
+    assert!(b.engine.open(&moved, false).unwrap().envelope.flags.answered);
+}
+
+#[test]
+fn an_inbox_others_arrive_in() {
+    let b = bench();
+    b.engine.save_account(None, redirected(), "secret").unwrap();
+    assert_eq!(b.engine.remove_account("work"), Err(Error::Config("account_inbox_used")));
+    b.engine.save_account(Some("work"), Account { name: "home".into(), ..account() }, "").unwrap();
+    assert_eq!(b.engine.files.accounts().unwrap()[1].inbox_of, "home");
+    b.engine.remove_account("old").unwrap();
+    b.engine.remove_account("home").unwrap();
+    assert!(b.engine.accounts().is_empty());
+}
+
 #[test]
 fn a_mail_not_sent_keeps_its_draft() {
     let b = bench();

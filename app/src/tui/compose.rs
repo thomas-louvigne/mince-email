@@ -101,6 +101,16 @@ impl App {
         if let Some(d) = self.ok(draft) { self.compose(d, None); }
     }
 
+    /// The mail sent from the next account.
+    pub fn next_sender(&mut self) {
+        let accounts = self.engine.accounts();
+        let Some(c) = &mut self.compose else { return };
+        let at = accounts.iter().position(|a| a.name == c.draft.account).map_or(0, |i| i + 1);
+        let Some(next) = accounts.into_iter().cycle().nth(at) else { return };
+        c.draft.account = next.name;
+        self.status = (format!("{}: {}", self.texts.get("field_from"), next.email), false);
+    }
+
     /// The mail being written saved, if it changed. False when it could not be.
     pub fn save_draft(&mut self) -> bool {
         let Some(c) = &self.compose else { return true };

@@ -8,6 +8,7 @@ use crate::state::{Ctx, Focus};
 use crate::welcome::Welcome;
 use crate::{actions, icons, keys};
 use leptos::prelude::*;
+use mince_core::account::mailboxes;
 use mince_core::folders::nested;
 use mince_core::keybindings::{display, AppAction, MailAction};
 use mince_core::layout::Column;
@@ -210,14 +211,14 @@ fn Folders() -> impl IntoView {
             </button>
         }
     };
-    let several = move || ctx.setup.with(|s| s.accounts.len() > 1);
+    let several = move || ctx.setup.with(|s| mailboxes(&s.accounts).count() > 1);
     let unread = move || ctx.folders.with(|f| f.iter().filter(|f| f.kind == FolderKind::Inbox).map(|f| f.unread).sum());
     view! {
         <nav class="entries" data-focus="folders" on:focusin=move |_| ctx.focus.set(Focus::Folders)>
             {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), 0, Source::Inboxes))}
             {move || entry(Some("starred"), ctx.t("starred"), 0, 0, Source::Starred)}
             {move || entry(Some("drafts"), ctx.t("drafts"), 0, 0, Source::Drafts)}
-            {move || ctx.setup.with(|s| s.accounts.clone()).into_iter().map(|a| {
+            {move || ctx.setup.with(|s| mailboxes(&s.accounts).cloned().collect::<Vec<_>>()).into_iter().map(|a| {
                 let folders = ctx.folders.with(|f| f.iter().filter(|f| f.account == a.name).cloned().collect::<Vec<_>>());
                 let (name, account) = (a.name.clone(), a.name.clone());
                 let add = view! { <button class="tool" aria-label=ctx.t("action_new_folder") title=ctx.t("action_new_folder") on:click=move |_| ctx.popup.set(Some(Popup::Ask(AskFor::Folder(name.clone(), None), String::new())))>{icons::icon("new_folder")}</button> };

@@ -15,7 +15,7 @@ const MAX_PAUSE: Duration = Duration::from_secs(5 * 60);
 impl Engine {
     /// Every account and the contacts synchronised now, those that fail told by an event.
     pub fn sync_all(&self) {
-        for a in self.accounts() { self.sync(&a.name); }
+        for a in self.mailboxes() { self.sync(&a.name); }
         self.sync_contacts_told();
     }
 
@@ -58,6 +58,8 @@ impl Engine {
     /// `account` followed in the background until it is removed or the program
     /// ends. Already followed (it was changed), it is only synchronised.
     pub fn watch(self: &Arc<Self>, account: &str) {
+        // It only sends: nothing to follow
+        if !self.mailboxes().iter().any(|a| a.name == account) { return; }
         let first = self.watched.lock().unwrap_or_else(PoisonError::into_inner).insert(account.into());
         let (engine, account) = (Arc::downgrade(self), account.to_string());
         std::thread::spawn(move || if first { follow(&engine, &account) } else if let Some(e) = engine.upgrade() { e.sync(&account) });
@@ -66,7 +68,7 @@ impl Engine {
     /// Whether `account` is still to be followed; if not, it may be again later.
     fn still_watched(&self, account: &str) -> bool {
         let mut watched = self.watched.lock().unwrap_or_else(PoisonError::into_inner);
-        let there = self.accounts().iter().any(|a| a.name == account);
+        let there = self.mailboxes().iter().any(|a| a.name == account);
         if !there { watched.remove(account); }
         there
     }

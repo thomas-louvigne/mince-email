@@ -110,6 +110,16 @@ export default async function steps(b) {
     await b.check('one account alone', "document.querySelectorAll('.mails .line').length === 4 && document.querySelectorAll('.track').length === 1");
     await b.click('.pills button');
 
+    // An address redirected to another account: it sends through its own server
+    await b.key('ctrl+,');
+    await b.click('.settings button.main');
+    const ARRIVES = "[...document.querySelectorAll('.settings form select')].find(s => [...s.options].some(o => o.value === 'Perso'))";
+    await b.js(`(() => { const s = ${ARRIVES}; s.value = 'Perso'; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.settings details').open = true; })()`);
+    await b.check('an account that only sends has no IMAP server', `${ARRIVES}.value === 'Perso' && document.querySelectorAll('.settings details input').length === 3`);
+    await b.shot('only-sends');
+    await b.js("document.querySelector('.settings form .toolbar button[type=button]').click()");
+    await b.key('ctrl+w');
+
     // Several mails at once
     const LINES = "document.querySelectorAll('.mails .line').length";
     await b.key('Home');

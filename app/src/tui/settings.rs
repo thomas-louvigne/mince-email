@@ -13,7 +13,7 @@ use mince_core::wire::ConfigFile;
 use mince_core::Frame;
 
 mod form;
-pub use form::Form;
+pub use form::{Form, INBOX};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab { #[default] Accounts, Options, Shortcuts, Layout }
@@ -79,7 +79,7 @@ impl App {
     /// The lines of the tab: the name, the value.
     pub fn panel_lines(&self, tab: Tab) -> Vec<(String, String)> {
         match tab {
-            Tab::Accounts => self.engine.accounts().into_iter().map(|a| (a.name, a.email))
+            Tab::Accounts => self.engine.accounts().into_iter().map(|a| (a.name.clone(), a.shown()))
                 .chain([(self.t("contacts_section"), if self.settings.contacts.is_set() { self.settings.contacts.url.clone() } else { self.t("contacts_not_connected") })]).collect(),
             Tab::Options => self.options().into_iter().map(|o| (self.t(&format!("option_{}", o.id)), self.value_shown(&o))).collect(),
             // The profile, then what it binds
@@ -157,10 +157,11 @@ impl App {
     /// True when the settings give way to a question.
     fn accounts_key(&mut self, panel: &mut Panel, key: &KeyEvent) -> bool {
         let account = self.engine.accounts().into_iter().nth(panel.at);
+        let inboxes = |was: &Option<Account>| self.engine.mailboxes().into_iter().map(|a| a.name).filter(|n| was.as_ref().is_none_or(|w| w.name != *n)).collect();
         match key.code {
             KeyCode::Enter if account.is_none() && panel.at > 0 => { self.open_server_form(); return true; }
-            KeyCode::Char('a') => panel.over = Some(Over::Account(Form::new(None))),
-            KeyCode::Enter => panel.over = Some(Over::Account(Form::new(account))),
+            KeyCode::Char('a') => panel.over = Some(Over::Account(Form::new(None, inboxes(&None)))),
+            KeyCode::Enter => panel.over = Some(Over::Account({ let inboxes = inboxes(&account); Form::new(account, inboxes) })),
             KeyCode::Delete => if let Some(a) = account {
                 self.popup = Some(Popup::Confirm { text: self.texts.with("account_remove", &[("name", &a.name)]), then: Command::RemoveAccount(a.name) });
                 return true;
@@ -273,7 +274,7 @@ impl App {
     /// back when it fails.
     fn save_account(&mut self, form: &Form) {
         let (was, account, password) = form.read();
-        let (new, name, form) = (was.is_none(), account.name.clone(), form.clone());
+        let (new, name, form) = (was.is_none() && !account.only_sends(), account.name.clone(), form.clone());
         self.say("account_checking");
         self.job(move |e| e.save_account(was.as_deref(), account, &password), move |app, r| match r {
             Ok(()) => {

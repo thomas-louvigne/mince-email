@@ -10,19 +10,25 @@ const FIELDS: [&str; 12] = ["account_email", "account_name", "account_full_name"
     "account_imap_host", "account_imap_port", "account_imap_security", "account_smtp_host", "account_smtp_port", "account_smtp_security"];
 const EMAIL: usize = 0;
 const PASSWORD: usize = 4;
+/// Where its mails arrive: after the others, when there is another inbox.
+pub const INBOX: &str = "account_inbox_of";
 
 #[derive(Clone)]
 pub struct Form {
     /// The account changed; none for a new one.
     was: Option<Account>,
+    /// The other accounts its mails may arrive in.
+    inboxes: Vec<String>,
     pub fields: Vec<(&'static str, Input)>,
     pub at: usize,
 }
 
 impl Form {
-    pub fn new(was: Option<Account>) -> Self {
+    pub fn new(was: Option<Account>, inboxes: Vec<String>) -> Self {
         let shown = values(&was.clone().unwrap_or(Account { imap: Server { port: 993, ..Server::default() }, smtp: Server { port: 465, ..Server::default() }, ..Account::default() }));
-        Self { was, fields: FIELDS.into_iter().zip(shown.iter().map(|v| Input::from(v.as_str()))).collect(), at: 0 }
+        let mut fields: Vec<_> = FIELDS.into_iter().zip(shown.iter().map(|v| Input::from(v.as_str()))).collect();
+        if !inboxes.is_empty() { fields.push((INBOX, Input::from(was.as_ref().map_or("", |a| a.inbox_of.as_str())))); }
+        Self { was, inboxes, fields, at: 0 }
     }
 
     /// The field `i` as it is drawn: not the password.
@@ -33,18 +39,27 @@ impl Form {
 
     pub fn paste(&mut self, text: &str) { input::paste(&mut self.fields[self.at].1, text); }
 
-    fn is_choice(&self) -> bool { self.fields[self.at].0.ends_with("_security") }
+    /// What the field may hold, when it is a choice.
+    fn choices(&self) -> Option<Vec<&str>> {
+        match self.fields[self.at].0 {
+            INBOX => Some(std::iter::once("").chain(self.inboxes.iter().map(String::as_str)).collect()),
+            key => key.ends_with("_security").then(|| vec!["tls", "starttls", "none"]),
+        }
+    }
 
     pub fn key(&mut self, key: &KeyEvent) {
         let last = self.fields.len() - 1;
         match key.code {
             KeyCode::Enter | KeyCode::Down | KeyCode::Tab => self.at = (self.at + 1).min(last),
             KeyCode::Up | KeyCode::BackTab => self.at = self.at.saturating_sub(1),
-            _ if self.is_choice() => {
-                let next = match self.fields[self.at].1.value() { "tls" => "starttls", "starttls" => "none", _ => "tls" };
-                if matches!(key.code, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) { self.fields[self.at].1 = Input::from(next); }
-            }
-            _ => input::press(&mut self.fields[self.at].1, key),
+            _ => match self.choices() {
+                Some(all) => if matches!(key.code, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) {
+                    let next = all.iter().position(|c| *c == self.fields[self.at].1.value()).map_or(0, |i| (i + 1) % all.len());
+                    let next = Input::from(all[next]);
+                    self.fields[self.at].1 = next;
+                },
+                None => input::press(&mut self.fields[self.at].1, key),
+            },
         }
     }
 
@@ -71,7 +86,8 @@ impl Form {
         let t = |i: usize| self.fields[i].1.value().trim().to_string();
         let server = |i: usize| Server { host: t(i), port: t(i + 1).parse().unwrap_or(0), security: security_of(&t(i + 2)) };
         let base = self.was.clone().unwrap_or_else(|| Account::guess(&t(EMAIL)));
-        let account = Account { email: t(0), name: t(1), full_name: t(2), login: t(3), signature: t(5), imap: server(6), smtp: server(9), ..base };
+        let inbox_of = self.fields.iter().find(|(key, _)| *key == INBOX).map_or(String::new(), |(_, f)| f.value().to_string());
+        let account = Account { inbox_of, email: t(0), name: t(1), full_name: t(2), login: t(3), signature: t(5), imap: server(6), smtp: server(9), ..base };
         // A password may begin or end with a space
         (self.was.as_ref().map(|a| a.name.clone()), account, self.fields[PASSWORD].1.value().to_string())
     }

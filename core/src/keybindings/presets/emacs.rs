@@ -29,6 +29,7 @@ pub(super) const COMPOSE: Pairs = &[
     ("toggle_html", &["ctrl+c h"]),
     ("insert_image", &["ctrl+c i"]),
     ("show_copies", &["ctrl+c c"]),
+    ("next_sender", &["ctrl+c e"]),
     ("toggle_format", &["ctrl+c m"]),
 ];
 
