@@ -1,0 +1,144 @@
+#+TITLE: Guide
+
+[[file:guide.fr.org][Version française]]
+
+The shortcuts given here are those of the classic profile. ~F1~ lists them all, ~Ctrl+K~ runs any command by its name.
+
+* Accounts
+
+Choose /Add an account/, under the folders, and type your address: the servers are
+found by themselves. The program knows the usual providers; for the others it asks
+the domain itself, then Mozilla (the list Thunderbird uses), then the DNS (through
+Cloudflare) to know who receives the mails of the domain. Only the domain is sent,
+never your address. When nothing is published, the usual names are tried, and you
+are told to check them. The program
+logs in to the IMAP server before saving the account; the SMTP one is first used
+when you send.
+
+The password goes to the keyring of the system (Secret Service on Linux, Keychain
+on macOS, Credential Manager on Windows), never to a file. Gmail, Yahoo and iCloud
+want an /application password/, made in the security settings of your account there.
+
+A server without encryption is refused, unless it runs on this computer.
+
+Add as many accounts as you like. Each has a colour, that of its line beside the
+mails. /All inboxes/ shows them together; the buttons over the list, or
+~Ctrl+PageDown~, show one alone.
+
+Everything else is in =accounts.yaml=, which can be copied to another computer;
+the password has to be typed again there, in the account's settings.
+
+* Reading
+
+| ~F6~             | next part of the screen                  |
+| ~Up~ ~Down~      | another mail                             |
+| ~Enter~          | open it                                  |
+| ~t~              | open it in a tab behind (or ~Ctrl~ and a click) |
+| ~Ctrl+Tab~       | next tab, ~Ctrl+Shift+Tab~ the one before |
+| ~Ctrl+W~         | close what is in front                   |
+| ~F8~             | two or three columns                     |
+| ~Ctrl+Q~         | quit; what is being written goes to the drafts |
+| ~Space~          | fold or unfold its conversation          |
+| ~Ctrl+R~         | reply, ~Ctrl+Shift+R~ to everyone        |
+| ~Ctrl+L~         | forward                                  |
+| ~a~ ~m~ ~Delete~ | archive, move, delete                    |
+| ~r~ ~s~          | read or unread, star                     |
+| ~Ctrl+S~         | keep it as an org-mode or Markdown file  |
+| ~Ctrl+Shift+S~   | save its attachments in your downloads   |
+| ~Ctrl+Shift+F~   | search the text of the mails             |
+
+In three columns, the mail is read beside the list; in two, it takes the place of the
+list, and ~Escape~ goes back to it.
+
+Scripts never run. Remote images are blocked, since they tell the sender you have
+read the mail: ~i~ shows those of the mail open, and a preference always shows
+them. The terminal shows the mails as text.
+
+Deleting moves the mail to the trash; deleting from the trash is final.
+
+* Writing
+
+~Ctrl+N~ opens a new mail. It is written in Markdown, or in org-mode if you
+choose so in the preferences; ~Ctrl+Shift+M~ changes it for this mail. ~Ctrl+Shift+H~ chooses between
+HTML (with the text beside it, for readers without HTML) and text alone.
+~Ctrl+Shift+A~ attaches a file, ~Ctrl+Enter~ sends.
+
+What you write is saved every ten seconds in the drafts. A mail that can not be
+sent comes back on the screen.
+
+A signature is a file of =signatures/= in the synced folder; its name goes in the account.
+
+* The synced folder
+
+By default =Mails=, in your documents; another one can be chosen in the preferences.
+
+| =drafts/=     | the mails being written                                    |
+| =sent/=       | the mails sent, as you wrote them                          |
+| =recent/=     | the mails of the last 30 days                              |
+| =kept/=       | the mails you chose to keep, with their attachments        |
+| =signatures/= | your signatures                                            |
+
+Mince Email does not sync it: use Syncthing, git, Nextcloud or anything else. The
+number of days and the format of =recent/= are preferences; 0 days writes nothing.
+
+A mail leaves =recent/= when it gets too old, but stays in the cache and on the
+server. A file you changed is never removed, and one you deleted does not come
+back. Changing a file of =recent/= does not change the mail.
+
+The cache (=mince-email= in the cache folder of the system) belongs to one
+computer. Do not sync it. It can be deleted: it is downloaded again.
+
+* Configuration files
+
+In =~/.config/mince-email= on Linux. A setting left out has its default value.
+/Edit the file/, at the bottom of the settings, opens the one of the tab in your text
+editor (~e~ in the terminal, with =$VISUAL= or =$EDITOR=). Changes are read when you
+come back to the window, or leave the editor of the terminal.
+
+| =settings.yaml=      | the preferences and the places of the frames |
+| =accounts.yaml=      | the accounts, without their passwords        |
+| =keybindings/*.yaml= | your profiles of shortcuts                   |
+| =themes/*.css=       | your themes                                  |
+| =languages/*.yaml=   | your languages                               |
+
+** Shortcuts
+
+Three profiles are built in: =classic=, =emacs= and =vi=, to choose at the top of the
+/Shortcuts/ settings. Changing a shortcut in the
+settings makes your own, =keybindings/custom.yaml=. A profile starts from a
+built-in one and says what differs:
+
+#+begin_src yaml
+base: emacs
+app:
+  compose: ["ctrl+x m", "F2"]
+mail:
+  archive: ["e"]
+  toggle_star: []        # no shortcut
+#+end_src
+
+The tables are =app= (everywhere), =mail= (list and reading), =compose= (the mail being
+written), =editor= (its text) and =vi= (normal mode). Keys of a sequence are separated by a
+space. Keys have the names browsers give them: =ArrowDown=, =Enter=, =space=, =F5=.
+
+Some terminals do not tell ~Ctrl+Enter~ or ~Ctrl+Shift~ with a letter from the plain
+key: use ~Ctrl+K~, or choose other shortcuts.
+
+** Themes
+
+=metro=, =day=, =night=, =paper=, =fjord= and =contrast= are built in; the /Theme/
+settings show them all. Changing a colour in the
+settings makes =themes/custom.css=. A theme gives the colours; in the window it may
+restyle anything else. The terminal keeps its own colours. The files of
+[[file:../app/themes][app/themes]] are good starting points.
+
+** Frames
+
+In the settings, /Frames/ chooses which ones are shown, in which column and order. In
+the window they are also dragged by their title.
+
+** Languages
+
+Copy [[file:../core/src/i18n/en.yaml][en.yaml]] to =languages/de.yaml=, translate it, then choose =de= in the
+preferences. A text left out is shown in English. The words in braces
+(={detail}=) are replaced: keep them.

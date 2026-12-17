@@ -1,0 +1,26 @@
+/* Night: a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: dark;
+    /* The page */
+    --bg: #1d2226;
+    /* The frames around it */
+    --bg2: #171b1f;
+    /* Fields, the line under the pointer */
+    --bg3: #101317;
+    --border: #343c43;
+    --fg: #d3d9dc;
+    /* Secondary text */
+    --fg-dim: #8f9aa1;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #2f7285;
+    /* Focus, what is selected */
+    --accent2: #7cc4d6;
+    --link: #6cb6ff;
+    --green: #8ec07c;
+    --yellow: #e0bb6a;
+    --orange: #dd9a5f;
+    --red: #ef7b7b;
+    --purple: #cf95d9;
+    --cyan: #5fc0c8;
+    --fg-strong: #ffffff;
+}

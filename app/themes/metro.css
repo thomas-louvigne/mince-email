@@ -1,0 +1,28 @@
+/* Metro: a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: dark;
+    /* The page */
+    --bg: #0f1a44;
+    /* The frames around it */
+    --bg2: #0a1233;
+    /* Fields, the line under the pointer */
+    --bg3: #1e2d63;
+    --border: #2a3b78;
+    --fg: #eef2ff;
+    /* Secondary text */
+    --fg-dim: #a6b3d9;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #3553b8;
+    /* Focus, what is selected */
+    --accent2: #f4f6ff;
+    --link: #58a9ff;
+    --green: #4fd08b;
+    --yellow: #ffbf3c;
+    --orange: #ff9a52;
+    --red: #ff6a6f;
+    --purple: #c79bff;
+    --cyan: #4fd3e0;
+    --fg-strong: #ffffff;
+}
+/* The main button is enamel white */
+button.main, button.main:hover { background: #f4f6ff; border-color: #f4f6ff; color: #0f1a44; }

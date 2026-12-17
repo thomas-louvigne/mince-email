@@ -1,0 +1,113 @@
+//! The mail read. Its HTML comes cleaned of all that runs, and is drawn apart
+//! from the window, whose styles and places it can't reach.
+
+use crate::api::ask;
+use crate::icons::{icon, ring};
+use crate::popup::Popup;
+use crate::state::{Ctx, Focus};
+use leptos::prelude::*;
+use mince_core::compose::Draft;
+use mince_core::html::linkify;
+use mince_core::keybindings::MailAction;
+use mince_core::mail::{join_addresses, Mail};
+use serde_json::json;
+use wasm_bindgen::JsCast;
+
+/// What a mail is drawn with: on white, as its author saw it; a text in the colours of the theme.
+const STYLE: &str = "<style>
+:host { display: block; }
+.html { background: #fff; color: #111; padding: 1.4em 1.6em; font-family: sans-serif; overflow-x: auto; border-radius: 10px; }
+.html img { max-width: 100%; height: auto; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.text a { color: var(--link); }
+blockquote { margin: 0 0 0 .6em; padding-left: .8em; border-left: 2px solid #999; }
+</style>";
+
+fn drawn(m: &Mail) -> String {
+    match &m.html {
+        Some(html) => format!("{STYLE}<div class=\"html\">{html}</div>"),
+        None => format!("{STYLE}<div class=\"text\">{}</div>", linkify(&m.text)),
+    }
+}
+
+/// The mail scrolled by so many heights of its view.
+pub fn scroll(heights: f64) {
+    if let Ok(Some(e)) = document().query_selector(".reader") {
+        e.set_scroll_top((f64::from(e.scroll_top()) + heights * f64::from(e.client_height())).clamp(0.0, 1e7) as i32);
+    }
+}
+
+/// The date in full, as the language in use writes it.
+pub fn long_date(date: i64, language: &str) -> String {
+    let d = js_sys::Date::new(&(date as f64 * 1000.0).into());
+    let how = js_sys::Object::new();
+    for (k, v) in [("dateStyle", "full"), ("timeStyle", "short")] { let _ = js_sys::Reflect::set(&how, &k.into(), &v.into()); }
+    d.to_locale_string(language, &how).into()
+}
+
+/// A link followed: in the browser, or a mail written.
+fn follow(ctx: Ctx, ev: &web_sys::Event) {
+    // The target seen from outside of the mail is the mail itself
+    let link = ev.composed_path().iter().find_map(|e| e.dyn_into::<web_sys::Element>().ok()?.closest("a[href]").ok()?);
+    let Some(url) = link.and_then(|a| a.get_attribute("href")) else { return };
+    ev.prevent_default();
+    if let Some(to) = url.strip_prefix("mailto:") {
+        let to = js_sys::decode_uri_component(to.split('?').next().unwrap_or_default()).map(String::from).unwrap_or_default();
+        let account = ctx.account();
+        ctx.run(async move {
+            let draft: Draft = ask("new_draft", json!({ "account": account })).await?;
+            ctx.compose(Draft { to, ..draft }, None).await
+        });
+    } else { ctx.run(ask("open_link", json!({ "url": url }))); }
+}
+
+#[component]
+pub fn Reader() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let host = NodeRef::<leptos::html::Div>::new();
+    let view = NodeRef::<leptos::html::Section>::new();
+    let html = Memo::new(move |_| ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), drawn(&o.mail)))));
+    Effect::new(move |_| {
+        let (Some(host), Some((_, html))) = (host.get(), html.get()) else { return };
+        let root = host.shadow_root().or_else(|| host.attach_shadow(&web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Open)).ok());
+        if let Some(root) = root { root.set_inner_html(&html); }
+        if let Some(v) = view.get() { v.set_scroll_top(0); let _ = v.focus(); }
+    });
+    let name = move |a: MailAction| ctx.t(&format!("action_{}", a.id()));
+    let act = move |a: MailAction| { ctx.focus.set(Focus::Reader); crate::actions::mail(ctx, a); };
+    let button = move |a: MailAction, class: &'static str| view! { <button class=class aria-label=move || name(a) title=move || format!("{} ({})", name(a), ctx.shortcut(a.id())) on:click=move |_| act(a)>{icon(a.id())}<span>{move || name(a)}</span></button> };
+    let flags = Memo::new(move |_| ctx.opened.with(|o| o.as_ref().map(|o| o.mail.envelope.flags).unwrap_or_default()));
+    let tool = move |a: MailAction| view! { <button class="tool" class:on=move || a == MailAction::ToggleStar && flags.get().starred aria-label=move || name(a) title=move || format!("{} ({})", name(a), ctx.shortcut(a.id())) on:click=move |_| act(a)>{icon(a.id())}</button> };
+    let mail = move |read: fn(&Mail) -> String| ctx.opened.with(|o| o.as_ref().map(|o| read(&o.mail)).unwrap_or_default());
+    let people = move |key: &'static str, read: fn(&Mail) -> String| view! {
+        <Show when=move || !mail(read).is_empty()><div class="people"><span>{move || ctx.t(key)}</span>{move || mail(read)}</div></Show>
+    };
+    view! {
+        <section class="reader" tabindex="-1" node_ref=view aria-label=move || mail(|m| m.envelope.subject.clone()) on:focusin=move |_| ctx.focus.set(Focus::Reader)>
+            <div class="toolbar">
+                <Show when=move || ctx.tabs.with(|t| t.at() == 0) && ctx.setup.with(|s| !s.settings.beside)>
+                    <button class="tool" aria-label=move || ctx.t("back_to_list") title=move || ctx.t("back_to_list") on:click=move |_| crate::actions::close(ctx)>{icon("left")}</button>
+                </Show>
+                {button(MailAction::Reply, "main")}{button(MailAction::ReplyAll, "quiet")}{button(MailAction::Forward, "quiet")}
+                <span class="end"></span>
+                {[MailAction::Archive, MailAction::Move, MailAction::ToggleStar, MailAction::ToggleRead, MailAction::Delete].map(tool).collect_view()}
+                <button class="tool" aria-label=move || ctx.t("more") title=move || format!("{} ({})", ctx.t("more"), ctx.shortcut("command_list")) on:click=move |_| { ctx.focus.set(Focus::Reader); ctx.popup.set(Some(Popup::Commands)); }>{icon("more")}</button>
+            </div>
+            <h1>{move || mail(|m| m.envelope.subject.clone())}</h1>
+            <div class="sender">
+                {move || ring(ctx, mail(|m| m.envelope.id.account.clone()))}
+                <div>
+                    <strong>{move || mail(|m| m.envelope.from.shown().into())}</strong>
+                    <span class="address">{move || mail(|m| if m.envelope.from.name.is_empty() { String::new() } else { m.envelope.from.email.clone() })}</span>
+                    {people("field_to", |m| join_addresses(&m.envelope.to))}
+                    {people("field_cc", |m| join_addresses(&m.envelope.cc))}
+                </div>
+                <time>{move || { let date = ctx.opened.with(|o| o.as_ref().map(|o| o.mail.envelope.date)).unwrap_or_default(); long_date(date, &ctx.language()) }}</time>
+            </div>
+            <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| o.mail.blocked_images))>
+                <div class="notice"><span>{move || ctx.t("images_blocked")}</span><button title=move || ctx.shortcut("load_images") on:click=move |_| act(MailAction::LoadImages)>{move || name(MailAction::LoadImages)}</button></div>
+            </Show>
+            <div class="mail" node_ref=host on:click=move |ev| follow(ctx, &ev) on:auxclick=move |ev| follow(ctx, &ev)></div>
+        </section>
+    }
+}

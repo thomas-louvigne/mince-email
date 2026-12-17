@@ -1,0 +1,26 @@
+/* Paper: a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: light;
+    /* The page */
+    --bg: #f7f0e0;
+    /* The frames around it */
+    --bg2: #efe6d1;
+    /* Fields, the line under the pointer */
+    --bg3: #e4d9bf;
+    --border: #cfc1a2;
+    --fg: #3b3226;
+    /* Secondary text */
+    --fg-dim: #675a45;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #7a4a21;
+    /* Focus, what is selected */
+    --accent2: #7a4a21;
+    --link: #2a5f8f;
+    --green: #55702a;
+    --yellow: #86610d;
+    --orange: #a04f12;
+    --red: #a3372b;
+    --purple: #7a4578;
+    --cyan: #2a6f69;
+    --fg-strong: #1f180f;
+}

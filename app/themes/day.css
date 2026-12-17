@@ -1,0 +1,26 @@
+/* Day: a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: light;
+    /* The page */
+    --bg: #fdfcfa;
+    /* The frames around it */
+    --bg2: #f3f1ec;
+    /* Fields, the line under the pointer */
+    --bg3: #e7e4dc;
+    --border: #d3cec2;
+    --fg: #2c2a26;
+    /* Secondary text */
+    --fg-dim: #6a655b;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #2f6673;
+    /* Focus, what is selected */
+    --accent2: #1f5664;
+    --link: #1a62a8;
+    --green: #3d7a3a;
+    --yellow: #8a6500;
+    --orange: #a84c06;
+    --red: #b3363e;
+    --purple: #8a3f94;
+    --cyan: #13717c;
+    --fg-strong: #000000;
+}

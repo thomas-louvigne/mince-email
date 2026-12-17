@@ -1,0 +1,108 @@
+//! The settings (`settings.yaml`). One missing from the file has its default value.
+
+use crate::layout::Layout;
+use crate::Format;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// The language of the interface: `en`, `fr`, or a file of `languages/`.
+    pub language: String,
+    /// A built-in theme or a file of `themes/`.
+    pub theme: String,
+    /// A built-in profile of shortcuts or a file of `keybindings/`.
+    pub keybindings: String,
+    /// The format new mails are written in.
+    pub format: Format,
+    /// Mails are sent as HTML (with their text), else as text alone.
+    pub send_html: bool,
+    /// The mails of the last days are also files of the synced folder: how many
+    /// days, 0 for none.
+    pub recent_days: u32,
+    /// The format of those files.
+    pub recent_format: Format,
+    /// The folder of the drafts, the mails sent, the signatures and the mails
+    /// kept; empty: `Mails` in the user's documents.
+    pub folder: String,
+    /// Minutes between two looks at the folders other than the inbox, which is watched.
+    pub sync_minutes: u32,
+    pub notifications: bool,
+    /// Show the images mails load from the Internet: it tells their senders they are read.
+    pub remote_images: bool,
+    /// Mails grouped by conversation.
+    pub conversations: bool,
+    /// The mail read beside the list (three columns), else in its place (two).
+    pub beside: bool,
+    /// A mail is marked read when it is opened.
+    pub mark_read: bool,
+    pub line_numbers: bool,
+    /// The size of the text in the window, in pixels.
+    pub font_size: u32,
+    /// The widths of the left, middle and right columns, in percent of the screen.
+    pub widths: [u16; 3],
+    pub layout: Layout,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
+            format: Format::Markdown, send_html: true, recent_days: 30, recent_format: Format::Org, folder: String::new(),
+            sync_minutes: 5, notifications: true, remote_images: false, conversations: true, beside: true, mark_read: true,
+            line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(),
+        }
+    }
+}
+
+impl Settings {
+    /// The settings of a file, and what is wrong with it: then the defaults are used.
+    pub fn read(yaml: &str) -> (Self, Option<String>) {
+        if yaml.trim().is_empty() { return (Self::default(), None); }
+        match serde_yaml_ng::from_str::<Self>(yaml) {
+            Ok(mut s) => { s.fit(); (s, None) }
+            Err(e) => (Self::default(), Some(e.to_string())),
+        }
+    }
+
+    pub fn write(&self) -> Result<String, String> { serde_yaml_ng::to_string(self).map_err(|e| e.to_string()) }
+
+    /// Values typed by hand brought back to what the interface can show.
+    pub fn fit(&mut self) {
+        self.layout.complete();
+        self.font_size = self.font_size.clamp(8, 40);
+        self.sync_minutes = self.sync_minutes.max(1);
+        for w in &mut self.widths { *w = (*w).clamp(8, 40); }
+        // Room left for the mail itself
+        while self.widths.iter().sum::<u16>() > 80 { for w in &mut self.widths { *w = (*w).saturating_sub(1).max(8); } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Frame;
+
+    #[test]
+    fn missing_settings_are_the_defaults() {
+        assert_eq!(Settings::read(" "), (Settings::default(), None));
+        let (s, wrong) = Settings::read("recent_days: 7\nformat: org\nlayout:\n  left: [mails]\n");
+        assert_eq!((s.recent_days, s.format, s.send_html, wrong), (7, Format::Org, true, None));
+        assert_eq!(s.layout.left, [Frame::Mails, Frame::Actions, Frame::Folders]);
+        assert_eq!(Settings::read(&s.write().unwrap()).0, s);
+    }
+
+    #[test]
+    fn a_wrong_file_is_told() {
+        let (s, wrong) = Settings::read("recent_days: many");
+        assert_eq!(s, Settings::default());
+        assert!(wrong.unwrap().contains("recent_days"));
+    }
+
+    #[test]
+    fn values_fit_the_screen() {
+        let (s, _) = Settings::read("font_size: 900\nwidths: [90, 90, 90]\nsync_minutes: 0");
+        assert_eq!((s.font_size, s.sync_minutes), (40, 1));
+        assert!(s.widths.iter().sum::<u16>() <= 80);
+    }
+}

@@ -1,0 +1,181 @@
+//! The HTML of the mails received: cleaned to be shown, or made into text,
+//! org-mode or Markdown. It is written by strangers: nothing of it runs, and it
+//! loads nothing from the Internet unless the user asks.
+
+use html2text::render::{TaggedLine, TextDecorator};
+use mince_core::Format;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
+
+/// HTML safe to show.
+pub struct Clean {
+    pub html: String,
+    /// Images of the Internet were left out.
+    pub blocked: bool,
+}
+
+/// The style a mail may set: nothing that loads a file or leaves its place.
+const STYLES: &[&str] = &[
+    "color", "background-color", "font-family", "font-size", "font-style", "font-weight", "line-height", "letter-spacing",
+    "text-align", "text-decoration", "text-transform", "vertical-align", "white-space", "width", "max-width", "height", "max-height",
+    "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "border", "border-top", "border-right", "border-bottom", "border-left", "border-color", "border-radius", "border-collapse", "border-spacing", "display",
+];
+
+/// `source` cleaned. `remote`: the images of the Internet are kept; `inline`:
+/// the `data:` addresses of the images of the mail itself, by their `cid:`.
+pub fn clean(source: &str, remote: bool, inline: HashMap<String, String>) -> Clean {
+    let blocked = Arc::new(AtomicBool::new(false));
+    let found = blocked.clone();
+    let html = ammonia::Builder::default()
+        .add_tags(["font", "center", "u"])
+        .add_generic_attributes(["style", "align", "valign", "width", "height", "bgcolor", "color", "border", "cellpadding", "cellspacing"])
+        .filter_style_properties(STYLES.iter().copied().collect::<HashSet<_>>())
+        .url_schemes(["http", "https", "mailto", "cid", "data"].into())
+        .url_relative(ammonia::UrlRelative::Deny)
+        .attribute_filter(move |tag, attribute, value| match (tag, attribute) {
+            ("img", "src") => {
+                let lower = value.trim().to_ascii_lowercase();
+                if lower.starts_with("data:image/") { return Some(value.into()); }
+                if let Some(cid) = lower.starts_with("cid:").then(|| &value.trim()[4..]) { return inline.get(cid).map(|data| data.clone().into()); }
+                if remote && (lower.starts_with("https://") || lower.starts_with("http://")) { return Some(value.into()); }
+                found.store(true, Relaxed);
+                None
+            }
+            // `cid:` and `data:` are for images
+            (_, "href" | "cite") if !["http:", "https:", "mailto:"].iter().any(|s| value.trim().to_ascii_lowercase().starts_with(s)) => None,
+            // Kept by older programs: a style may still name a file
+            (_, "style") if value.to_ascii_lowercase().contains("url(") => None,
+            _ => Some(value.into()),
+        })
+        .clean(source).to_string();
+    Clean { html, blocked: blocked.load(Relaxed) }
+}
+
+/// The columns texts are wrapped at.
+const WIDTH: usize = 100;
+
+/// `source` as a plain text.
+pub fn to_text(source: &str) -> String { render(source, Markup(None)) }
+
+/// `source` written in `format`.
+pub fn to_markup(source: &str, format: Format) -> String { render(source, Markup(Some(format))) }
+
+fn render(source: &str, markup: Markup) -> String {
+    let text = html2text::config::with_decorator(markup).raw_mode(true).no_link_wrapping()
+        .string_from_read(source.as_bytes(), WIDTH).unwrap_or_default();
+    // Layouts made of tables leave many blank lines
+    let mut out = String::new();
+    let mut blank = 0;
+    for line in text.lines().map(str::trim_end) {
+        blank = if line.trim().is_empty() { blank + 1 } else { 0 };
+        if blank < 2 { out.push_str(line); out.push('\n'); }
+    }
+    out.trim().to_string()
+}
+
+/// Writes the markup of a format; none of a plain text.
+#[derive(Clone)]
+struct Markup(Option<Format>);
+
+impl Markup {
+    fn pick(&self, org: &str, markdown: &str) -> String {
+        match self.0 { Some(Format::Org) => org, Some(Format::Markdown) => markdown, None => "" }.to_string()
+    }
+}
+
+thread_local! {
+    /// The address of the link being written: Markdown puts it after the text.
+    static LINK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) };
+}
+
+impl TextDecorator for Markup {
+    type Annotation = ();
+
+    fn decorate_link_start(&mut self, url: &str) -> (String, ()) {
+        LINK.with_borrow_mut(|l| l.push(url.to_string()));
+        (self.pick(&format!("[[{}][", url.replace(['[', ']'], "")), "["), ())
+    }
+
+    fn decorate_link_end(&mut self) -> String {
+        let url = LINK.with_borrow_mut(Vec::pop).unwrap_or_default();
+        self.pick("]]", &format!("](<{}>)", url.replace(['<', '>'], "")))
+    }
+
+    fn decorate_em_start(&self) -> (String, ()) { (self.pick("/", "*"), ()) }
+    fn decorate_em_end(&self) -> String { self.pick("/", "*") }
+    fn decorate_strong_start(&self) -> (String, ()) { (self.pick("*", "**"), ()) }
+    fn decorate_strong_end(&self) -> String { self.pick("*", "**") }
+    fn decorate_strikeout_start(&self) -> (String, ()) { (self.pick("+", "~~"), ()) }
+    fn decorate_strikeout_end(&self) -> String { self.pick("+", "~~") }
+    fn decorate_code_start(&self) -> (String, ()) { (self.pick("=", "`"), ()) }
+    fn decorate_code_end(&self) -> String { self.pick("=", "`") }
+    fn decorate_preformat_first(&self) {}
+    fn decorate_preformat_cont(&self) {}
+    fn decorate_image(&mut self, _src: &str, title: &str) -> (String, ()) { (title.to_string(), ()) }
+
+    fn header_prefix(&self, level: usize) -> String {
+        match self.0 { Some(f) => format!("{} ", f.heading_mark().to_string().repeat(level)), None => String::new() }
+    }
+
+    fn quote_prefix(&self) -> String { "> ".into() }
+    fn unordered_item_prefix(&self) -> String { "- ".into() }
+    fn ordered_item_prefix(&self, i: i64) -> String { format!("{i}. ") }
+    fn make_subblock_decorator(&self) -> Self { self.clone() }
+    fn finalise(&mut self, _links: Vec<String>) -> Vec<TaggedLine<()>> { vec![] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cleaned(source: &str, remote: bool) -> (String, bool) {
+        let c = clean(source, remote, [("a".to_string(), "data:image/png;base64,eA==".to_string())].into());
+        (c.html, c.blocked)
+    }
+
+    #[test]
+    fn nothing_runs() {
+        for bad in ["<script>alert(1)</script>", "<img src=x onerror=alert(1)>", "<a href='javascript:alert(1)'>x</a>", "<iframe src='https://x'></iframe>",
+            "<form action='https://x'><input name=p></form>", "<a href='data:text/html,x'>x</a>", "<svg onload=alert(1)>", "<meta http-equiv=refresh content='0;url=https://x'>",
+            "<style>@import 'https://x'</style>", "<link rel=stylesheet href='https://x'>", "<object data='https://x'></object>"] {
+            let out = cleaned(bad, true).0;
+            for word in ["alert", "https://x", "data:text", "<form", "<input", "onload"] { assert!(!out.contains(word), "{bad} → {out}"); }
+        }
+    }
+
+    #[test]
+    fn remote_images_only_when_asked() {
+        let source = "<p style='color: red; background: url(https://t/1.png); position: fixed'>x</p><img src='https://t/2.png'><img src='cid:a'>";
+        let (out, blocked) = cleaned(source, false);
+        assert!(blocked && !out.contains("https://t"), "{out}");
+        assert!(out.contains("data:image/png") && !out.contains("position"), "{out}");
+        let (out, blocked) = cleaned(source, true);
+        assert!(!blocked && out.contains("https://t/2.png") && !out.contains("https://t/1.png"), "{out}");
+        assert_eq!(cleaned("<p>x</p>", false), ("<p>x</p>".into(), false));
+        assert!(!cleaned("<img src='cid:gone'>", false).0.contains("src"));
+    }
+
+    #[test]
+    fn ordinary_mails_keep_their_look() {
+        let out = cleaned("<table width=600 bgcolor='#fff'><tr><td style='padding: 4px'><a href='https://a.org'>a</a></td></tr></table>", false).0;
+        assert!(out.contains("width=\"600\"") && out.contains("padding") && out.contains("href=\"https://a.org\"") && out.contains("noopener"), "{out}");
+    }
+
+    #[test]
+    fn made_into_org_and_markdown() {
+        let source = "<h1>T</h1><p>a <b>b</b> <i>c</i> <a href='https://a.org/x'>link</a></p><ul><li>one</li></ul><blockquote>said</blockquote>";
+        let org = to_markup(source, Format::Org);
+        assert!(org.contains("* T") && org.contains("*b* /c/ [[https://a.org/x][link]]") && org.contains("- one") && org.contains("> said"), "{org}");
+        let md = to_markup(source, Format::Markdown);
+        assert!(md.contains("# T") && md.contains("**b** *c* [link](<https://a.org/x>)"), "{md}");
+        let text = to_text(source);
+        assert!(text.contains("a b c link") && !text.contains('*'), "{text}");
+    }
+
+    #[test]
+    fn blank_lines_collapse() {
+        assert_eq!(to_text("<p>a</p><p>&nbsp;</p><p></p><p>&nbsp;</p><p>b</p>").matches('\n').count(), 2);
+    }
+}

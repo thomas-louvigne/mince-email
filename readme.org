@@ -1,0 +1,63 @@
+#+TITLE: Mince Email
+
+[[file:readme.fr.org][Version française]]
+
+A mail client in Rust, with a window and a terminal interface. Mails are written
+in org-mode or Markdown, sent as HTML or as text, and read as any other mail.
+
+- *Several accounts* in one list, each with its colour. Type an address: its servers are found by themselves.
+- *Two interfaces*, one program: ~mince-email~ opens a window, ~mince-email -nw~ stays in the terminal.
+- *Your mails as files*: drafts, sent mails, kept mails and those of the last month are org-mode or Markdown files, in a folder you sync the way you like.
+- *Your keys*: classic, emacs or vi profile, every shortcut changed in the interface or in a YAML file.
+- *Your look*: six themes, colours changed in the interface or in a CSS file, two or three columns, frames moved where you want them, mails in tabs.
+- Conversations, attachments, notifications, full-text search.
+- English and French; a language is one YAML file.
+
+* State
+
+Version 0.1.0. The IMAP and SMTP code is tested against small servers written for
+the tests, not yet against those of the large providers: try it on an account you
+can afford to experiment with. OAuth2 is not supported, so accounts that refuse
+passwords (Outlook, Microsoft 365) do not work.
+
+* Building
+
+You need Rust, [[https://trunkrs.dev][Trunk]], the WebAssembly target, and the libraries of Tauri. On Debian or Ubuntu:
+
+#+begin_src sh
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev
+rustup target add wasm32-unknown-unknown
+cargo install trunk
+#+end_src
+
+Then:
+
+#+begin_src sh
+(cd ui && trunk build --release)
+cargo build --release -p mince-email
+./target/release/mince-email        # the window
+./target/release/mince-email -nw    # the terminal
+#+end_src
+
+With ~cargo install tauri-cli~, ~cargo tauri build~ in =app/= makes a Debian package.
+
+* Documentation
+
+The [[file:docs/guide.org][guide]] covers accounts, the synced folder, shortcuts, themes and languages.
+
+* Working on the code
+
+| Folder     | What it holds                                                     |
+|------------+-------------------------------------------------------------------|
+| =core/=    | the logic, without any input or output, shared by both interfaces |
+| =backend/= | IMAP, SMTP, the cache, the synced folder, the keyring             |
+| =app/=     | the program: the terminal interface, and the window's commands    |
+| =ui/=      | what the window shows (Leptos)                                    |
+
+=scripts/check.sh= runs everything: file sizes, lints, tests with their coverage,
+then the window driven in a headless Chrome (it needs =cargo-llvm-cov=, Node.js
+and Chrome). The rules are in [[file:CLAUDE.md][CLAUDE.md]].
+
+* License
+
+GPL-3.0-or-later. The Overpass and JetBrains Mono fonts are under the SIL Open Font License ([[file:ui/fonts/OFL-Overpass.txt][Overpass]], [[file:ui/fonts/OFL-JetBrainsMono.txt][JetBrains Mono]]).

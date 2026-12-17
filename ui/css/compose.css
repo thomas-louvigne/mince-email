@@ -1,0 +1,49 @@
+/* The mail written. The text area lies exactly over the same text in colour:
+   whatever changes the size of a letter must be the same for both. */
+.compose { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.compose > .toolbar { padding: .9em 1.2em .7em; }
+.choice { display: flex; }
+.choice button { border-radius: 0; margin-left: -1px; }
+.choice button:first-child { border-radius: 8px 0 0 8px; }
+.choice button:last-child { border-radius: 0 8px 8px 0; }
+.choice [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.field { display: flex; align-items: center; margin: 0 1.2em; border-bottom: 1px solid var(--border); }
+.field span { flex: 0 0 6em; color: var(--fg-dim); }
+.field input, .field select { flex: 1; min-width: 0; padding: .55em .3em; border: 0; background: var(--bg); }
+.field input:focus-visible, .field select:focus-visible { outline-offset: -2px; border-radius: 6px; }
+.attached { display: flex; flex-wrap: wrap; gap: .4em; margin: 0; padding: 0 1.2em; list-style: none; }
+.attached li { margin-top: .5em; display: flex; align-items: center; padding: 0 .1em 0 .8em; background: var(--bg3); border-radius: 8px; }
+
+.editor { flex: 1; min-height: 0; overflow-y: auto; }
+.layers { position: relative; min-height: 100%; font-family: 'JetBrains Mono', monospace; line-height: 1.6; font-variant-ligatures: none; tab-size: 4; }
+.hl-layer, .edit-layer { margin: 0; padding: 1em 1.2em 6em; border: 0; font: inherit; line-height: inherit; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.hl-layer { pointer-events: none; }
+.edit-layer { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; background: none; color: transparent; caret-color: var(--accent2); outline: 0; }
+.edit-layer::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
+.numbers .hl-layer, .numbers .edit-layer { padding-left: 4em; }
+.ln { position: relative; }
+.numbers .ln::before { content: attr(data-n); position: absolute; left: -3.6em; width: 2.6em; text-align: right; color: var(--fg-dim); }
+.folded::after { content: " …"; position: absolute; color: var(--fg-dim); }
+/* Vi's normal mode: a block on the letter */
+.commands .edit-layer { caret-color: transparent; }
+.commands .caret { background: var(--accent2); color: var(--bg); }
+.commands .caret:empty::after { content: ""; position: absolute; width: .6em; height: 1.4em; background: var(--accent2); }
+.mode { padding: 0 1.2em; font-size: .85em; font-weight: 600; color: var(--accent2); }
+
+/* The classes of mince_core::highlight */
+.h1 { color: var(--red); font-weight: 700; }
+.h2 { color: var(--link); font-weight: 700; }
+.h3 { color: var(--yellow); font-weight: 700; }
+.h4, .tbl { color: var(--cyan); }
+.h5, .md-code { color: var(--green); }
+.h6, .ts-date { color: var(--orange); }
+.mk, .h-stars, .ts-off, .kw, .ts, .md-quote, .blk-quote, .blk-comment { color: var(--fg-dim); }
+.tags, .fn, .ts-day { color: var(--purple); }
+.em-b, .fn-def { font-weight: 700; color: var(--fg-strong); }
+.em-i, .md-quote, .blk-quote { font-style: italic; }
+.em-u, .link-t, .link-d { text-decoration: underline; }
+.em-s { text-decoration: line-through; }
+.link { color: var(--link); }
+.region { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.found { background: color-mix(in srgb, var(--yellow) 45%, transparent); }
+.current { background: var(--yellow); color: var(--bg); }

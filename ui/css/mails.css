@@ -1,0 +1,43 @@
+/* The list of the mails: each account a line of the map, each mail a station.
+   The heights of the lines are in mails.rs. */
+.mails { position: relative; flex: 1; overflow-y: auto; outline-offset: -2px; }
+.map { position: relative; min-height: 100%; }
+.track { position: absolute; z-index: 1; top: 0; bottom: 0; width: 4px; transform: translateX(-50%); background: var(--line); pointer-events: none; }
+.station { position: absolute; z-index: 2; top: 20px; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 3px solid var(--line); border-radius: 50%; background: var(--bg); }
+.unread .station { width: 18px; height: 18px; border-width: 5px; background: var(--fg-strong); }
+.many .station { width: 22px; height: 16px; border-radius: 9px; }
+.many.unread .station { width: 26px; height: 18px; }
+.inside .station { width: 10px; height: 10px; border-width: 2.5px; }
+
+.line { position: absolute; left: 0; right: 0; padding: 10px 16px 0 var(--edge, 16px); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 1px 8px; align-content: start; font-size: 14.5px; line-height: 20px; cursor: pointer; }
+.line::after { content: ""; position: absolute; left: var(--edge, 16px); right: 0; bottom: 0; border-bottom: 1px solid var(--border); opacity: .6; }
+.line:hover { background: color-mix(in srgb, var(--bg3) 55%, transparent); }
+.line[aria-selected=true] { background: var(--bg3); }
+.mails:focus-visible { outline: 0; }
+.mails:focus-visible .line[aria-selected=true] { box-shadow: inset 0 0 0 2px var(--accent2); }
+.line > *, .line b, .line strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who { display: flex; gap: 6px; }
+.line b, .line strong { font-weight: 400; }
+.unread b, .unread strong { font-weight: 800; color: var(--fg-strong); }
+.unread .date { color: var(--fg); font-weight: 700; }
+.what { grid-row: 2; grid-column: 1 / -1; display: grid; font-size: 14px; line-height: 19px; }
+.what span { color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.marks { display: flex; gap: 4px; color: var(--fg-dim); }
+.marks .icon { width: 15px; height: 20px; }
+.line .marks .icon:has([d^="M12 4l2.4"]) { color: var(--yellow); fill: currentColor; }
+.line .date { font-size: 12.5px; }
+.count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 17px; }
+.inside { padding-left: calc(var(--edge, 16px) + 16px); }
+
+/* Over the whole width, a mail is one line */
+.wide .line { grid-template-columns: 15em minmax(0, 1fr) auto 5.5em; align-items: center; padding-top: 11px; padding-right: 24px; }
+.wide .what { grid-row: 1; grid-column: 2; grid-template-columns: auto minmax(0, 1fr); gap: 10px; line-height: 20px; }
+.wide .what strong { max-width: 34em; }
+.wide .date { text-align: right; }
+.wide .station { top: 50%; }
+
+/* The inboxes, together or one by one */
+.pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 14px; }
+.pills button { max-width: 14em; padding: .25em .8em; border-radius: 99px; color: var(--fg-dim); font-size: .92em; }
+.pills span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pills [aria-pressed=true] { background: var(--bg3); border-color: var(--fg-dim); color: var(--fg); font-weight: 700; }

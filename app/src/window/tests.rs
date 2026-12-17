@@ -1,0 +1,146 @@
+//! The commands, asked as the window asks them.
+
+use super::*;
+use mince_backend::config::Paths;
+use mince_backend::testing::{message, Fake, Memory, MIXED};
+use mince_core::account::Account;
+use mince_core::compose::Draft;
+use mince_core::mail::{Envelope, Folder};
+use mince_core::wire::{Opened, Saved, Setup};
+use mince_core::Settings;
+use serde::de::DeserializeOwned;
+use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+
+struct Bench { dir: tempfile::TempDir, engine: Arc<Engine>, events: Receiver<Event>, window: tauri::WebviewWindow<MockRuntime>, _app: tauri::App<MockRuntime> }
+
+fn bench() -> Bench {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    fake.world().put("INBOX", message("<a@x>", "Lunch", "Noon?"));
+    fake.world().put("INBOX", MIXED.to_vec());
+    let at = |name: &str| dir.path().join(name);
+    let (tx, events) = std::sync::mpsc::channel();
+    let engine = Engine::new(Paths { config: at("c"), cache: at("k"), folder: at("Mails"), downloads: at("Downloads") }, Box::new(Memory::default()), Box::new(fake), tx).unwrap();
+    let app = mock_builder().manage(engine.clone()).invoke_handler(commands::handler()).build(mock_context(noop_assets())).unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let b = Bench { dir, engine, events, window, _app: app };
+    let account = Account { name: "work".into(), ..Account::guess("me@x.org") };
+    b.ask::<()>("save_account", Args::new().with("was", None::<String>).with("account", &account).with("password", "secret")).unwrap();
+    b.ask::<()>("sync", Args::new()).unwrap();
+    b
+}
+
+/// The arguments of a command.
+struct Args(tauri::ipc::InvokeBody);
+
+impl Args {
+    fn new() -> Self { Self(tauri::ipc::InvokeBody::Json(serde_json::json!({}))) }
+    fn with(mut self, name: &str, value: impl serde::Serialize) -> Self {
+        if let tauri::ipc::InvokeBody::Json(all) = &mut self.0 { all[name] = serde_json::to_value(value).unwrap(); }
+        self
+    }
+}
+
+impl Bench {
+    fn ask<T: DeserializeOwned>(&self, cmd: &str, args: Args) -> Result<T, serde_json::Value> {
+        let request = tauri::webview::InvokeRequest {
+            cmd: cmd.into(), callback: tauri::ipc::CallbackFn(0), error: tauri::ipc::CallbackFn(1),
+            url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+            body: args.0, headers: Default::default(), invoke_key: INVOKE_KEY.to_string(),
+        };
+        get_ipc_response(&self.window, request).map(|b| b.deserialize().unwrap())
+    }
+
+    fn mails(&self) -> Vec<Envelope> {
+        self.ask("mails", Args::new().with("source", mince_core::wire::Source::Folder { account: "work".into(), name: "INBOX".into() })).unwrap()
+    }
+}
+
+#[test]
+fn a_mail_read_answered_and_sent() {
+    let b = bench();
+    let lunch = b.mails().into_iter().find(|e| e.subject == "Lunch").unwrap();
+    let opened: Opened = b.ask("read", Args::new().with("id", &lunch.id).with("images", false)).unwrap();
+    assert_eq!((opened.mail.text.trim(), opened.thread.len()), ("Noon?", 1));
+    let mut draft: Draft = b.ask("reply", Args::new().with("id", &lunch.id).with("all", false)).unwrap();
+    assert!(draft.body.contains("Noon?"));
+    draft.body.insert_str(0, "Yes");
+    let file: String = b.ask("save_draft", Args::new().with("file", None::<String>).with("draft", &draft)).unwrap();
+    assert_eq!(b.ask::<Vec<Saved>>("drafts", Args::new()).unwrap().len(), 1);
+    b.ask::<()>("send", Args::new().with("file", &file).with("draft", &draft)).unwrap();
+    assert!(b.ask::<Vec<Saved>>("drafts", Args::new()).unwrap().is_empty());
+    b.ask::<()>("act", Args::new().with("id", &lunch.id).with("action", mince_core::wire::Action::Archive)).unwrap();
+    assert_eq!(b.mails().len(), 1);
+    let found: Vec<Envelope> = b.ask("mails", Args::new().with("source", mince_core::wire::Source::Search("noon".into()))).unwrap();
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn files_and_folders() {
+    let b = bench();
+    let all = b.mails().into_iter().find(|e| e.subject == "All").unwrap().id;
+    let path: String = b.ask("save_attachments", Args::new().with("id", &all).with("index", 0)).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), b"note");
+    assert!(std::path::Path::new(&b.ask::<String>("keep", Args::new().with("id", &all)).unwrap()).exists());
+    let draft: Draft = b.ask("forward", Args::new().with("id", &all)).unwrap();
+    assert_eq!(draft.attachments.len(), 1);
+    assert_eq!(b.ask::<Vec<Folder>>("folders", Args::new()).unwrap().len(), 4);
+    let file: String = b.ask("save_draft", Args::new().with("file", None::<String>).with("draft", &draft)).unwrap();
+    b.ask::<()>("delete_draft", Args::new().with("file", file)).unwrap();
+    // A failure comes with the key of its text
+    assert_eq!(b.ask::<()>("delete_draft", Args::new().with("file", "../x")).unwrap_err()["key"], "error_not_found");
+}
+
+#[test]
+fn the_setup_follows_the_settings() {
+    let b = bench();
+    let s: Setup = b.ask("setup", Args::new()).unwrap();
+    assert!(s.theme.contains("--bg") && s.accounts.len() == 1 && s.wrong.is_none());
+    b.ask::<()>("set_settings", Args::new().with("settings", Settings { theme: "night".into(), language: "fr".into(), ..s.settings })).unwrap();
+    let night: Setup = b.ask("setup", Args::new()).unwrap();
+    assert!(night.theme != s.theme && night.texts.get("action_reply") == "Répondre");
+    b.ask::<()>("set_theme", Args::new().with("css", ":root { --bg: #123; }")).unwrap();
+    b.ask::<()>("set_keybindings", Args::new().with("keybindings", &s.keybindings)).unwrap();
+    let own: Setup = b.ask("setup", Args::new()).unwrap();
+    assert!(own.theme.contains("#123") && own.settings.keybindings == "custom");
+    assert!(b.dir.path().join("c/themes/custom.css").exists());
+    b.ask::<()>("remove_account", Args::new().with("name", "work")).unwrap();
+    assert_eq!(b.ask::<Draft>("new_draft", Args::new().with("account", "")).unwrap_err()["key"], "error_no_account");
+}
+
+#[test]
+fn only_web_links_are_opened() {
+    for (url, web) in [("https://x.org", true), ("HTTP://x", true), ("file:///etc/passwd", false), ("javascript:1", false), ("é", false), ("", false)] { assert_eq!(commands::is_web(url), web, "{url}"); }
+    assert_eq!(bench().ask::<()>("open_link", Args::new().with("url", "file:///x")).unwrap_err()["key"], "error_not_found");
+}
+
+#[test]
+fn what_the_window_is_told() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SHOWN: AtomicUsize = AtomicUsize::new(0);
+    let b = bench();
+    let all: Vec<Told> = b.events.try_iter().map(|e| told(&b.engine, e, |_, _| ())).collect();
+    assert!(all.contains(&Told::Changed) && all.contains(&Told::Syncing("work".into(), true)));
+    let show = |_: &str, _: &str| { SHOWN.fetch_add(1, Ordering::Relaxed); };
+    assert_eq!(told(&b.engine, Event::New(b.mails()), show), Told::Changed);
+    b.engine.set_settings(Settings { notifications: false, ..Settings::default() }).unwrap();
+    told(&b.engine, Event::New(b.mails()), show);
+    assert_eq!(SHOWN.load(Ordering::Relaxed), 1);
+    assert!(matches!(told(&b.engine, Event::Failed("work".into(), mince_backend::Error::NotFound), show), Told::Failed(_, f) if f.key == "error_not_found"));
+}
+
+/// The answers `scripts/check-window.sh` gives to the window in a browser.
+#[test]
+#[ignore = "writes a file for scripts/check-window.sh"]
+fn answers_for_the_browser() {
+    let b = bench();
+    let ask = |cmd: &str, args: Args| b.ask::<serde_json::Value>(cmd, args).unwrap();
+    let mails = ask("mails", Args::new().with("source", mince_core::wire::Source::Folder { account: "work".into(), name: "INBOX".into() }));
+    let on = |m: &serde_json::Value| Args::new().with("id", &m["id"]);
+    let read: Vec<_> = mails.as_array().unwrap().iter().map(|m| ask("read", on(m).with("images", false))).collect();
+    let all = serde_json::json!({
+        "setup": ask("setup", Args::new()), "folders": ask("folders", Args::new()), "mails": mails, "read": read,
+        "reply": ask("reply", on(&mails[0]).with("all", false)), "new_draft": ask("new_draft", Args::new().with("account", "work")),
+    });
+    std::fs::write(std::env::var("ANSWERS").unwrap(), all.to_string()).unwrap();
+}

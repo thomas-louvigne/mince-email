@@ -1,0 +1,26 @@
+/* Fjord: a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: dark;
+    /* The page */
+    --bg: #2e3440;
+    /* The frames around it */
+    --bg2: #282d38;
+    /* Fields, the line under the pointer */
+    --bg3: #222730;
+    --border: #4c566a;
+    --fg: #e5e9f0;
+    /* Secondary text */
+    --fg-dim: #a7b1c4;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #4a6f9c;
+    /* Focus, what is selected */
+    --accent2: #88c0d0;
+    --link: #8fbcee;
+    --green: #a3be8c;
+    --yellow: #ebcb8b;
+    --orange: #d9957c;
+    --red: #e07f89;
+    --purple: #c9a0c3;
+    --cyan: #8fbcbb;
+    --fg-strong: #ffffff;
+}

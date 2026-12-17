@@ -1,0 +1,256 @@
+//! The columns of frames, which the user moves, and the mail between them.
+
+use crate::compose::Compose;
+use crate::mails::Mails;
+use crate::reader::Reader;
+use crate::state::{Ctx, Focus};
+use crate::welcome::Welcome;
+use crate::{actions, icons, keys};
+use leptos::prelude::*;
+use mince_core::keybindings::{display, AppAction, MailAction};
+use mince_core::layout::Column;
+use mince_core::mail::{size_shown, Folder, FolderKind};
+use mince_core::wire::Source;
+use mince_core::Frame;
+use serde_json::json;
+use wasm_bindgen::JsCast;
+use web_sys::HtmlElement;
+
+impl Ctx {
+    /// The shortcut of an action, as it is read.
+    pub fn shortcut(&self, id: &str) -> String { self.setup.with(|s| s.keybindings.of(id).iter().map(|k| display(k)).collect::<Vec<_>>().join(", ")) }
+
+    /// The language in use, as browsers name it.
+    pub fn language(&self) -> String { self.t("language_code") }
+}
+
+/// In a list: the time today, else the day.
+pub fn short_date(date: i64, language: &str) -> String {
+    let d = js_sys::Date::new(&(date as f64 * 1000.0).into());
+    let now = js_sys::Date::new_0();
+    let same_year = d.get_full_year() == now.get_full_year();
+    let today = same_year && d.get_month() == now.get_month() && d.get_date() == now.get_date();
+    let how = js_sys::Object::new();
+    let parts: &[(&str, &str)] = if today { &[("hour", "2-digit"), ("minute", "2-digit")] } else if same_year { &[("day", "numeric"), ("month", "short")] } else { &[("dateStyle", "short")] };
+    for (k, v) in parts { let _ = js_sys::Reflect::set(&how, &(*k).into(), &(*v).into()); }
+    d.to_locale_string(language, &how).into()
+}
+
+fn all(css: &str) -> Vec<HtmlElement> {
+    let Ok(found) = document().query_selector_all(css) else { return vec![] };
+    (0..found.length()).filter_map(|i| found.item(i)?.dyn_into().ok()).collect()
+}
+
+/// The keyboard to the next button of its frame, or `n` further.
+pub fn step(n: isize) {
+    let Some(here) = keys::active::<HtmlElement>("[data-focus] button") else { return };
+    let Some(frame) = here.closest("[data-focus]").ok().flatten().and_then(|f| f.get_attribute("data-focus")) else { return };
+    let buttons = all(&format!("[data-focus={frame}] button"));
+    let at = buttons.iter().position(|b| *b == here).unwrap_or(0) as isize;
+    let to = at.saturating_add(n).clamp(0, buttons.len() as isize - 1) as usize;
+    let _ = buttons[to].focus();
+}
+
+/// The parts that can have the keyboard, in their order on the screen, with what takes it.
+pub fn regions() -> Vec<(Focus, HtmlElement)> {
+    all("[data-focus], .reader, .compose input").into_iter().fold(vec![], |mut parts: Vec<(Focus, HtmlElement)>, e| {
+        let focus = match e.get_attribute("data-focus").as_deref() {
+            Some("folders") => Focus::Folders, Some("mails") => Focus::Mails, Some("thread") => Focus::Thread, Some("attachments") => Focus::Attachments,
+            _ if e.class_list().contains("reader") => Focus::Reader, _ => Focus::Compose,
+        };
+        let target = if matches!(focus, Focus::Folders | Focus::Thread | Focus::Attachments) {
+            e.query_selector("[aria-current=true]").ok().flatten().or_else(|| e.query_selector("button").ok().flatten()).and_then(|b| b.dyn_into().ok())
+        } else { Some(e) };
+        if let Some(t) = target && !parts.iter().any(|(f, _)| *f == focus) { parts.push((focus, t)); }
+        parts
+    })
+}
+
+#[component]
+pub fn Columns() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let empty = move |f: Frame| match f {
+        Frame::Thread => ctx.opened.with(|o| o.as_ref().is_none_or(|o| o.thread.len() < 2)),
+        Frame::Attachments => ctx.opened.with(|o| o.as_ref().is_none_or(|o| o.mail.attachments.is_empty())),
+        _ => false,
+    };
+    // A tab of its own shows a mail and what goes with it
+    let aside = Memo::new(move |_| ctx.tabs.with(|t| t.at()) > 0);
+    // In two columns, the list and the mail take turns at the same place
+    let turns = Memo::new(move |_| aside.get() || ctx.setup.with(|s| !s.settings.beside && !s.settings.layout.hidden.contains(&Frame::Mails)));
+    let writing = Memo::new(move |_| ctx.writing_here());
+    let busy = Memo::new(move |_| aside.get() || writing.get() || ctx.opened.with(Option::is_some) || ctx.setup.with(|s| s.accounts.is_empty()));
+    let nothing = move || if ctx.setup.with(|s| s.accounts.is_empty()) { view! { <Welcome/> }.into_any() } else { view! { <p class="empty">{move || ctx.t("no_mail_open")}</p> }.into_any() };
+    let column = move |c: Column| {
+        // Drawn again only when its frames change
+        let shown = Memo::new(move |_| ctx.setup.with(|s| s.settings.layout.shown(c)).into_iter().filter(|f| !empty(*f) && (!aside.get() || matches!(f, Frame::Thread | Frame::Attachments)) && !(*f == Frame::Mails && turns.get() && busy.get())).collect::<Vec<_>>());
+        let wide = Memo::new(move |_| turns.get() && !busy.get() && shown.with(|s| s.contains(&Frame::Mails)));
+        let i = Column::ALL.iter().position(|o| *o == c).unwrap_or(0);
+        let width = move || if wide.get() { "flex: 1".to_string() } else { format!("flex-basis: {}%", ctx.setup.with(|s| s.settings.widths[i])) };
+        view! {
+            <Show when=move || shown.with(|s| !s.is_empty())>
+                <div class="column" class:last=i == 2 class:list=move || shown.with(|s| s.contains(&Frame::Mails)) style=width>
+                    {move || shown.get().into_iter().map(|f| view! { <FrameView frame=f/> }).collect_view()}
+                    <Show when=move || !wide.get()><Grip column=i/></Show>
+                </div>
+            </Show>
+        }
+    };
+    view! {
+        <main class="columns">
+            {column(Column::Left)}
+            {column(Column::Middle)}
+            <Show when=move || !turns.get() || busy.get()>
+                <div class="center">
+                    <Show when=move || writing.get() fallback=move || view! {
+                        <Show when=move || ctx.opened.with(Option::is_some) fallback=nothing><Reader/></Show>
+                    }><Compose/></Show>
+                </div>
+            </Show>
+            {column(Column::Right)}
+        </main>
+    }
+}
+
+/// The edge of a column, moved to make it wider.
+#[component]
+fn Grip(column: usize) -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let (held, set_held) = signal(false);
+    let resize = move |x: f64| ctx.setup.update(|s| {
+        let percent = x / window().inner_width().ok().and_then(|w| w.as_f64()).unwrap_or(1400.0) * 100.0;
+        let before = if column == 1 && !s.settings.layout.shown(Column::Left).is_empty() { f64::from(s.settings.widths[0]) } else { 0.0 };
+        s.settings.widths[column] = (if column == 2 { 100.0 - percent } else { percent - before }).clamp(10.0, 60.0) as u16;
+    });
+    view! {
+        <div class="grip" aria-hidden="true"
+            on:pointerdown=move |ev| { set_held.set(true); if let Some(e) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) { let _ = e.set_pointer_capture(ev.pointer_id()); } }
+            on:pointermove=move |ev| if held.get_untracked() { resize(f64::from(ev.client_x())); }
+            on:pointerup=move |_| if held.get_untracked() { set_held.set(false); ctx.run(ctx.set_settings(ctx.setup.with_untracked(|s| s.settings.clone()))); }></div>
+    }
+}
+
+#[component]
+fn FrameView(frame: Frame) -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let title = move || match (frame, ctx.source.get()) {
+        (Frame::Mails, Source::Search(q)) => ctx.with_values("search_results", &[("query", &q)]),
+        (Frame::Mails, Source::Inboxes) => ctx.t("all_inboxes"),
+        (Frame::Mails, Source::Starred) => ctx.t("starred"),
+        (Frame::Mails, Source::Drafts) => ctx.t("drafts"),
+        (Frame::Mails, Source::Folder { account, name }) => ctx.folders.with(|f| f.iter().find(|f| f.account == account && f.name == name).map(|f| folder_name(ctx, f))).unwrap_or_default(),
+        (Frame::Actions, _) => "Mince".into(),
+        _ => ctx.t(frame.label()),
+    };
+    let tools = (frame == Frame::Mails).then(|| view! { <div class="tools">{[AppAction::Search, AppAction::ToggleBeside].map(|a| tool(ctx, a)).collect_view()}</div> });
+    let content = match frame {
+        Frame::Actions => view! { <Buttons/> }.into_any(),
+        Frame::Folders => view! { <Folders/> }.into_any(),
+        Frame::Mails => view! { <Mails/> }.into_any(),
+        Frame::Thread => view! { <Thread/> }.into_any(),
+        Frame::Attachments => view! { <Attachments/> }.into_any(),
+        Frame::Shortcuts => view! { <Shortcuts/> }.into_any(),
+    };
+    // A frame is moved by its title, dropped on another
+    let drop = move |ev: web_sys::DragEvent| {
+        ev.prevent_default();
+        let Some(moved) = DRAGGED.take().filter(|m| *m != frame) else { return };
+        let mut s = ctx.setup.with_untracked(|s| s.settings.clone());
+        s.layout.put_before(moved, frame);
+        ctx.run(ctx.set_settings(s));
+    };
+    view! {
+        <section class=format!("frame {}", frame.label()) class:grows=frame.grows() on:dragover=move |ev| if DRAGGED.get().is_some() { ev.prevent_default(); } on:drop=drop>
+            <header><h2 draggable="true" on:dragstart=move |_| DRAGGED.set(Some(frame)) on:dragend=move |_| DRAGGED.set(None)>{title}</h2>{tools}</header>
+            {content}
+        </section>
+    }
+}
+
+thread_local! { static DRAGGED: std::cell::Cell<Option<Frame>> = const { std::cell::Cell::new(None) }; }
+
+/// A button that is only an icon, named by its title.
+fn tool(ctx: Ctx, a: AppAction) -> impl IntoView {
+    let name = move || ctx.t(&format!("action_{}", a.id()));
+    view! { <button class="tool" disabled=move || actions::lacks_account(ctx, a) aria-label=name title=move || format!("{} ({})", name(), ctx.shortcut(a.id())) on:click=move |_| actions::app(ctx, a)>{icons::icon(a.id())}</button> }
+}
+
+#[component]
+fn Buttons() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    view! {
+        <div class="buttons">
+            <button class="main" disabled=move || actions::lacks_account(ctx, AppAction::Compose) on:click=move |_| actions::app(ctx, AppAction::Compose)>{icons::icon("compose")}<span>{move || ctx.t("action_compose")}</span><kbd>{move || ctx.shortcut("compose")}</kbd></button>
+            {[AppAction::Sync, AppAction::OpenSettings].map(|a| tool(ctx, a)).collect_view()}
+            <span class="end"></span>{tool(ctx, AppAction::Quit)}
+        </div>
+    }
+}
+
+/// The name of a folder: servers all call the inbox INBOX.
+fn folder_name(ctx: Ctx, f: &Folder) -> String { if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { f.label.clone() } }
+
+#[component]
+fn Folders() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let entry = move |icon: Option<&'static str>, label: String, unread: u32, source: Source| {
+        let here = { let source = source.clone(); move || ctx.source.with(|s| *s == source) };
+        view! {
+            <button class="entry" disabled=source == Source::Starred && ctx.setup.with(|s| s.accounts.is_empty()) class:unread={unread > 0} aria-current=move || here().to_string()
+                on:click=move |_| { if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); ctx.focus.set(Focus::Mails); }>
+                {icon.map(icons::icon)}<span>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
+            </button>
+        }
+    };
+    let several = move || ctx.setup.with(|s| s.accounts.len() > 1);
+    let unread = move || ctx.folders.with(|f| f.iter().filter(|f| f.kind == FolderKind::Inbox).map(|f| f.unread).sum());
+    view! {
+        <nav class="entries" data-focus="folders" on:focusin=move |_| ctx.focus.set(Focus::Folders)>
+            {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), Source::Inboxes))}
+            {move || entry(Some("starred"), ctx.t("starred"), 0, Source::Starred)}
+            {move || entry(Some("drafts"), ctx.t("drafts"), 0, Source::Drafts)}
+            {move || ctx.setup.with(|s| s.accounts.clone()).into_iter().map(|a| {
+                let folders = ctx.folders.with(|f| f.iter().filter(|f| f.account == a.name).cloned().collect::<Vec<_>>());
+                let email = (a.email != a.name).then(|| view! { <small>{a.email}</small> });
+                view! { <div class="account"><h3>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span>{email}</h3>
+                    {folders.into_iter().map(|f| entry(None, folder_name(ctx, &f), f.unread, Source::Folder { account: f.account, name: f.name })).collect_view()}</div> }
+            }).collect_view()}
+        </nav>
+        <button class="entry add" on:click=move |_| ctx.open_settings(true)>{icons::icon("add")}<span>{move || ctx.t("account_add")}</span></button>
+    }
+}
+
+#[component]
+fn Thread() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    view! {
+        <nav class="entries stops" data-focus="thread" style=move || ctx.opened.with(|o| o.as_ref().map(|o| icons::color(ctx, &o.mail.envelope.id.account)).unwrap_or_default()) on:focusin=move |_| ctx.focus.set(Focus::Thread)>
+            {move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.message_id.clone(), o.thread.clone()))).map(|(here, thread)| thread.into_iter().map(|e| {
+                let id = e.id.clone();
+                view! { <button class="entry" aria-current=(e.message_id == here).to_string() on:click=move |_| ctx.run(ctx.read(id.clone(), false))><i></i><span>{e.from.shown().to_string()}</span><span class="date">{short_date(e.date, &ctx.language())}</span></button> }
+            }).collect_view())}
+        </nav>
+    }
+}
+
+#[component]
+fn Attachments() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    view! {
+        <nav class="entries" data-focus="attachments" on:focusin=move |_| ctx.focus.set(Focus::Attachments)>
+            {move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), o.mail.attachments.clone()))).map(|(id, all)| all.into_iter().map(|a| {
+                let id = id.clone();
+                view! { <button class="entry" title=ctx.t("save") on:click=move |_| actions::save(ctx, "save_attachments", json!({ "id": id, "index": a.index }))>{icons::icon("attach")}<span>{a.name}</span><span class="date">{size_shown(a.size)}</span></button> }
+            }).collect_view())}
+        </nav>
+        <div class="buttons"><button title=move || ctx.shortcut("save_attachments") on:click=move |_| actions::mail(ctx, MailAction::SaveAttachments)>{icons::icon("save_attachments")}{move || ctx.t("action_save_attachments")}</button></div>
+    }
+}
+
+/// The shortcuts of the usual actions.
+#[component]
+fn Shortcuts() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let ids = ["reply", "reply_all", "forward", "archive", "delete_mail", "search", "command_list", "show_shortcuts"];
+    view! { <dl class="keys">{ids.map(|id| view! { <dt>{move || ctx.shortcut(id)}</dt><dd>{move || ctx.t(&format!("action_{id}"))}</dd> }).collect_view()}</dl> }
+}

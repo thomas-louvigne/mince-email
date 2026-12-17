@@ -1,0 +1,146 @@
+#+TITLE: Guide
+
+[[file:guide.org][English version]]
+
+Les raccourcis donnés ici sont ceux du profil classique. ~F1~ les liste tous, ~Ctrl+K~ lance n'importe quelle commande par son nom.
+
+* Comptes
+
+Choisis /Ajouter un compte/, sous les dossiers, et tape ton adresse : les serveurs
+sont trouvés tout seuls. Le programme connaît les fournisseurs courants ; pour les
+autres, il demande au domaine lui-même, puis à Mozilla (la liste de Thunderbird),
+puis au DNS (par Cloudflare) pour savoir qui reçoit les mails du domaine. Seul le
+domaine est envoyé, jamais ton adresse. Si rien n'est publié, les noms habituels
+sont essayés, et tu es invité à les vérifier. Le programme se connecte au serveur IMAP avant d'enregistrer le compte ; le serveur
+SMTP ne sert qu'au premier envoi.
+
+Le mot de passe va dans le trousseau du système (Secret Service sous Linux,
+Trousseau sous macOS, Gestionnaire d'identification sous Windows), jamais dans un
+fichier. Gmail, Yahoo et iCloud demandent un /mot de passe d'application/, à créer
+dans les réglages de sécurité de ton compte chez eux.
+
+Un serveur sans chiffrement est refusé, sauf s'il tourne sur cet ordinateur.
+
+Ajoute autant de comptes que tu veux. Chacun a sa couleur, celle de sa ligne à côté
+des mails. /Toutes les boîtes/ les montre ensemble ; les boutons au-dessus de la
+liste, ou ~Ctrl+PageBas~, en montrent un seul.
+
+Tout le reste est dans =accounts.yaml=, qui peut être copié sur un autre
+ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
+
+* Lire
+
+| ~F6~              | partie suivante de l'écran                    |
+| ~Haut~ ~Bas~      | un autre mail                                 |
+| ~Entrée~          | l'ouvrir                                      |
+| ~t~               | l'ouvrir dans un onglet derrière (ou ~Ctrl~ et un clic) |
+| ~Ctrl+Tab~        | onglet suivant, ~Ctrl+Maj+Tab~ le précédent   |
+| ~Ctrl+W~          | fermer ce qui est devant                      |
+| ~F8~              | deux ou trois colonnes                        |
+| ~Ctrl+Q~          | quitter ; le mail en cours va dans les brouillons |
+| ~Espace~          | replier ou déplier sa conversation            |
+| ~Ctrl+R~          | répondre, ~Ctrl+Maj+R~ à tous                 |
+| ~Ctrl+L~          | transférer                                    |
+| ~a~ ~m~ ~Suppr~   | archiver, déplacer, supprimer                 |
+| ~r~ ~s~           | lu ou non lu, étoile                          |
+| ~Ctrl+S~          | le garder en fichier org-mode ou Markdown     |
+| ~Ctrl+Maj+S~      | enregistrer ses pièces jointes (téléchargements) |
+| ~Ctrl+Maj+F~      | chercher dans le texte des mails              |
+
+En trois colonnes, le mail se lit à côté de la liste ; en deux, il prend sa place, et
+~Échap~ y revient.
+
+Aucun script ne s'exécute. Les images distantes sont bloquées, car elles disent à
+l'expéditeur que tu as lu le mail : ~i~ affiche celles du mail ouvert, et une
+préférence les affiche toujours. Le terminal montre les mails en texte.
+
+Supprimer met le mail à la corbeille ; supprimer depuis la corbeille est définitif.
+
+* Écrire
+
+~Ctrl+N~ ouvre un nouveau mail. Il s'écrit en Markdown, ou en org-mode si tu le
+choisis dans les préférences ; ~Ctrl+Maj+M~ en change pour ce mail. ~Ctrl+Maj+H~ choisit entre le HTML
+(accompagné du texte, pour qui ne lit pas le HTML) et le texte seul. ~Ctrl+Maj+A~
+joint un fichier, ~Ctrl+Entrée~ envoie.
+
+Ce que tu écris est enregistré toutes les dix secondes dans les brouillons. Un mail
+qui n'a pas pu partir revient à l'écran.
+
+Une signature est un fichier de =signatures/=, dans le dossier synchronisé ; son nom
+se met dans le compte.
+
+* Le dossier synchronisé
+
+Par défaut =Mails=, dans tes documents ; les préférences permettent d'en choisir un autre.
+
+| =drafts/=     | les mails en cours d'écriture                              |
+| =sent/=       | les mails envoyés, tels que tu les as écrits               |
+| =recent/=     | les mails des 30 derniers jours                            |
+| =kept/=       | les mails que tu as choisi de garder, avec leurs pièces jointes |
+| =signatures/= | tes signatures                                             |
+
+Mince Email ne le synchronise pas : utilise Syncthing, git, Nextcloud ou autre
+chose. Le nombre de jours et le format de =recent/= sont des préférences ; avec
+0 jour, rien n'est écrit.
+
+Un mail quitte =recent/= quand il devient trop vieux, mais il reste dans le cache et
+sur le serveur. Un fichier que tu as modifié n'est jamais retiré, et un fichier que tu
+as supprimé ne revient pas. Modifier un fichier de =recent/= ne modifie pas le mail.
+
+Le cache (=mince-email= dans le dossier de cache du système) est propre à un
+ordinateur. Ne le synchronise pas. Il peut être effacé : il sera téléchargé à nouveau.
+
+* Fichiers de configuration
+
+Dans =~/.config/mince-email= sous Linux. Un réglage absent a sa valeur par défaut.
+/Modifier le fichier/, en bas des préférences, ouvre celui de l'onglet dans ton éditeur
+de texte (~e~ dans le terminal, avec =$VISUAL= ou =$EDITOR=). Les changements sont lus
+quand tu reviens dans la fenêtre, ou quand tu quittes l'éditeur du terminal.
+
+| =settings.yaml=      | les préférences et la place des cadres   |
+| =accounts.yaml=      | les comptes, sans leurs mots de passe    |
+| =keybindings/*.yaml= | tes profils de raccourcis                |
+| =themes/*.css=       | tes thèmes                               |
+| =languages/*.yaml=   | tes langues                              |
+
+** Raccourcis
+
+Trois profils sont fournis : =classic=, =emacs= et =vi=, à choisir en haut de l'onglet
+/Raccourcis/ des préférences. Changer un raccourci dans les
+préférences crée le tien, =keybindings/custom.yaml=. Un profil part d'un profil
+fourni et dit ce qui change :
+
+#+begin_src yaml
+base: emacs
+app:
+  compose: ["ctrl+x m", "F2"]
+mail:
+  archive: ["e"]
+  toggle_star: []        # aucun raccourci
+#+end_src
+
+Les tables sont =app= (partout), =mail= (liste et lecture), =compose= (le mail en cours),
+=editor= (son texte) et =vi= (mode normal). Les touches d'une suite sont séparées par une
+espace. Les touches portent les noms que leur donnent les navigateurs :
+=ArrowDown=, =Enter=, =space=, =F5=.
+
+Certains terminaux ne distinguent pas ~Ctrl+Entrée~, ou ~Ctrl+Maj~ avec une lettre, de
+la touche simple : passe par ~Ctrl+K~, ou choisis d'autres raccourcis.
+
+** Thèmes
+
+=metro=, =day=, =night=, =paper=, =fjord= et =contrast= sont fournis ; l'onglet
+/Thème/ des préférences les montre tous. Changer une couleur dans les préférences crée =themes/custom.css=. Un thème donne les couleurs ; dans la fenêtre il
+peut aussi changer tout le reste. Le terminal garde ses propres couleurs. Les
+fichiers de [[file:../app/themes][app/themes]] sont de bons points de départ.
+
+** Cadres
+
+Dans les préférences, /Cadres/ choisit lesquels sont affichés, dans quelle colonne et
+dans quel ordre. Dans la fenêtre, ils se déplacent aussi en les tirant par leur titre.
+
+** Langues
+
+Copie [[file:../core/src/i18n/en.yaml][en.yaml]] en =languages/de.yaml=, traduis-le, puis choisis =de= dans les
+préférences. Un texte absent s'affiche en anglais. Les mots entre accolades
+(={detail}=) sont remplacés : garde-les.

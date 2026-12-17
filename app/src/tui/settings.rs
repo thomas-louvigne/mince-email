@@ -1,0 +1,293 @@
+//! The settings in the terminal: the accounts, the options, the shortcuts and
+//! the frames, each in its tab. A change is kept at once.
+
+use super::input::{self, Input};
+use super::popup::{Command, Popup};
+use super::state::App;
+use crossterm::event::{KeyCode, KeyEvent};
+use mince_core::account::{Account, Security};
+use mince_core::keybindings::{display, AppAction, Place, Resolution};
+use mince_core::layout::{Column, Move};
+use mince_core::options::{self, Kind, Opt};
+use mince_core::wire::ConfigFile;
+use mince_core::Frame;
+
+mod form;
+pub use form::Form;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab { #[default] Accounts, Options, Shortcuts, Layout }
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::Accounts, Tab::Options, Tab::Shortcuts, Tab::Layout];
+
+    /// The keys of its name and of its help.
+    pub fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Tab::Accounts => ("settings_accounts", "accounts_help"), Tab::Options => ("settings_options", "options_help"),
+            Tab::Shortcuts => ("settings_shortcuts", "shortcuts_help"), Tab::Layout => ("settings_layout", "layout_help"),
+        }
+    }
+}
+
+/// What is open over the list of a tab.
+pub enum Over {
+    Account(Form),
+    /// The value of an option typed.
+    Value(&'static str, Input),
+    /// The keys pressed for a new shortcut.
+    Keys(Place, &'static str, Vec<String>),
+}
+
+#[derive(Default)]
+pub struct Panel { pub tab: Tab, pub at: usize, pub over: Option<Over> }
+
+impl Panel {
+    pub fn paste(&mut self, text: &str) {
+        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
+    }
+}
+
+pub fn place_label(p: Place) -> &'static str {
+    match p { Place::App => "place_app", Place::Mail => "place_mail", Place::Compose => "place_compose", Place::Editor => "place_editor", Place::Vi => "place_vi" }
+}
+
+impl App {
+    fn options(&self) -> Vec<Opt> { options::all(&self.settings, &self.engine.own()) }
+
+    /// Back from the editor of the user: the files are read again.
+    pub fn edited(&mut self, how: std::io::Result<()>) {
+        let read = how.map_err(mince_backend::Error::from).and_then(|()| self.engine.reload());
+        if self.ok(read) == Some(true) {
+            for a in self.engine.accounts() { self.engine.watch(&a.name); }
+            self.load_settings();
+            self.refresh();
+        }
+    }
+
+    /// The actions with their places, in the order shown.
+    fn actions(&self) -> Vec<(Place, &'static str)> {
+        Place::ALL.into_iter().filter(|p| *p != Place::Vi || self.kb.is_vi()).flat_map(|p| p.actions().into_iter().map(move |id| (p, id))).collect()
+    }
+
+    fn frames(&self) -> Vec<(Column, Frame)> {
+        Column::ALL.into_iter().flat_map(|c| self.settings.layout.column(c).iter().map(move |f| (c, *f))).collect()
+    }
+
+    /// The lines of the tab: the name, the value.
+    pub fn panel_lines(&self, tab: Tab) -> Vec<(String, String)> {
+        match tab {
+            Tab::Accounts => self.engine.accounts().into_iter().map(|a| (a.name, a.email)).collect(),
+            Tab::Options => self.options().into_iter().map(|o| (self.t(&format!("option_{}", o.id)), self.value_shown(&o))).collect(),
+            // The profile, then what it binds
+            Tab::Shortcuts => [(self.t("option_keybindings"), self.profile_shown())].into_iter().chain(self.actions().into_iter().map(|(p, id)| {
+                let keys: Vec<String> = self.kb.tables.table(p).get(id).into_iter().flatten().map(|k| display(k)).collect();
+                (format!("{} · {}", self.t(place_label(p)), self.t(&format!("action_{id}"))), if keys.is_empty() { self.t("shortcut_none") } else { keys.join(", ") })
+            })).collect(),
+            Tab::Layout => self.frames().into_iter().map(|(c, f)| {
+                let column = self.t(match c { Column::Left => "column_left", Column::Middle => "column_middle", Column::Right => "column_right" });
+                (self.t(f.label()), if self.settings.layout.hidden.contains(&f) { format!("{column} ({})", self.t("hidden")) } else { column })
+            }).collect(),
+        }
+    }
+
+    fn profile_shown(&self) -> String {
+        let name = &self.settings.keybindings;
+        if mince_core::keybindings::PRESETS.contains(&name.as_str()) { self.t(&format!("profile_{name}")) } else { name.clone() }
+    }
+
+    fn value_shown(&self, o: &Opt) -> String {
+        match (&o.kind, o.value.as_str()) {
+            (Kind::Switch, v) => self.t(if v == "true" { "yes" } else { "no" }),
+            (Kind::Choice(_), "") => self.t("of_system"),
+            (_, v) => v.to_string(),
+        }
+    }
+
+    pub fn panel_key(&mut self, mut panel: Box<Panel>, key: &KeyEvent) {
+        if let Some(over) = panel.over.take() { return self.over_key(panel, over, key); }
+        // In its place meanwhile: the tabs keep it
+        self.popup = Some(Popup::Settings(panel));
+        if self.tab_key(key) { return; }
+        let Some(Popup::Settings(mut panel)) = self.popup.take() else { return };
+        let last = self.panel_lines(panel.tab).len().saturating_sub(1);
+        let tab = Tab::ALL.iter().position(|t| *t == panel.tab).unwrap_or(0);
+        match key.code {
+            KeyCode::Esc => return self.close_tab(),
+            KeyCode::Tab => (panel.tab, panel.at) = (Tab::ALL[(tab + 1) % 4], 0),
+            KeyCode::BackTab => (panel.tab, panel.at) = (Tab::ALL[(tab + 3) % 4], 0),
+            // On the frames, the arrows move them
+            _ if panel.tab == Tab::Layout && self.layout_key(&mut panel, key) => {}
+            KeyCode::Char('e') => {
+                let which = match panel.tab { Tab::Accounts => ConfigFile::Accounts, Tab::Shortcuts => ConfigFile::Keybindings, Tab::Options | Tab::Layout => ConfigFile::Settings };
+                let path = self.engine.file_to_edit(which, "");
+                self.to_edit = self.ok(path);
+            }
+            KeyCode::Up => panel.at = panel.at.saturating_sub(1),
+            KeyCode::Down => panel.at = (panel.at + 1).min(last),
+            KeyCode::PageUp => panel.at = panel.at.saturating_sub(10),
+            KeyCode::PageDown => panel.at = (panel.at + 10).min(last),
+            _ => match panel.tab {
+                Tab::Accounts => if self.accounts_key(&mut panel, key) { return; },
+                Tab::Options => self.options_key(&mut panel, key),
+                Tab::Shortcuts => self.shortcuts_key(&mut panel, key),
+                Tab::Layout => {}
+            },
+        }
+        self.popup = Some(Popup::Settings(panel));
+    }
+
+    /// The shortcuts that work over the settings too: those of the tabs.
+    fn tab_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(token) = super::keys::token(key) else { return false };
+        match self.chord.step(&self.kb, &[Place::App], &token) {
+            Resolution::Action(_, id) => match AppAction::from_id(&id) {
+                Some(a @ (AppAction::Close | AppAction::Quit | AppAction::Compose | AppAction::NextTab | AppAction::PreviousTab)) => { self.app_action(a); true }
+                _ => false,
+            },
+            Resolution::Pending(keys) => { self.status = (format!("{keys} …"), false); true }
+            Resolution::Aborted => true,
+            Resolution::None => false,
+        }
+    }
+
+    /// True when the settings give way to a question.
+    fn accounts_key(&mut self, panel: &mut Panel, key: &KeyEvent) -> bool {
+        let account = self.engine.accounts().into_iter().nth(panel.at);
+        match key.code {
+            KeyCode::Char('a') => panel.over = Some(Over::Account(Form::new(None))),
+            KeyCode::Enter => panel.over = Some(Over::Account(Form::new(account))),
+            KeyCode::Delete => if let Some(a) = account {
+                self.popup = Some(Popup::Confirm { text: self.texts.with("account_remove", &[("name", &a.name)]), then: Command::RemoveAccount(a.name) });
+                return true;
+            },
+            _ => {}
+        }
+        false
+    }
+
+    fn options_key(&mut self, panel: &mut Panel, key: &KeyEvent) {
+        let Some(o) = self.options().into_iter().nth(panel.at) else { return };
+        let forward = match key.code { KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right => true, KeyCode::Left => false, _ => return };
+        match options::next(&o, forward) {
+            Some(value) => self.set_option(o.id, &value),
+            None => panel.over = Some(Over::Value(o.id, Input::from(o.value.as_str()))),
+        }
+    }
+
+    fn set_option(&mut self, id: &str, value: &str) {
+        let mut s = self.settings.clone();
+        if options::set(&mut s, id, value) { self.keep_settings(s); }
+    }
+
+    pub fn keep_settings(&mut self, s: mince_core::Settings) {
+        let kept = self.engine.set_settings(s);
+        if self.ok(kept).is_some() { self.load_settings(); self.fold(); }
+    }
+
+    fn layout_key(&mut self, panel: &mut Panel, key: &KeyEvent) -> bool {
+        use crossterm::event::KeyModifiers as M;
+        let Some((_, frame)) = self.frames().get(panel.at).copied() else { return false };
+        let mut s = self.settings.clone();
+        match key.code {
+            KeyCode::Up if key.modifiers.contains(M::SHIFT) => s.layout.move_frame(frame, Move::Up),
+            KeyCode::Down if key.modifiers.contains(M::SHIFT) => s.layout.move_frame(frame, Move::Down),
+            KeyCode::Left => s.layout.move_frame(frame, Move::Before),
+            KeyCode::Right => s.layout.move_frame(frame, Move::After),
+            KeyCode::Char(' ') | KeyCode::Enter => s.layout.toggle(frame),
+            _ => return false,
+        }
+        self.keep_settings(s);
+        // The cursor stays on the frame moved
+        panel.at = self.frames().iter().position(|(_, f)| *f == frame).unwrap_or(0);
+        true
+    }
+
+    fn shortcuts_key(&mut self, panel: &mut Panel, key: &KeyEvent) {
+        if panel.at == 0 {
+            let profile = self.options().into_iter().find(|o| o.id == "keybindings");
+            let forward = key.code != KeyCode::Left;
+            if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right | KeyCode::Left) && let Some(next) = profile.and_then(|o| options::next(&o, forward)) { self.set_option("keybindings", &next); }
+            return;
+        }
+        let Some((place, id)) = self.actions().get(panel.at - 1).copied() else { return };
+        match key.code {
+            KeyCode::Enter => panel.over = Some(Over::Keys(place, id, vec![])),
+            KeyCode::Delete | KeyCode::Backspace => self.bind(place, id, vec![]),
+            _ => {}
+        }
+    }
+
+    /// The action `id` given the shortcuts `keys`.
+    pub fn bind(&mut self, place: Place, id: &str, keys: Vec<String>) {
+        let mut kb = self.kb.clone();
+        kb.tables.table_mut(place).insert(id.into(), keys);
+        if let Some(other) = kb.taken_by(id) { let other = self.t(&format!("action_{other}")); return self.error_text("shortcut_taken", &other); }
+        let kept = self.engine.set_keybindings(&kb);
+        if self.ok(kept).is_some() { self.load_settings(); }
+    }
+
+    fn over_key(&mut self, mut panel: Box<Panel>, over: Over, key: &KeyEvent) {
+        match over {
+            Over::Keys(place, id, mut keys) => match key.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter if !keys.is_empty() => self.bind(place, id, vec![keys.join(" ")]),
+                _ => { keys.extend(super::keys::token(key)); panel.over = Some(Over::Keys(place, id, keys)); }
+            },
+            Over::Value(id, mut input) => match key.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter => self.set_option(id, input.value()),
+                _ => { input::press(&mut input, key); panel.over = Some(Over::Value(id, input)); }
+            },
+            Over::Account(mut form) => match key.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_account(&form),
+                _ => { if let Some(email) = form.wants_servers(key) { self.find_servers(email); } form.key(key); panel.over = Some(Over::Account(form)); }
+            },
+        }
+        self.popup = Some(Popup::Settings(panel));
+    }
+
+    /// The servers of `email` looked for in the background, to fill the form still open.
+    fn find_servers(&mut self, email: String) {
+        let domain = email.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
+        self.say_with("account_searching", &[("domain", &domain)]);
+        self.job(move |e| e.suggest(&email), |app, found| {
+            let Some(Popup::Settings(panel)) = &mut app.popup else { return };
+            let Some(Over::Account(form)) = &mut panel.over else { return };
+            form.fill(&found.account);
+            app.say(found.account.note().unwrap_or(if found.sure { "account_found" } else { "account_guessed" }));
+        });
+    }
+
+    /// The account of the form tried and saved in the background; the form comes
+    /// back when it fails.
+    fn save_account(&mut self, form: &Form) {
+        let (was, account, password) = form.read();
+        let (new, name, form) = (was.is_none(), account.name.clone(), form.clone());
+        self.say("account_checking");
+        self.job(move |e| e.save_account(was.as_deref(), account, &password), move |app, r| match r {
+            Ok(()) => {
+                if new { app.say_with("account_added", &[("name", &name)]); } else { app.say("account_saved"); }
+                app.refresh();
+                app.engine.watch(&name);
+            }
+            Err(e) => {
+                app.error(&e);
+                app.open_settings();
+                app.popup = Some(Popup::Settings(Box::new(Panel { tab: Tab::Accounts, at: 0, over: Some(Over::Account(form)) })));
+            }
+        });
+    }
+}
+
+fn security_id(s: Security) -> &'static str { match s { Security::Tls => "tls", Security::StartTls => "starttls", Security::None => "none" } }
+
+fn security_of(id: &str) -> Security { match id { "starttls" => Security::StartTls, "none" => Security::None, _ => Security::Tls } }
+
+/// The account as the form shows it, field by field.
+fn values(a: &Account) -> [String; 12] {
+    [a.email.clone(), a.name.clone(), a.full_name.clone(), a.login.clone(), String::new(), a.signature.clone(),
+        a.imap.host.clone(), a.imap.port.to_string(), security_id(a.imap.security).into(),
+        a.smtp.host.clone(), a.smtp.port.to_string(), security_id(a.smtp.security).into()]
+}

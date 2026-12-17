@@ -1,0 +1,64 @@
+#+TITLE: Mince Email
+
+[[file:readme.org][English version]]
+
+Un client mail en Rust, avec une fenêtre et une interface dans le terminal. Les
+mails s'écrivent en org-mode ou en Markdown, partent en HTML ou en texte, et se
+lisent comme n'importe quel mail.
+
+- *Plusieurs comptes* dans une seule liste, chacun avec sa couleur. Tape une adresse : ses serveurs sont trouvés tout seuls.
+- *Deux interfaces*, un seul programme : ~mince-email~ ouvre une fenêtre, ~mince-email -nw~ reste dans le terminal.
+- *Tes mails en fichiers* : les brouillons, les mails envoyés, les mails gardés et ceux du dernier mois sont des fichiers org-mode ou Markdown, dans un dossier que tu synchronises comme tu veux.
+- *Tes raccourcis* : profil classique, emacs ou vi, chaque raccourci se change dans l'interface ou dans un fichier YAML.
+- *Ton apparence* : six thèmes, des couleurs qui se changent dans l'interface ou dans un fichier CSS, deux ou trois colonnes, des cadres que tu places où tu veux, des mails dans des onglets.
+- Conversations, pièces jointes, notifications, recherche dans le texte des mails.
+- Français et anglais ; une langue est un seul fichier YAML.
+
+* État
+
+Version 0.1.0. Le code IMAP et SMTP est testé avec de petits serveurs écrits pour
+les tests, pas encore avec ceux des grands fournisseurs : essaie-le sur un compte
+sans enjeu. OAuth2 n'est pas géré : les comptes qui refusent les mots de passe
+(Outlook, Microsoft 365) ne marchent pas.
+
+* Compiler
+
+Il faut Rust, [[https://trunkrs.dev][Trunk]], la cible WebAssembly et les bibliothèques de Tauri. Sur Debian ou Ubuntu :
+
+#+begin_src sh
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev
+rustup target add wasm32-unknown-unknown
+cargo install trunk
+#+end_src
+
+Puis :
+
+#+begin_src sh
+(cd ui && trunk build --release)
+cargo build --release -p mince-email
+./target/release/mince-email        # la fenêtre
+./target/release/mince-email -nw    # le terminal
+#+end_src
+
+Avec ~cargo install tauri-cli~, ~cargo tauri build~ dans =app/= fabrique un paquet Debian.
+
+* Documentation
+
+Le [[file:docs/guide.fr.org][guide]] présente les comptes, le dossier synchronisé, les raccourcis, les thèmes et les langues.
+
+* Travailler sur le code
+
+| Dossier    | Ce qu'il contient                                                       |
+|------------+-------------------------------------------------------------------------|
+| =core/=    | la logique, sans entrée ni sortie, partagée par les deux interfaces     |
+| =backend/= | IMAP, SMTP, le cache, le dossier synchronisé, le trousseau              |
+| =app/=     | le programme : l'interface du terminal et les commandes de la fenêtre   |
+| =ui/=      | ce que la fenêtre affiche (Leptos)                                      |
+
+=scripts/check.sh= contrôle tout : taille des fichiers, lints, tests et leur
+couverture, puis la fenêtre pilotée dans un Chrome sans écran (il faut
+=cargo-llvm-cov=, Node.js et Chrome). Les règles sont dans [[file:CLAUDE.md][CLAUDE.md]].
+
+* Licence
+
+GPL-3.0-or-later. Les polices Overpass et JetBrains Mono sont sous SIL Open Font License ([[file:ui/fonts/OFL-Overpass.txt][Overpass]], [[file:ui/fonts/OFL-JetBrainsMono.txt][JetBrains Mono]]).

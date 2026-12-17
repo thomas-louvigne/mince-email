@@ -1,0 +1,26 @@
+/* High contrast: a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: dark;
+    /* The page */
+    --bg: #000000;
+    /* The frames around it */
+    --bg2: #000000;
+    /* Fields, the line under the pointer */
+    --bg3: #1a1a1a;
+    --border: #8a8a8a;
+    --fg: #ffffff;
+    /* Secondary text */
+    --fg-dim: #d0d0d0;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #0050c8;
+    /* Focus, what is selected */
+    --accent2: #ffe14d;
+    --link: #7fc4ff;
+    --green: #7dff7d;
+    --yellow: #ffe14d;
+    --orange: #ffb04d;
+    --red: #ff9090;
+    --purple: #f0a8ff;
+    --cyan: #70f0ff;
+    --fg-strong: #ffffff;
+}

@@ -1,0 +1,243 @@
+//! The keys and the mouse, taken to the actions of the shortcuts.
+
+use super::popup::{Ask, Command, Popup};
+use super::state::{App, Focus, Source};
+use super::{keys, view};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use mince_core::wire::Action;
+use mince_core::keybindings::{AppAction, ComposeAction, EditorAction, MailAction, Place, Resolution, ViAction};
+use mince_core::list::key_of;
+use ratatui::layout::Position;
+
+impl App {
+    pub fn key(&mut self, key: KeyEvent) {
+        if self.popup.is_some() { return self.popup_key(&key); }
+        let writing = self.focus == Focus::Compose && self.compose.is_some();
+        if writing && self.editor_waits(&key) { return self.after_edit(); }
+        let places = Place::TOGETHER[if !writing { 0 } else if self.compose.as_ref().is_some_and(|c| c.commands()) { 2 } else { 1 }];
+        let Some(token) = keys::token(&key) else { return };
+        match self.chord.step(&self.kb, places, &token) {
+            Resolution::Action(place, id) => { self.status = Default::default(); self.run(place, &id, &key); }
+            Resolution::Pending(keys) => self.status = (format!("{keys} …"), false),
+            Resolution::Aborted => self.status = Default::default(),
+            Resolution::None if writing => { self.compose_key(&key); self.after_edit(); }
+            Resolution::None => self.plain_key(&key),
+        }
+    }
+
+    fn run(&mut self, place: Place, id: &str, key: &KeyEvent) {
+        match place {
+            Place::App => if let Some(a) = AppAction::from_id(id) { self.app_action(a) },
+            Place::Mail => if let Some(a) = MailAction::from_id(id) { self.mail_action(a) },
+            Place::Compose => if let Some(a) = ComposeAction::from_id(id) { self.compose_action(a) },
+            Place::Editor => if let Some(a) = EditorAction::from_id(id) { self.edit(a, key) },
+            Place::Vi => if let (Some(a), Some(c)) = (ViAction::from_id(id), &mut self.compose) { c.editor.vi_command(a); self.after_edit(); },
+        }
+    }
+
+    /// The keys that work whatever the shortcuts, on the frames.
+    fn plain_key(&mut self, key: &KeyEvent) {
+        match key.code {
+            KeyCode::Down => self.mail_action(MailAction::Next),
+            KeyCode::Up => self.mail_action(MailAction::Previous),
+            KeyCode::Enter => self.mail_action(MailAction::Open),
+            KeyCode::Tab | KeyCode::Right => self.region(true),
+            KeyCode::BackTab | KeyCode::Left => self.region(false),
+            KeyCode::Esc if self.focus == Focus::Reader => if self.settings.beside && self.tabs.at() == 0 { self.focus = Focus::Mails; } else { self.close(); },
+            _ => {}
+        }
+    }
+
+    /// Whether the action `id` waits for a first account.
+    pub fn lacks_account(&self, id: &str) -> bool { AppAction::from_id(id).is_some_and(AppAction::needs_account) && self.engine.accounts().is_empty() }
+
+    pub fn app_action(&mut self, action: AppAction) {
+        if self.lacks_account(action.id()) { return self.error_text("error_no_account", ""); }
+        match action {
+            AppAction::Compose => self.new_mail(),
+            AppAction::Search => self.popup = Some(Popup::ask(self.t("search_prompt"), Ask::Search, "")),
+            AppAction::CommandList => self.list_commands(),
+            AppAction::ShowShortcuts => self.list_shortcuts(),
+            AppAction::Sync => self.job(|e| e.sync_all(), |_, ()| ()),
+            AppAction::NextAccount => self.next_account(),
+            AppAction::NextRegion => if !self.next_field(true) { self.region(true) },
+            AppAction::PreviousRegion => if !self.next_field(false) { self.region(false) },
+            AppAction::NextTab => self.go_tab(self.tabs.beside(true)),
+            AppAction::PreviousTab => self.go_tab(self.tabs.beside(false)),
+            AppAction::ToggleBeside => { let s = &self.settings; self.keep_settings(mince_core::Settings { beside: !s.beside, ..s.clone() }); }
+            AppAction::OpenSettings => self.open_settings(),
+            AppAction::Close => self.close(),
+            AppAction::Quit => self.quit = self.save_draft(),
+        }
+    }
+
+    pub fn compose_action(&mut self, action: ComposeAction) {
+        if self.compose.is_none() { return; }
+        match action {
+            ComposeAction::Send => self.send(),
+            ComposeAction::SaveDraft => { self.save_draft(); }
+            ComposeAction::Attach => self.popup = Some(Popup::ask(self.t("attach_prompt"), Ask::Attach, "")),
+            ComposeAction::ToggleHtml => self.toggle_html(),
+            ComposeAction::ToggleFormat => self.toggle_format(),
+        }
+    }
+
+    pub fn mail_action(&mut self, action: MailAction) {
+        match action {
+            MailAction::Next => self.step(1),
+            MailAction::Previous => self.step(-1),
+            MailAction::First => self.step(isize::MIN),
+            MailAction::Last => self.step(isize::MAX),
+            MailAction::ScrollDown => self.scroll(10),
+            MailAction::ScrollUp => self.scroll(-10),
+            MailAction::Open => self.open_here(),
+            MailAction::OpenInTab => if let Some(id) = self.current().map(|e| e.id.clone()) { self.open_in_tab(&id); },
+            MailAction::ToggleThread => self.toggle_thread(),
+            MailAction::Delete if self.source == Source::Drafts && self.focus == Focus::Mails => {
+                let Some(d) = self.drafts.get(self.row_at) else { return };
+                self.popup = Some(Popup::Confirm { text: self.t("draft_delete"), then: Command::DeleteDraft(d.file.clone()) });
+            }
+            MailAction::Delete => self.delete(),
+            MailAction::Reply => self.reply(false),
+            MailAction::ReplyAll => self.reply(true),
+            MailAction::Forward => self.forward(),
+            MailAction::Archive => self.do_to_current(|_| Action::Archive),
+            MailAction::ToggleRead => self.do_to_current(|f| Action::Seen(!f.seen)),
+            MailAction::ToggleStar => self.do_to_current(|f| Action::Star(!f.starred)),
+            MailAction::Move => self.choose_folder(),
+            MailAction::SaveAsFile => self.keep(),
+            MailAction::SaveAttachments => self.save_attachments(),
+            // The terminal shows the text of the mail: it has no images
+            MailAction::LoadImages => {}
+        }
+    }
+
+    fn do_to_current(&mut self, action: impl Fn(mince_core::mail::Flags) -> Action) {
+        if let Some((id, action)) = self.current().map(|e| (e.id.clone(), action(e.flags))) { self.act(id, action); }
+    }
+
+    /// The cursor of the frame with the keyboard moved by `n`.
+    fn step(&mut self, n: isize) {
+        let moved = |at: usize, len: usize| (at as isize).saturating_add(n).clamp(0, len.saturating_sub(1) as isize) as usize;
+        match self.focus {
+            Focus::Folders => {
+                let to = moved(self.entry_at, self.entries.len());
+                // Over the names of the accounts, which are not folders
+                let title = |i: usize| matches!(self.entries.get(i), Some(super::state::Entry::Account(_)));
+                let step: isize = if n < 0 { -1 } else { 1 };
+                let free = std::iter::successors(Some(to), |i| i.checked_add_signed(step).filter(|i| *i < self.entries.len())).find(|i| !title(*i));
+                if let Some(to) = free { self.entry_at = to; }
+            }
+            Focus::Mails | Focus::Compose => self.row_at = moved(self.row_at, self.lines()),
+            Focus::Reader => self.scroll(n),
+            Focus::Thread => if let Some(r) = &mut self.reading { r.thread_at = moved(r.thread_at, r.thread.len()); },
+            Focus::Attachments => if let Some(r) = &mut self.reading { r.attachment_at = moved(r.attachment_at, r.mail.attachments.len()); },
+        }
+    }
+
+    fn scroll(&mut self, n: isize) {
+        if let Some(r) = &mut self.reading { r.scroll = (r.scroll as isize).saturating_add(n).clamp(0, u16::MAX as isize) as u16; }
+    }
+
+    /// What the cursor is on, opened.
+    fn open_here(&mut self) {
+        match self.focus {
+            Focus::Folders => if self.open_entry(self.entry_at) { self.focus = Focus::Mails },
+            Focus::Mails if self.source == Source::Drafts => if let Some(d) = self.drafts.get(self.row_at).cloned() { self.compose(d.draft, Some(d.file)); },
+            Focus::Mails | Focus::Thread => if let Some(id) = self.current().map(|e| e.id.clone()) { self.read(&id); },
+            Focus::Attachments => self.save_attachments(),
+            Focus::Reader | Focus::Compose => {}
+        }
+    }
+
+    fn toggle_thread(&mut self) {
+        let Some(key) = key_of(&self.mails, self.row_at, &self.rows).filter(|_| self.settings.conversations) else { return };
+        // Folded, the cursor goes to the line of the conversation
+        if self.unfolded.remove(&key) { while self.rows.get(self.row_at).is_some_and(|r| r.count == 0) { self.row_at -= 1; } } else { self.unfolded.insert(key); }
+        self.fold();
+    }
+
+    fn next_account(&mut self) {
+        use super::state::Entry;
+        let inboxes: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i] == Entry::Inboxes || matches!(&self.entries[i], Entry::Folder(f) if f.kind == mince_core::mail::FolderKind::Inbox)).collect();
+        let Some(&to) = inboxes.iter().find(|&&i| i > self.entry_at).or(inboxes.first()) else { return };
+        self.open_entry(to);
+    }
+
+    /// The mail written closed, else the tab, the mail read, else the results of a search.
+    fn close(&mut self) {
+        if self.compose.is_some() && self.focus == Focus::Compose { self.close_compose(); }
+        else if self.tabs.at() > 0 { self.close_tab(); }
+        else if self.reading.take().is_some() { self.focus = Focus::Mails; }
+        else if matches!(self.source, Source::Search(_)) { self.open_entry(self.entry_at); }
+    }
+
+    /// The parts of the screen that can have the keyboard, in order.
+    fn regions(&self) -> Vec<Focus> {
+        let shown = |f| self.areas.iter().any(|(_, g)| *g == f);
+        [Focus::Folders, Focus::Mails, Focus::Compose, Focus::Reader, Focus::Thread, Focus::Attachments].into_iter().filter(|f| *f == self.focus || shown(*f)).collect()
+    }
+
+    fn region(&mut self, forward: bool) {
+        let regions = self.regions();
+        let at = regions.iter().position(|f| *f == self.focus).unwrap_or(0);
+        self.focus = regions[(at + if forward { 1 } else { regions.len() - 1 }) % regions.len()];
+    }
+
+    pub fn mouse(&mut self, m: MouseEvent) {
+        let here = Position::new(m.column, m.row);
+        let pressed = m.kind == MouseEventKind::Down(MouseButton::Left);
+        if pressed && self.tab_bar.contains(here) && (self.popup.is_none() || self.in_settings()) {
+            if let Some(to) = self.tab_at((m.column - self.tab_bar.x) as usize) && to != self.tabs.at() { self.go_tab(to); }
+            return;
+        }
+        if self.popup.is_some() { return; }
+        let Some((area, focus)) = self.areas.iter().copied().find(|(a, _)| a.contains(here)) else { return };
+        match m.kind {
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                let n = if m.kind == MouseEventKind::ScrollDown { 3 } else { -3 };
+                match (focus, &mut self.compose) {
+                    (Focus::Compose, Some(c)) => c.editor.scroll(n, c.height),
+                    _ => { let was = std::mem::replace(&mut self.focus, focus); self.step(n); self.focus = was; }
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.focus = focus;
+                let column = (m.column - area.x) as usize;
+                let row = (m.row - area.y) as usize;
+                if focus == Focus::Mails && m.modifiers.contains(KeyModifiers::CONTROL) && self.source != Source::Drafts {
+                    self.row_at = (row / 2 + self.mail_list.offset()).min(self.lines().saturating_sub(1));
+                    return self.mail_action(MailAction::OpenInTab);
+                }
+                self.click(focus, column, row);
+            }
+            _ => {}
+        }
+    }
+
+    /// A click at `column`, `row` of the inside of a part.
+    fn click(&mut self, focus: Focus, column: usize, row: usize) {
+        match focus {
+            Focus::Folders => {
+                let at = row + self.folder_list.offset();
+                if at < self.entries.len() && self.open_entry(at) { self.focus = Focus::Mails; }
+            }
+            Focus::Mails => {
+                let at = row / 2 + self.mail_list.offset();
+                if at < self.lines() { self.row_at = at; self.open_here(); }
+            }
+            Focus::Thread => if let Some(r) = &mut self.reading && row < r.thread.len() { r.thread_at = row; self.open_here(); },
+            Focus::Attachments => if let Some(r) = &mut self.reading && row < r.mail.attachments.len() { r.attachment_at = row; },
+            Focus::Compose => if let Some(c) = &mut self.compose {
+                let head = view::compose_head(c);
+                if row < super::compose::FIELDS.len() { c.field = Some(row); }
+                else if row >= head {
+                    c.field = None;
+                    let gutter = c.editor.gutter();
+                    c.editor.click(row - head + c.editor.top, (column + c.editor.left).saturating_sub(gutter));
+                }
+            },
+            Focus::Reader => {}
+        }
+    }
+}

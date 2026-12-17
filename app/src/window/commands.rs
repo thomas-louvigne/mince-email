@@ -1,0 +1,148 @@
+//! What the window asks: each command is a call of the engine.
+
+use super::texts;
+use crate::writing;
+use mince_backend::{Engine, Error};
+use mince_core::account::Account;
+use mince_core::compose::Draft;
+use mince_core::keybindings::Keybindings;
+use mince_core::mail::{Envelope, Folder, MailId};
+use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source, Suggestion};
+use mince_core::Settings;
+use std::sync::Arc;
+use tauri::{command, ipc::Invoke, AppHandle, Runtime, State};
+use tauri_plugin_dialog::DialogExt;
+
+type Answer<T> = Result<T, Failure>;
+type E<'a> = State<'a, Arc<Engine>>;
+
+pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![setup, folders, mails, drafts, read, act, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
+        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, open_link, edit_file, reload, quit]
+}
+
+/// The themes built in.
+const THEMES: [(&str, &str); 6] = [
+    ("metro", include_str!("../../themes/metro.css")),
+    ("day", include_str!("../../themes/day.css")), ("night", include_str!("../../themes/night.css")), ("paper", include_str!("../../themes/paper.css")),
+    ("fjord", include_str!("../../themes/fjord.css")), ("contrast", include_str!("../../themes/contrast.css")),
+];
+
+#[command(async)]
+pub fn setup(engine: E) -> Setup {
+    let settings = engine.settings();
+    let built_in = |name: &str| THEMES.iter().find(|(n, _)| *n == name).map(|(_, css)| css.to_string());
+    Setup {
+        theme: built_in(&settings.theme).or_else(|| engine.files.theme(&settings.theme)).unwrap_or_else(|| THEMES[0].1.into()),
+        texts: texts(&engine), keybindings: engine.files.keybindings(&settings.keybindings), accounts: engine.accounts(), own: engine.own(),
+        wrong: engine.files.settings().1, settings,
+    }
+}
+
+#[command(async)]
+pub fn folders(engine: E) -> Answer<Vec<Folder>> { Ok(engine.folders()?) }
+
+#[command(async)]
+pub fn mails(engine: E, source: Source) -> Answer<Vec<Envelope>> {
+    Ok(engine.mails(&source)?)
+}
+
+#[command(async)]
+pub fn drafts(engine: E) -> Vec<Saved> { engine.drafts() }
+
+#[command(async)]
+pub fn read(engine: E, id: MailId, images: bool) -> Answer<Opened> { Ok(engine.read(&id, images)?) }
+
+#[command(async)]
+pub fn act(engine: E, id: MailId, action: Action) -> Answer<()> { Ok(engine.act(&id, action)?) }
+
+#[command(async)]
+pub fn keep(engine: E, id: MailId) -> Answer<String> { Ok(engine.keep(&id, engine.settings().recent_format)?.display().to_string()) }
+
+/// The attachments saved in the downloads: one, or all. Where they are.
+#[command(async)]
+pub fn save_attachments(engine: E, id: MailId, index: Option<usize>) -> Answer<String> {
+    let dir = &engine.paths.downloads;
+    let saved = engine.save_attachments(&id, index, dir)?;
+    Ok(match saved.as_slice() { [one] => one, _ => dir }.display().to_string())
+}
+
+#[command(async)]
+pub fn new_draft(engine: E, account: String) -> Answer<Draft> { Ok(engine.new_draft(&account)?) }
+
+#[command(async)]
+pub fn reply(engine: E, id: MailId, all: bool) -> Answer<Draft> { Ok(writing::reply(&engine, &texts(&engine), &id, all)?) }
+
+#[command(async)]
+pub fn forward(engine: E, id: MailId) -> Answer<Draft> { Ok(writing::forward(&engine, &texts(&engine), &id)?) }
+
+#[command(async)]
+pub fn save_draft(engine: E, file: Option<String>, draft: Draft) -> Answer<String> { Ok(engine.save_draft(file.as_deref(), &draft)?) }
+
+#[command(async)]
+pub fn delete_draft(engine: E, file: String) -> Answer<()> { Ok(engine.delete_draft(&file)?) }
+
+#[command(async)]
+pub fn send(engine: E, file: Option<String>, draft: Draft) -> Answer<()> { Ok(engine.send(file.as_deref(), &draft)?) }
+
+/// The files the user chooses to attach.
+#[command(async)]
+pub fn attach<R: Runtime>(app: AppHandle<R>) -> Vec<String> {
+    app.dialog().file().blocking_pick_files().unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.display().to_string()).collect()
+}
+
+#[command(async)]
+pub fn set_settings(engine: E, settings: Settings) -> Answer<()> { Ok(engine.set_settings(settings)?) }
+
+#[command(async)]
+pub fn set_keybindings(engine: E, keybindings: Keybindings) -> Answer<()> { Ok(engine.set_keybindings(&keybindings)?) }
+
+#[command(async)]
+pub fn set_theme(engine: E, css: String) -> Answer<()> { Ok(engine.set_theme(&css)?) }
+
+/// The account of an address, its servers looked for.
+#[command(async)]
+pub fn suggest_account(engine: E, email: String) -> Suggestion { engine.suggest(&email) }
+
+/// The account tried, saved and followed.
+#[command(async)]
+pub fn save_account(engine: E, was: Option<String>, account: Account, password: String) -> Answer<()> {
+    let name = account.name.clone();
+    engine.save_account(was.as_deref(), account, &password)?;
+    engine.watch(&name);
+    Ok(())
+}
+
+#[command(async)]
+pub fn remove_account(engine: E, name: String) -> Answer<()> { Ok(engine.remove_account(&name)?) }
+
+#[command(async)]
+pub fn sync(engine: E) { engine.sync_all(); }
+
+/// A file of the configuration opened in the editor of the user.
+#[command(async)]
+pub fn edit_file(engine: E, which: ConfigFile) -> Answer<String> {
+    let path = engine.file_to_edit(which, &setup(engine.clone()).theme)?.display().to_string();
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| Error::Storage(format!("{path} : {e}")))?;
+    Ok(path)
+}
+
+/// The files changed by hand meanwhile read again; whether there were any.
+#[command(async)]
+pub fn reload(engine: E) -> Answer<bool> {
+    let changed = engine.reload()?;
+    if changed { for a in engine.accounts() { engine.watch(&a.name); } }
+    Ok(changed)
+}
+
+/// A link of a mail opened in the browser: nothing but web addresses.
+#[command(async)]
+pub fn open_link(url: String) -> Answer<()> {
+    if !is_web(&url) { return Err(Error::NotFound.into()); }
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| Error::Storage(e.to_string()).into())
+}
+
+pub fn is_web(url: &str) -> bool { ["http://", "https://"].iter().any(|s| url.get(..s.len()).is_some_and(|u| u.eq_ignore_ascii_case(s))) }
+
+#[command]
+pub fn quit<R: Runtime>(app: AppHandle<R>) { app.exit(0); }

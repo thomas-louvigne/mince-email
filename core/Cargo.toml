@@ -1,0 +1,14 @@
+[package]
+name = "mince-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rules shared by the backend, the terminal and the window of Mince Email: no I/O"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+regex = "1.12"
+chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
+unicode-width = "0.2"
+unicode-segmentation = "1.13"

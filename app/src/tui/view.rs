@@ -1,0 +1,344 @@
+//! What the terminal interface draws: the columns of frames, the mail read or
+//! written, the line at the bottom.
+
+use super::compose::{Compose, FIELDS};
+use super::input;
+use super::highlight::render;
+use super::state::{App, Entry, Focus, Source};
+use crate::dates;
+use mince_core::account::{line, Account};
+use mince_core::editor::Mode;
+use mince_core::highlight::Marks;
+use mince_core::keybindings::{display, Place};
+use mince_core::layout::Column;
+use mince_core::mail::{join_addresses, size_shown};
+use mince_core::Frame as Part;
+use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Wrap};
+use ratatui::Frame;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+mod over;
+
+/// Narrower, only the part with the keyboard is shown.
+const NARROW: u16 = 90;
+
+/// The colours of `account::LINES`, as the terminal has them.
+const LINES: [Color; 6] = [Color::Red, Color::Blue, Color::Yellow, Color::Green, Color::Magenta, Color::Cyan];
+
+const DIM: Style = Style::new().fg(Color::DarkGray);
+const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
+const ERROR: Style = Style::new().fg(Color::Red);
+/// The line of the cursor, in the frame with the keyboard.
+const HERE: Style = Style::new().add_modifier(Modifier::REVERSED);
+
+pub fn draw(f: &mut Frame, app: &mut App) {
+    let [screen, bottom] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(f.area());
+    app.areas.clear();
+    let bar = u16::from(app.tabs.several());
+    let [tabs, screen] = Layout::vertical([Constraint::Length(bar), Constraint::Min(0)]).areas(screen);
+    app.tab_bar = tabs;
+    if bar > 0 { f.render_widget(Tabs::new(app.tab_names()).select(app.tabs.at()).style(DIM).highlight_style(HERE), tabs); }
+    if app.in_settings() {} else if screen.width < NARROW { narrow(f, app, screen); } else { wide(f, app, screen); }
+    status(f, app, bottom);
+    over::draw(f, app, screen);
+}
+
+fn narrow(f: &mut Frame, app: &mut App, area: Rect) {
+    match app.focus {
+        Focus::Folders => frame(f, app, Part::Folders, area),
+        Focus::Mails => frame(f, app, Part::Mails, area),
+        Focus::Thread => frame(f, app, Part::Thread, area),
+        Focus::Attachments => frame(f, app, Part::Attachments, area),
+        Focus::Reader | Focus::Compose => center(f, app, area),
+    }
+}
+
+fn wide(f: &mut Frame, app: &mut App, area: Rect) {
+    let mut columns = Column::ALL.map(|c| app.settings.layout.shown(c).into_iter().filter(|p| has_content(app, *p)).collect::<Vec<_>>());
+    // A tab of its own shows a mail and what goes with it
+    let aside = app.tabs.at() > 0;
+    if aside { for c in &mut columns { c.retain(|p| matches!(p, Part::Thread | Part::Attachments)); } }
+    // In two columns, the list and the mail take turns at the same place
+    let list = columns.iter().position(|c| c.contains(&Part::Mails)).filter(|_| !app.settings.beside);
+    let busy = app.reading.is_some() || app.writing_here();
+    if busy && list.is_some() { for c in &mut columns { c.retain(|p| *p != Part::Mails); } }
+    let list = list.filter(|_| !busy);
+    let width = |i: usize| if list == Some(i) { Constraint::Fill(1) } else if columns[i].is_empty() { Constraint::Length(0) } else { Constraint::Percentage(app.settings.widths[i]) };
+    let [left, middle, mail, right] = Layout::horizontal([width(0), width(1), if list.is_some() { Constraint::Length(0) } else { Constraint::Fill(1) }, width(2)]).areas(area);
+    for (parts, area) in columns.iter().zip([left, middle, right]) {
+        let heights = parts.iter().map(|p| if p.grows() { Constraint::Fill(1) } else { Constraint::Length(height(app, *p)) });
+        for (part, area) in parts.iter().zip(Layout::vertical(heights).split(area).iter()) { frame(f, app, *part, *area); }
+    }
+    if list.is_none() { center(f, app, mail); }
+}
+
+/// A frame with nothing to show leaves its place to the others.
+fn has_content(app: &App, part: Part) -> bool {
+    match part {
+        Part::Thread => app.reading.as_ref().is_some_and(|r| r.thread.len() > 1),
+        Part::Attachments => app.reading.as_ref().is_some_and(|r| !r.mail.attachments.is_empty()),
+        _ => true,
+    }
+}
+
+fn height(app: &App, part: Part) -> u16 {
+    let lines = match part {
+        Part::Actions => ACTIONS.len(),
+        Part::Attachments => app.reading.as_ref().map_or(0, |r| r.mail.attachments.len().min(8)),
+        Part::Shortcuts => SHORTCUTS.len(),
+        _ => 0,
+    };
+    lines as u16 + 2
+}
+
+/// The actions the frames name with their shortcuts.
+const ACTIONS: [&str; 4] = ["compose", "sync", "open_settings", "quit"];
+const SHORTCUTS: [&str; 8] = ["reply", "reply_all", "forward", "archive", "delete_mail", "search", "command_list", "show_shortcuts"];
+
+fn block<'a>(title: String, focused: bool) -> Block<'a> {
+    let style = if focused { Style::new().fg(Color::Cyan) } else { DIM };
+    Block::bordered().border_type(BorderType::Rounded).border_style(style).title(Span::styled(format!(" {title} "), if focused { BOLD } else { Style::new() }))
+}
+
+fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
+    let focus = match part { Part::Folders => Some(Focus::Folders), Part::Mails => Some(Focus::Mails), Part::Thread => Some(Focus::Thread), Part::Attachments => Some(Focus::Attachments), _ => None };
+    let focused = focus == Some(app.focus);
+    let title = match (part, &app.source) {
+        (Part::Mails, Source::Search(q)) => app.texts.with("search_results", &[("query", q)]),
+        (Part::Mails, Source::Inboxes) => app.t("all_inboxes"),
+        (Part::Mails, Source::Starred) => app.t("starred"),
+        _ => app.t(part.label()),
+    };
+    let b = block(title, focused);
+    let inside = b.inner(area);
+    f.render_widget(b, area);
+    if let Some(focus) = focus { app.areas.push((inside, focus)); }
+    let width = inside.width as usize;
+    let here = if focused { HERE } else { BOLD };
+    match part {
+        Part::Folders => {
+            let lines: Vec<Line> = app.entries.iter().map(|e| entry(app, e, width)).collect();
+            app.folder_list.select(Some(app.entry_at));
+            f.render_stateful_widget(List::new(lines).highlight_style(here), inside, &mut app.folder_list);
+        }
+        Part::Mails => {
+            let Some(items) = mails(app, width) else {
+                let empty = app.t(if app.engine.accounts().is_empty() { "no_account" } else { "no_mail" });
+                return f.render_widget(Paragraph::new(empty).style(DIM).wrap(Wrap { trim: true }), inside);
+            };
+            app.mail_list.select(Some(app.row_at));
+            if items.len() * 2 > inside.height as usize { bar(f, area, items.len(), app.row_at); }
+            f.render_stateful_widget(List::new(items).highlight_style(if focused { HERE } else { Style::new().bg(Color::Indexed(238)) }), inside, &mut app.mail_list);
+        }
+        Part::Thread => if let Some(r) = &app.reading {
+            let lines = r.thread.iter().map(|e| cut(&format!("{} {}", dates::short(e.date), e.from.shown()), width));
+            f.render_stateful_widget(List::new(lines).highlight_style(here), inside, &mut selected(r.thread_at));
+        },
+        Part::Attachments => if let Some(r) = &app.reading {
+            let lines = r.mail.attachments.iter().map(|a| cut(&format!("{} ({})", a.name, size_shown(a.size)), width));
+            f.render_stateful_widget(List::new(lines).highlight_style(if focused { HERE } else { Style::new() }), inside, &mut selected(r.attachment_at));
+        },
+        Part::Actions | Part::Shortcuts => {
+            let ids: &[&str] = if part == Part::Actions { &ACTIONS } else { &SHORTCUTS };
+            f.render_widget(List::new(ids.iter().map(|id| if app.lacks_account(id) { shortcut(app, id).patch_style(DIM) } else { shortcut(app, id) })), inside);
+        }
+    }
+}
+
+/// A list whose cursor is on the line `at`.
+fn selected(at: usize) -> ListState { ListState::default().with_selected(Some(at)) }
+
+/// The place in what is longer than its frame, on the right edge.
+fn bar(f: &mut Frame, area: Rect, length: usize, at: usize) {
+    let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(None).end_symbol(None).track_symbol(None).style(DIM);
+    f.render_stateful_widget(bar, area.inner(Margin::new(0, 1)), &mut ScrollbarState::new(length).position(at));
+}
+
+fn shortcut(app: &App, id: &str) -> Line<'static> {
+    let key = app.kb.of(id).first().map(|k| display(k)).unwrap_or_default();
+    Line::from(vec![Span::styled(format!("{key} "), Style::new().fg(Color::Cyan)), Span::raw(app.t(&format!("action_{id}")))])
+}
+
+fn entry(app: &App, e: &Entry, width: usize) -> Line<'static> {
+    match e {
+        Entry::Inboxes => Line::raw(format!("≡ {}", app.t("all_inboxes"))),
+        Entry::Starred => Line::raw(format!("★ {}", app.t("starred"))),
+        Entry::Drafts => Line::raw(format!("✎ {}", app.t("drafts"))),
+        Entry::Account(name) => {
+            let color = LINES[line(&app.engine.accounts(), name)];
+            Line::from(vec![Span::styled("◉ ", color), Span::styled(cut(&format!("{name}{}", if app.syncing.contains(name) { " ⟳" } else { "" }), width.saturating_sub(2)), BOLD.fg(color))])
+        }
+        Entry::Folder(f) if f.unread > 0 => Line::styled(cut(&format!("  {} ({})", f.label, f.unread), width), BOLD),
+        Entry::Folder(f) => Line::raw(cut(&format!("  {}", f.label), width)),
+    }
+}
+
+/// The accounts as the lines of a map, each mail a station of its own; a line at
+/// most by colour.
+struct Map { tracks: Vec<usize>, accounts: Vec<Account> }
+
+impl Map {
+    fn of(app: &App) -> Self {
+        let accounts = app.engine.accounts();
+        let tracks = match &app.source {
+            Source::Folder { account, .. } => vec![line(&accounts, account)],
+            Source::Drafts => vec![],
+            _ => (0..accounts.len().min(LINES.len())).collect(),
+        };
+        Self { tracks, accounts }
+    }
+
+    /// The tracks beside the first line of a mail of `account`, and beside the second.
+    fn beside(&self, account: &str, unread: bool) -> [Vec<Span<'static>>; 2] {
+        let here = line(&self.accounts, account);
+        let track = |sign: fn(bool) -> &'static str, unread: bool| self.tracks.iter().map(|&t| Span::styled(if t == here { sign(unread) } else { "│" }, LINES[t])).chain([Span::raw(" ")]).collect();
+        [track(|unread| if unread { "●" } else { "○" }, unread), track(|_| "│", false)]
+    }
+}
+
+/// The list, two lines for each mail; none when it is empty.
+fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
+    if app.lines() == 0 { return None; }
+    let map = Map::of(app);
+    let width = width.saturating_sub(map.tracks.len() + 1);
+    let item = |first: String, right: String, second: Line<'static>, bold: bool, [mut a, mut b]: [Vec<Span<'static>>; 2]| {
+        let first = cut(&first, width.saturating_sub(right.width() + 1));
+        let gap = width.saturating_sub(first.width() + right.width());
+        a.push(Span::styled(format!("{first}{}{right}", " ".repeat(gap)), if bold { BOLD } else { Style::new() }));
+        b.extend(shorten(second, width).spans);
+        ListItem::new(vec![Line::from(a), Line::from(b)])
+    };
+    if app.source == Source::Drafts {
+        return Some(app.drafts.iter().map(|d| item(format!("✎ {}", d.draft.to), String::new(), Line::raw(format!("  {}", d.draft.subject)), false, Default::default())).collect());
+    }
+    Some(app.rows.iter().map(|r| {
+        let e = &app.mails[r.mail];
+        let indent = if r.count == 0 { "   " } else { "" };
+        let count = if r.count > 1 { format!(" ({})", r.count) } else { String::new() };
+        let marks = [(r.starred, "★"), (e.flags.answered, "↩")].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect::<String>();
+        let first = format!("{indent}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
+        let subject = format!("{indent}{}{}", if e.has_attachments { "⎘ " } else { "" }, e.subject);
+        let second = Line::from(vec![Span::styled(subject, if r.unread { BOLD } else { Style::new() }), Span::styled(format!("  {}", e.extract), DIM)]);
+        item(first, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread))
+    }).collect())
+}
+
+/// The mail written, else the one read.
+fn center(f: &mut Frame, app: &mut App, area: Rect) {
+    if app.writing_here() { return compose(f, app, area); }
+    let focused = app.focus == Focus::Reader;
+    let Some(r) = &mut app.reading else {
+        f.render_widget(Paragraph::new(Line::styled(app.texts.get("no_mail_open").to_string(), DIM)).centered().block(block("Mince Email".into(), focused)), area);
+        return;
+    };
+    let e = &r.mail.envelope;
+    let b = block(e.subject.clone(), focused);
+    let inside = b.inner(area);
+    f.render_widget(b, area);
+    let field = |key: &str, value: String| Line::from(vec![Span::styled(format!("{}: ", app.texts.get(key)), DIM), Span::raw(value)]);
+    let mut lines = vec![field("field_from", e.from.to_string()), field("field_to", join_addresses(&e.to))];
+    if !e.cc.is_empty() { lines.push(field("field_cc", join_addresses(&e.cc))); }
+    lines.extend([field("field_date", dates::long(e.date)), Line::raw("")]);
+    lines.extend(render(&clean(&r.mail.text), r.format, &Marks::default()));
+    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
+    // Not past the end
+    let last = text.line_count(inside.width).saturating_sub(inside.height as usize);
+    r.scroll = r.scroll.min(last.min(u16::MAX as usize) as u16);
+    if last > 0 { bar(f, area, last, r.scroll as usize); }
+    f.render_widget(text.scroll((r.scroll, 0)), inside);
+    app.areas.push((inside, Focus::Reader));
+}
+
+/// A text of a stranger without what could command the terminal.
+fn clean(text: &str) -> String { text.replace('\t', "    ").chars().filter(|c| *c == '\n' || !c.is_control()).collect() }
+
+/// The lines over the text of a mail written: its fields, its attachments, a rule.
+pub fn compose_head(c: &Compose) -> usize { FIELDS.len() + c.draft.attachments.len() + 1 }
+
+fn compose(f: &mut Frame, app: &mut App, area: Rect) {
+    let focused = app.focus == Focus::Compose;
+    let (texts, popup) = (&app.texts, app.popup.is_some());
+    let Some(c) = &mut app.compose else { return };
+    let form = texts.get(if c.draft.html { "as_html" } else { "as_text" });
+    let mode = match c.editor.vi_mode() {
+        Some(Mode::Normal) => texts.get("mode_normal"), Some(Mode::Insert) => texts.get("mode_insert"),
+        Some(_) => texts.get("mode_visual"), None => "",
+    };
+    let b = block(format!("{} · {} · {form}", c.draft.account, c.draft.format.id()), focused).title_bottom(mode);
+    let inside = b.inner(area);
+    f.render_widget(b, area);
+    let head_height = compose_head(c).min(inside.height as usize) as u16;
+    let [head, text] = Layout::vertical([Constraint::Length(head_height), Constraint::Min(0)]).areas(inside);
+    let has_keys = focused && !popup;
+    for (n, (key, input)) in FIELDS.iter().zip(&c.fields).enumerate().take(head.height as usize) {
+        input::draw(f, Rect { y: head.y + n as u16, height: 1, ..head }, Span::styled(format!("{}: ", texts.get(key)), DIM), input, has_keys && c.field == Some(n));
+    }
+    let mut lines: Vec<Line> = Vec::new();
+    lines.extend(c.draft.attachments.iter().map(|a| Line::styled(format!("⎘ {a}"), Style::new().fg(Color::Cyan))));
+    lines.push(Line::styled("─".repeat(head.width as usize), DIM));
+    let under = FIELDS.len().min(head.height as usize) as u16;
+    f.render_widget(Paragraph::new(lines), Rect { y: head.y + under, height: head.height - under, ..head });
+
+    let gutter = c.editor.gutter();
+    let width = (text.width as usize).saturating_sub(gutter + 1);
+    c.height = text.height as usize;
+    c.editor.follow_cursor(c.height, width);
+    let marks = Marks { found: c.editor.matches(), current: c.editor.search.as_ref().and_then(|s| s.current), region: c.editor.vi_selected().or(c.editor.region()), caret: None };
+    let shown = c.editor.lines_shown();
+    let body: Vec<Line> = render(&c.editor.text(), c.draft.format, &marks).into_iter().zip(&shown).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).skip(c.editor.top).take(c.height)
+        .map(|(n, (line, (_, folded)))| {
+            let mut line = shift(line, c.editor.left);
+            if *folded { line.push_span(Span::styled(" …", DIM)); }
+            if gutter > 0 { line.spans.insert(0, Span::styled(format!("{:>1$} ", n + 1, gutter - 1), DIM)); }
+            line
+        }).collect();
+    f.render_widget(Paragraph::new(body), text);
+    if has_keys && c.field.is_none() {
+        f.set_cursor_position(Position::new(text.x + (gutter + c.editor.screen_col() - c.editor.left) as u16, text.y + (c.editor.row() - c.editor.top) as u16));
+    }
+    app.areas.push((inside, Focus::Compose));
+}
+
+/// The line without its first `n` columns.
+pub fn shift(line: Line<'static>, mut n: usize) -> Line<'static> {
+    let spans = line.spans.into_iter().filter_map(|s| {
+        let kept: String = s.content.chars().skip_while(|c| { let w = c.width().unwrap_or(0); let skip = n > 0; n = n.saturating_sub(w); skip }).collect();
+        (!kept.is_empty()).then(|| Span::styled(kept, s.style))
+    });
+    Line::from(spans.collect::<Vec<_>>())
+}
+
+/// The line in `width` columns at most.
+fn shorten(line: Line<'static>, mut width: usize) -> Line<'static> {
+    let spans: Vec<Span> = line.spans.into_iter().map_while(|s| {
+        if width == 0 { return None; }
+        let kept = cut(&s.content, width);
+        width -= kept.width().min(width);
+        Some(Span::styled(kept, s.style))
+    }).collect();
+    Line::from(spans)
+}
+
+/// `s` in `width` columns at most.
+pub fn cut(s: &str, width: usize) -> String {
+    if s.width() <= width { return s.into(); }
+    let mut left = width.saturating_sub(1);
+    let kept: String = s.chars().take_while(|c| { let w = c.width().unwrap_or(0); let fits = w <= left; left = left.saturating_sub(w); fits }).collect();
+    format!("{kept}…")
+}
+
+fn status(f: &mut Frame, app: &App, area: Rect) {
+    let search = app.compose.as_ref().and_then(|c| c.editor.search.as_ref()).map(|s| format!("{}: {}", app.t("action_find"), s.query));
+    let line = if let Some(s) = search { Line::raw(s) }
+        else if !app.status.0.is_empty() { Line::styled(app.status.0.clone(), if app.status.1 { ERROR } else { Style::new() }) }
+        else if !app.syncing.is_empty() { Line::styled(app.t("syncing"), DIM) }
+        else {
+            let places = Place::TOGETHER[usize::from(app.writing_here())];
+            let hints = ["show_shortcuts", "command_list", "quit"].iter().filter(|id| places.iter().any(|p| app.kb.tables.table(*p).contains_key(**id)));
+            Line::styled(hints.map(|id| format!("{} {}", app.kb.of(id).first().map(|k| display(k)).unwrap_or_default(), app.t(&format!("action_{id}")))).collect::<Vec<_>>().join("  ·  "), DIM)
+        };
+    f.render_widget(line, area);
+}

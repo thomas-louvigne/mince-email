@@ -1,0 +1,259 @@
+//! What the terminal interface shows, and how it hears of the background.
+
+use super::{compose::Compose, popup::Popup, tabs::Kept};
+use crate::notify;
+use mince_backend::{Engine, Error, Event};
+use mince_core::i18n::Texts;
+use mince_core::keybindings::{Chord, Keybindings};
+use mince_core::list::{rows, Row};
+use mince_core::mail::{Envelope, Folder, FolderKind, Mail, MailId};
+pub use mince_core::wire::Source;
+use mince_core::wire::Saved;
+use mince_core::tabs::Tabs;
+use mince_core::{Format, Settings};
+use ratatui::layout::Rect;
+use ratatui::widgets::ListState;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
+/// What has the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus { Folders, Mails, Reader, Thread, Attachments, Compose }
+
+/// A line of the frame of the folders.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Entry { Inboxes, Starred, Drafts, Account(String), Folder(Folder) }
+
+/// The mail shown.
+pub struct Reading {
+    pub mail: Mail,
+    pub format: Format,
+    pub scroll: u16,
+    /// The other mails of its conversation, itself with them.
+    pub thread: Vec<Envelope>,
+    pub thread_at: usize,
+    pub attachment_at: usize,
+}
+
+/// What a job of the background does to the interface once done.
+type Done = Box<dyn FnOnce(&mut App) + Send>;
+
+pub struct App {
+    pub engine: Arc<Engine>,
+    events: Receiver<Event>,
+    jobs: (Sender<Done>, Receiver<Done>),
+    /// The jobs not done yet.
+    pub running: usize,
+
+    pub settings: Settings,
+    pub texts: Texts,
+    pub kb: Keybindings,
+    pub chord: Chord,
+
+    pub entries: Vec<Entry>,
+    pub entry_at: usize,
+    pub source: Source,
+    pub mails: Vec<Envelope>,
+    pub drafts: Vec<Saved>,
+    pub rows: Vec<Row>,
+    pub unfolded: HashSet<String>,
+    pub row_at: usize,
+    /// Where the two long lists are scrolled to.
+    pub folder_list: ListState,
+    pub mail_list: ListState,
+    pub reading: Option<Reading>,
+    pub compose: Option<Compose>,
+    pub popup: Option<Popup>,
+    pub tabs: Tabs<Kept>,
+    /// The tab where a mail is being written.
+    pub writing_in: u32,
+    pub focus: Focus,
+
+    /// The line at the bottom, and whether it tells an error.
+    pub status: (String, bool),
+    pub syncing: BTreeSet<String>,
+    pub clipboard: Option<String>,
+    pub notify: fn(&str, &str),
+    pub quit: bool,
+    /// A file to open in the editor of the user.
+    pub to_edit: Option<std::path::PathBuf>,
+    /// Where each part was drawn last, for the mouse.
+    pub areas: Vec<(Rect, Focus)>,
+    pub tab_bar: Rect,
+}
+
+impl App {
+    pub fn new(engine: Arc<Engine>, events: Receiver<Event>) -> Self {
+        let mut app = Self {
+            events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
+            entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, folder_list: ListState::default(), mail_list: ListState::default(),
+            reading: None, compose: None, popup: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), syncing: BTreeSet::new(), clipboard: None,
+            notify: |_, _| (), quit: false, to_edit: None, areas: vec![], tab_bar: Rect::ZERO, engine,
+        };
+        app.load_settings();
+        app.refresh();
+        app.open_inbox();
+        if let Some(wrong) = app.engine.files.settings().1 { app.error_text("settings_wrong", &wrong); }
+        app
+    }
+
+    /// The settings as they are now, with the shortcuts and the language they name.
+    pub fn load_settings(&mut self) {
+        self.settings = self.engine.settings();
+        self.texts = self.engine.files.texts(&self.settings.language);
+        self.kb = self.engine.files.keybindings(&self.settings.keybindings);
+        self.chord = Chord::default();
+        if let Some(c) = &mut self.compose { c.follow(&self.kb, &self.settings); }
+    }
+
+    // Texts
+
+    pub fn t(&self, key: &str) -> String { self.texts.get(key).to_string() }
+
+    pub fn say(&mut self, key: &str) { self.status = (self.t(key), false); }
+
+    pub fn say_with(&mut self, key: &str, values: &[(&str, &str)]) { self.status = (self.texts.with(key, values), false); }
+
+    pub fn error_text(&mut self, key: &str, detail: &str) { self.status = (self.texts.with(key, &[("detail", detail)]), true); }
+
+    pub fn error(&mut self, e: &Error) { let (key, detail) = e.text(); self.error_text(key, detail); }
+
+    /// The value of `r`; an error is told.
+    pub fn ok<T>(&mut self, r: Result<T, Error>) -> Option<T> {
+        match r { Ok(v) => Some(v), Err(e) => { self.error(&e); None } }
+    }
+
+    // The background
+
+    /// `work` done away from the interface, then `then` with what it gives.
+    pub fn job<T: Send + 'static>(&mut self, work: impl FnOnce(&Engine) -> T + Send + 'static, then: impl FnOnce(&mut App, T) + Send + 'static) {
+        let (engine, done) = (self.engine.clone(), self.jobs.0.clone());
+        self.running += 1;
+        std::thread::spawn(move || { let result = work(&engine); let _ = done.send(Box::new(move |app| then(app, result))); });
+    }
+
+    /// What the background has to say; whether there was anything.
+    pub fn listen(&mut self) -> bool {
+        let done: Vec<Done> = self.jobs.1.try_iter().collect();
+        let events: Vec<Event> = self.events.try_iter().collect();
+        let any = !done.is_empty() || !events.is_empty();
+        for d in done { self.running -= 1; d(self); }
+        // Many changes at once are looked at once
+        let mut changed = false;
+        for e in events {
+            match e {
+                Event::Changed => changed = true,
+                Event::Syncing(account, true) => { self.syncing.insert(account); }
+                Event::Syncing(account, false) => { self.syncing.remove(&account); changed = true; }
+                Event::New(mails) => { self.tell_new(&mails); changed = true; }
+                Event::Failed(account, e) => { self.error(&e); self.status.0 = format!("{account} · {}", self.status.0); }
+            }
+        }
+        if changed { self.refresh(); }
+        any
+    }
+
+    fn tell_new(&mut self, mails: &[Envelope]) {
+        if !self.settings.notifications { return; }
+        let (title, body) = notify::news(&self.texts, mails);
+        (self.notify)(&title, &body);
+    }
+
+    // The folders and the mails
+
+    /// The folders and the mails of the list read again, the cursors on the same ones.
+    pub fn refresh(&mut self) {
+        let folders = self.engine.folders();
+        let folders = self.ok(folders).unwrap_or_default();
+        let here = self.entries.get(self.entry_at).cloned();
+        let accounts = self.engine.accounts();
+        self.entries = if accounts.len() > 1 { vec![Entry::Inboxes] } else { vec![] };
+        self.entries.extend([Entry::Starred, Entry::Drafts]);
+        for a in accounts {
+            self.entries.push(Entry::Account(a.name.clone()));
+            self.entries.extend(folders.iter().filter(|f| f.account == a.name).cloned().map(Entry::Folder));
+        }
+        let same = |a: &Entry, b: &Entry| match (a, b) { (Entry::Folder(a), Entry::Folder(b)) => a.account == b.account && a.name == b.name, _ => a == b };
+        self.entry_at = here.and_then(|h| self.entries.iter().position(|e| same(e, &h))).unwrap_or(0);
+        // Its account is gone, or is the first one
+        let gone = match &self.source { Source::None => true, Source::Folder { account, name } => !folders.iter().any(|f| f.account == *account && f.name == *name), _ => false };
+        if gone { self.source = Source::None; self.open_inbox(); }
+        self.reload();
+    }
+
+    /// The mails of the list read again.
+    pub fn reload(&mut self) {
+        let here = self.selected().map(|e| e.id.clone());
+        let found = match &self.source {
+            Source::Drafts => { self.drafts = self.engine.drafts(); Ok(vec![]) }
+            source => self.engine.mails(source),
+        };
+        self.mails = self.ok(found).unwrap_or_default();
+        self.fold();
+        if let Some(id) = here { self.select(&id); }
+    }
+
+    /// The lines of the list made again.
+    pub fn fold(&mut self) {
+        self.rows = rows(&self.mails, self.settings.conversations, &self.unfolded);
+        self.row_at = self.row_at.min(self.lines().saturating_sub(1));
+    }
+
+    /// How many lines the list has.
+    pub fn lines(&self) -> usize { if self.source == Source::Drafts { self.drafts.len() } else { self.rows.len() } }
+
+    /// The mail of the line of the cursor.
+    pub fn selected(&self) -> Option<&Envelope> { self.rows.get(self.row_at).and_then(|r| self.mails.get(r.mail)) }
+
+    fn select(&mut self, id: &MailId) {
+        if let Some(at) = self.rows.iter().position(|r| self.mails[r.mail].id == *id) { self.row_at = at; }
+    }
+
+    /// The mails of `source` shown, the cursor on the first one.
+    pub fn show(&mut self, source: Source) {
+        self.source = source;
+        self.row_at = 0;
+        self.mails.clear();
+        self.rows.clear();
+        self.unfolded.clear();
+        self.reload();
+    }
+
+    fn open_inbox(&mut self) {
+        let Some(at) = self.entries.iter().position(|e| *e == Entry::Inboxes || matches!(e, Entry::Folder(f) if f.kind == FolderKind::Inbox)) else { return };
+        self.open_entry(at);
+    }
+
+    /// The line `at` of the folders opened; false for a title.
+    pub fn open_entry(&mut self, at: usize) -> bool {
+        let source = match self.entries.get(at) {
+            Some(Entry::Inboxes) => Source::Inboxes,
+            Some(Entry::Starred) => Source::Starred,
+            Some(Entry::Drafts) => Source::Drafts,
+            Some(Entry::Folder(f)) => Source::Folder { account: f.account.clone(), name: f.name.clone() },
+            _ => return false,
+        };
+        self.entry_at = at;
+        self.show(source);
+        true
+    }
+
+    /// The account in use: that of the folder, else of the mail, else the first one.
+    pub fn account(&self) -> String {
+        match (&self.source, self.selected()) {
+            (Source::Folder { account, .. }, _) => account.clone(),
+            (_, Some(e)) => e.id.account.clone(),
+            _ => self.engine.accounts().first().map(|a| a.name.clone()).unwrap_or_default(),
+        }
+    }
+
+    /// The mail the actions are done on: the one read when it has the keyboard, else that of the list.
+    pub fn current(&self) -> Option<&Envelope> {
+        match (&self.reading, self.focus) {
+            (Some(r), Focus::Reader | Focus::Attachments) => Some(&r.mail.envelope),
+            (Some(r), Focus::Thread) => r.thread.get(r.thread_at),
+            _ => self.selected(),
+        }
+    }
+}
