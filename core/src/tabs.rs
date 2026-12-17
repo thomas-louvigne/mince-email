@@ -7,6 +7,7 @@ pub enum Kind {
     /// A mail, by its subject.
     Mail(String),
     Settings,
+    Contacts,
 }
 
 #[derive(Debug, Clone)]

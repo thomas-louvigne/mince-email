@@ -57,7 +57,8 @@ button.tool.on path { fill: currentColor; }
 @keyframes turn { to { transform: rotate(1turn); } }
 
 /* The tabs */
-.tabbar { display: flex; gap: 2px; padding: .45em .6em 0; border-bottom: 1px solid var(--border); }
+.tabbar { display: flex; align-items: center; justify-content: space-between; gap: 1em; padding: .45em .6em 0; border-bottom: 1px solid var(--border); }
+.tabbar > div { display: flex; flex: 1; gap: 2px; min-width: 0; }
 .tab { display: flex; align-items: center; flex: 0 1 16em; min-width: 3em; border-radius: 10px 10px 0 0; color: var(--fg-dim); }
 .tab:hover { background: color-mix(in srgb, var(--bg3) 60%, transparent); }
 .tab.front { background: var(--bg); color: var(--fg); box-shadow: 0 1px 0 var(--bg), inset 0 0 0 1px var(--border); clip-path: inset(0 0 -1px 0); font-weight: 700; }
@@ -88,12 +89,13 @@ button.tool.on path { fill: currentColor; }
 
 /* The accounts and their folders */
 .entries { flex: 1; overflow-y: auto; padding: .2em .6em .6em; }
-.entries h3 { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 .6em; margin: 1.3em .6em .4em; font-size: 1em; font-weight: 700; }
+.entries h3 { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 .6em; margin: 1.3em .6em .4em; font-size: 1em; font-weight: 700; }
 .entries h3 > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entries h3 .tool { padding: .25em; color: var(--fg-dim); }
 .entries small { grid-column: 2; font-size: .85em; font-weight: 400; color: var(--fg-dim); }
 .entry { display: flex; width: 100%; gap: .7em; padding: .42em .7em; border: 0; text-align: left; color: var(--fg-dim); }
 .entry > span:not(.badge, .date) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account .entry { padding-left: 2.15em; }
+.account .entry { padding-left: calc(2.15em + var(--depth, 0) * 1.1em); }
 .entry:hover { color: var(--fg); }
 .entry.unread { font-weight: 700; color: var(--fg); }
 .entry[aria-current=true] { background: color-mix(in srgb, var(--accent) 45%, var(--bg2)); color: var(--fg); font-weight: 700; }
@@ -142,6 +144,8 @@ button.tool.on path { fill: currentColor; }
 .status { margin: 0; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; }
 .toast { position: fixed; z-index: 4; bottom: 1.2em; left: 50%; transform: translateX(-50%); max-width: 80vw; }
 .toast p { margin: 0; padding: .65em 1.1em; border: 1px solid var(--border); border-radius: 10px; background: var(--bg3); color: var(--fg); box-shadow: 0 6px 24px rgb(0 0 0 / .3); animation: leave .25s 6s forwards; }
+.toast p:has(button) { display: flex; align-items: center; gap: 1.2em; padding-block: .4em; padding-right: .5em; }
+.toast button { border-color: var(--fg-dim); font-weight: 700; }
 .toast.done p { display: flex; align-items: center; gap: .6em; border-color: var(--green); font-weight: 700; }
 .toast.done .icon { color: var(--green); stroke-width: 3; }
 .toast.error p { border-color: var(--red); animation: none; }

@@ -11,7 +11,10 @@ use ratatui::{backend::TestBackend, Terminal};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+mod acts;
+mod contacts;
 mod settings;
+mod writing;
 
 struct Bench { dir: tempfile::TempDir, fake: Fake, app: App, terminal: Terminal<TestBackend> }
 
@@ -34,7 +37,7 @@ fn empty(prepare: impl FnOnce(&Engine)) -> Bench {
     let (tx, events) = channel();
     let paths = Paths { config: at("config"), cache: at("cache"), folder: at("Mails"), downloads: at("Downloads") };
     let engine = Engine::new(paths, Box::new(Memory::default()), Box::new(fake.clone()), tx).unwrap();
-    engine.set_settings(Settings { language: "en".into(), format: mince_core::Format::Org, ..Settings::default() }).unwrap();
+    engine.set_settings(Settings { language: "en".into(), format: mince_core::Format::Org, undo_send_seconds: 0, ..Settings::default() }).unwrap();
     prepare(&engine);
     let mut b = Bench { dir, fake, app: App::new(engine, events), terminal: Terminal::new(TestBackend::new(140, 40)).unwrap() };
     b.app.listen();
@@ -87,10 +90,26 @@ impl Bench {
     fn on(&mut self, subject: &str) { self.app.focus = Focus::Mails; self.app.row_at = self.app.rows.iter().position(|r| self.app.mails[r.mail].subject == subject).unwrap(); }
 
     fn click(&mut self, text: &str) {
+        let at = self.place(text);
+        self.mouse_at(MouseEventKind::Down(MouseButton::Left), at);
+        self.mouse_at(MouseEventKind::Up(MouseButton::Left), at);
+    }
+
+    /// The mouse on `text`.
+    fn mouse(&mut self, kind: MouseEventKind, text: &str) {
+        let at = self.place(text);
+        self.mouse_at(kind, at);
+    }
+
+    /// The column and the line of `text`.
+    fn place(&mut self, text: &str) -> (u16, u16) {
         let screen = self.screen();
         let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains(text)).unwrap();
-        let column = line.split(text).next().unwrap().chars().count() - 1;
-        self.app.mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: column as u16, row: row as u16, modifiers: KeyModifiers::NONE });
+        ((line.split(text).next().unwrap().chars().count() - 1) as u16, row as u16)
+    }
+
+    fn mouse_at(&mut self, kind: MouseEventKind, (column, row): (u16, u16)) {
+        self.app.mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE });
         self.wait();
     }
 }
@@ -115,7 +134,7 @@ fn a_mail_written_and_sent() {
     let mut b = bench();
     b.press("ctrl+n");
     b.write("ann@x.org");
-    b.keys(&["Enter", "Enter", "Enter"]);
+    b.press("Enter");
     b.write("Hi");
     b.press("Enter");
     b.write("* Title");

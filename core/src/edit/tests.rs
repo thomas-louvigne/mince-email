@@ -277,3 +277,24 @@ fn comment_toggles() {
     assert_eq!(with.chars().skip(s - 6).take(e - s).collect::<String>(), "un\ndeux");
     assert_eq!(toggle_comment(&c("<!--\nun\n-->"), 5, 7, Markdown), (0, 11, "un".into(), 0, 2));
 }
+
+#[test]
+fn lists_put_and_taken_away() {
+    let done = |text: &str, a: usize, b: usize| { let c: Vec<char> = text.chars().collect(); let (from, to, with, ..) = toggle_list(&c, a, b); format!("{}{with}{}", &text[..from], &text[to..]) };
+    assert_eq!(done("one\n\n  two\nrest", 0, 10), "- one\n\n  - two\nrest");
+    assert_eq!(done("- one\n\n  - two\nrest", 1, 14), "one\n\n  two\nrest");
+    assert_eq!(done("- one\ntwo", 0, 9), "- one\n- two");
+    assert_eq!((done("", 0, 0).as_str(), done("- ", 2, 2).as_str()), ("- ", ""));
+}
+
+#[test]
+fn images_are_shown_by_the_page() {
+    for format in [crate::Format::Org, crate::Format::Markdown] {
+        for path in ["/home/a/pic.png", "/home/a/My pics (1)/é.jpg"] {
+            for text in [crate::links::write(format, path, "", true), format!("See {} here", crate::links::write(format, path, "", true))] {
+                let html = crate::export::html(&text, format);
+                assert!(html.contains(&format!("<img src='{path}'")), "{html}");
+            }
+        }
+    }
+}

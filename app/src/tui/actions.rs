@@ -11,6 +11,8 @@ use ratatui::layout::Position;
 
 impl App {
     pub fn key(&mut self, key: KeyEvent) {
+        // Mails held by the mouse are let go
+        if self.held.take().is_some_and(|h| h.moved) { self.status = Default::default(); return; }
         if self.popup.is_some() { return self.popup_key(&key); }
         let writing = self.focus == Focus::Compose && self.compose.is_some();
         if writing && self.editor_waits(&key) { return self.after_edit(); }
@@ -29,6 +31,8 @@ impl App {
         match place {
             Place::App => if let Some(a) = AppAction::from_id(id) { self.app_action(a) },
             Place::Mail => if let Some(a) = MailAction::from_id(id) { self.mail_action(a) },
+            // They have their own keys, in their tab
+            Place::Contacts => {}
             Place::Compose => if let Some(a) = ComposeAction::from_id(id) { self.compose_action(a) },
             Place::Editor => if let Some(a) = EditorAction::from_id(id) { self.edit(a, key) },
             Place::Vi => if let (Some(a), Some(c)) = (ViAction::from_id(id), &mut self.compose) { c.editor.vi_command(a); self.after_edit(); },
@@ -43,6 +47,7 @@ impl App {
             KeyCode::Enter => self.mail_action(MailAction::Open),
             KeyCode::Tab | KeyCode::Right => self.region(true),
             KeyCode::BackTab | KeyCode::Left => self.region(false),
+            KeyCode::Esc if self.focus == Focus::Mails => self.picked.clear(),
             KeyCode::Esc if self.focus == Focus::Reader => if self.settings.beside && self.tabs.at() == 0 { self.focus = Focus::Mails; } else { self.close(); },
             _ => {}
         }
@@ -52,7 +57,10 @@ impl App {
     pub fn lacks_account(&self, id: &str) -> bool { AppAction::from_id(id).is_some_and(AppAction::needs_account) && self.engine.accounts().is_empty() }
 
     pub fn app_action(&mut self, action: AppAction) {
+        if action == AppAction::Sync && self.in_contacts() { return self.sync_contacts(); }
         if self.lacks_account(action.id()) { return self.error_text("error_no_account", ""); }
+        // What they show is in the mailbox
+        if self.in_contacts() && matches!(action, AppAction::Search | AppAction::NextAccount) { self.go_tab(0); }
         match action {
             AppAction::Compose => self.new_mail(),
             AppAction::Search => self.popup = Some(Popup::ask(self.t("search_prompt"), Ask::Search, "")),
@@ -65,6 +73,7 @@ impl App {
             AppAction::NextTab => self.go_tab(self.tabs.beside(true)),
             AppAction::PreviousTab => self.go_tab(self.tabs.beside(false)),
             AppAction::ToggleBeside => { let s = &self.settings; self.keep_settings(mince_core::Settings { beside: !s.beside, ..s.clone() }); }
+            AppAction::OpenContacts => self.open_contacts(),
             AppAction::OpenSettings => self.open_settings(),
             AppAction::Close => self.close(),
             AppAction::Quit => self.quit = self.save_draft(),
@@ -79,6 +88,8 @@ impl App {
             ComposeAction::Attach => self.popup = Some(Popup::ask(self.t("attach_prompt"), Ask::Attach, "")),
             ComposeAction::ToggleHtml => self.toggle_html(),
             ComposeAction::ToggleFormat => self.toggle_format(),
+            ComposeAction::InsertImage => self.popup = Some(Popup::ask(self.t("image_prompt"), Ask::Image, "")),
+            ComposeAction::ShowCopies => self.show_copies(),
         }
     }
 
@@ -101,19 +112,23 @@ impl App {
             MailAction::Reply => self.reply(false),
             MailAction::ReplyAll => self.reply(true),
             MailAction::Forward => self.forward(),
-            MailAction::Archive => self.do_to_current(|_| Action::Archive),
-            MailAction::ToggleRead => self.do_to_current(|f| Action::Seen(!f.seen)),
-            MailAction::ToggleStar => self.do_to_current(|f| Action::Star(!f.starred)),
+            MailAction::Archive => self.do_to_targets(|_| Action::Archive),
+            MailAction::ToggleRead => self.do_to_targets(|m| Action::Seen(m.iter().any(|e| !e.flags.seen))),
+            MailAction::ToggleStar => self.do_to_targets(|m| Action::Star(!m.iter().any(|e| e.flags.starred))),
             MailAction::Move => self.choose_folder(),
+            MailAction::Tag => self.choose_tag(),
+            MailAction::NewFolder => { let account = self.account(); self.command(Command::Ask(Ask::Folder(account, None), String::new())); }
+            MailAction::FolderMenu => self.folder_menu(self.entry_at),
+            MailAction::Spam => self.do_to_targets(|_| Action::Spam),
+            MailAction::NotSpam => self.not_spam(),
+            MailAction::Select => self.pick(),
+            MailAction::SelectAll => self.pick_all(),
+            MailAction::Undo => self.undo(),
             MailAction::SaveAsFile => self.keep(),
             MailAction::SaveAttachments => self.save_attachments(),
             // The terminal shows the text of the mail: it has no images
             MailAction::LoadImages => {}
         }
-    }
-
-    fn do_to_current(&mut self, action: impl Fn(mince_core::mail::Flags) -> Action) {
-        if let Some((id, action)) = self.current().map(|e| (e.id.clone(), action(e.flags))) { self.act(id, action); }
     }
 
     /// The cursor of the frame with the keyboard moved by `n`.
@@ -140,11 +155,15 @@ impl App {
     }
 
     /// What the cursor is on, opened.
-    fn open_here(&mut self) {
+    pub fn open_here(&mut self) {
         match self.focus {
             Focus::Folders => if self.open_entry(self.entry_at) { self.focus = Focus::Mails },
             Focus::Mails if self.source == Source::Drafts => if let Some(d) = self.drafts.get(self.row_at).cloned() { self.compose(d.draft, Some(d.file)); },
-            Focus::Mails | Focus::Thread => if let Some(id) = self.current().map(|e| e.id.clone()) { self.read(&id); },
+            Focus::Mails | Focus::Thread => if let Some(id) = self.current().map(|e| e.id.clone()) {
+                // It takes the place of the mail being written, which waits in the drafts
+                if self.writing_here() { if !self.save_draft() { return; } self.compose = None; }
+                self.read(&id);
+            },
             Focus::Attachments => self.save_attachments(),
             Focus::Reader | Focus::Compose => {}
         }
@@ -187,11 +206,16 @@ impl App {
     pub fn mouse(&mut self, m: MouseEvent) {
         let here = Position::new(m.column, m.row);
         let pressed = m.kind == MouseEventKind::Down(MouseButton::Left);
-        if pressed && self.tab_bar.contains(here) && (self.popup.is_none() || self.in_settings()) {
+        if pressed && self.tab_bar.contains(here) && (self.popup.is_none() || self.in_settings() || self.in_contacts()) {
             if let Some(to) = self.tab_at((m.column - self.tab_bar.x) as usize) && to != self.tabs.at() { self.go_tab(to); }
             return;
         }
-        if self.popup.is_some() { return; }
+        if self.popup.is_some() { self.held = None; return; }
+        match m.kind {
+            MouseEventKind::Drag(MouseButton::Left) => return self.drag_to(here),
+            MouseEventKind::Up(MouseButton::Left) => return self.let_go(),
+            _ => {}
+        }
         let Some((area, focus)) = self.areas.iter().copied().find(|(a, _)| a.contains(here)) else { return };
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
@@ -201,6 +225,10 @@ impl App {
                     _ => { let was = std::mem::replace(&mut self.focus, focus); self.step(n); self.focus = was; }
                 }
             }
+            MouseEventKind::Down(MouseButton::Right) => {
+                let row = (m.row - area.y) as usize;
+                match focus { Focus::Folders => self.folder_menu(row + self.folder_list.offset()), Focus::Mails => self.mail_menu(row / 2 + self.mail_list.offset()), _ => {} }
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 self.focus = focus;
                 let column = (m.column - area.x) as usize;
@@ -209,14 +237,14 @@ impl App {
                     self.row_at = (row / 2 + self.mail_list.offset()).min(self.lines().saturating_sub(1));
                     return self.mail_action(MailAction::OpenInTab);
                 }
-                self.click(focus, column, row);
+                self.click(focus, column, row, here);
             }
             _ => {}
         }
     }
 
     /// A click at `column`, `row` of the inside of a part.
-    fn click(&mut self, focus: Focus, column: usize, row: usize) {
+    fn click(&mut self, focus: Focus, column: usize, row: usize, here: Position) {
         match focus {
             Focus::Folders => {
                 let at = row + self.folder_list.offset();
@@ -224,13 +252,21 @@ impl App {
             }
             Focus::Mails => {
                 let at = row / 2 + self.mail_list.offset();
-                if at < self.lines() { self.row_at = at; self.open_here(); }
+                // Opened once the button is up: it may be dragged
+                if at < self.lines() { self.row_at = at; self.grab(here); }
             }
             Focus::Thread => if let Some(r) = &mut self.reading && row < r.thread.len() { r.thread_at = row; self.open_here(); },
             Focus::Attachments => if let Some(r) = &mut self.reading && row < r.mail.attachments.len() { r.attachment_at = row; },
             Focus::Compose => if let Some(c) = &mut self.compose {
-                let head = view::compose_head(c);
-                if row < super::compose::FIELDS.len() { c.field = Some(row); }
+                let (head, rows) = (view::compose_head(c), c.rows());
+                if let Some(field) = rows.get(row) { c.field = Some(*field); }
+                else if row == rows.len() {
+                    // The buttons, a space after each
+                    let mut left = column;
+                    let hit = c.bar(&self.texts).into_iter().find(|(name, ..)| { let wide = name.chars().count(); let hit = left < wide; left = left.saturating_sub(wide + 1); hit });
+                    c.field = None;
+                    if let Some((_, place, id)) = hit { self.run(place, id, &KeyCode::Null.into()); }
+                }
                 else if row >= head {
                     c.field = None;
                     let gutter = c.editor.gutter();

@@ -1,4 +1,4 @@
-//! The tabs: the mailbox, the mails opened aside, the settings.
+//! The tabs: the mailbox, the mails opened aside, the settings, the contacts.
 
 use super::popup::Popup;
 use super::settings::Panel;
@@ -29,12 +29,13 @@ impl App {
     fn shown(&mut self, kept: Option<Kept>) {
         (self.popup, self.reading) = match kept { Some(Kept::Settings(p)) => (Some(Popup::Settings(p)), None), Some(Kept::Reading(r)) => (None, Some(*r)), None => (None, None) };
         self.focus = if self.writing_here() { Focus::Compose } else if self.reading.is_some() { Focus::Reader } else { Focus::Mails };
-        self.keep_settings_open();
+        self.keep_tab_open();
     }
 
-    /// After a question asked over them, the settings are still in their tab.
-    pub fn keep_settings_open(&mut self) {
+    /// After a question asked over them, the settings and the contacts are still in their tab.
+    pub fn keep_tab_open(&mut self) {
         if self.in_settings() && self.popup.is_none() { self.popup = Some(Popup::Settings(Box::default())); }
+        if self.in_contacts() && self.popup.is_none() { self.popup = Some(Popup::Contacts); }
     }
 
     /// The tab in front closed; the mail written there goes to the drafts.
@@ -59,7 +60,7 @@ impl App {
     /// The names of the tabs, short enough to be several.
     pub fn tab_names(&self) -> Vec<String> {
         self.tabs.kinds().map(|k| match k {
-            Kind::Mailbox => self.t("tab_mailbox"), Kind::Settings => self.t("action_open_settings"), Kind::Mail(subject) => super::view::cut(subject, 24),
+            Kind::Mailbox => self.t("tab_mailbox"), Kind::Settings => self.t("action_open_settings"), Kind::Contacts => self.t("action_open_contacts"), Kind::Mail(subject) => super::view::cut(subject, 24),
         }).collect()
     }
 

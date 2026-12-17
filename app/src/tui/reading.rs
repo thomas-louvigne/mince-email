@@ -1,13 +1,10 @@
-//! The mail read: opened, answered, its attachments and conversation; what is
-//! done to the mails.
+//! The mail read: opened, answered, its attachments and conversation.
 
-use super::popup::{Choice, Command, Popup};
-use super::state::{App, Entry, Focus, Reading, Source};
+use super::state::{App, Focus, Reading, Source};
 use crate::writing;
-use mince_core::wire::Action;
 use mince_backend::Error;
 use mince_core::compose::Draft;
-use mince_core::mail::{FolderKind, MailId};
+use mince_core::mail::MailId;
 
 impl App {
     /// The mail `id` shown, marked read when the settings say so.
@@ -21,43 +18,14 @@ impl App {
     /// The mail `id` with its conversation.
     pub fn load(&mut self, id: &MailId) -> Option<Reading> {
         let opened = self.engine.open_as_text(id);
-        let (mail, format) = self.ok(opened)?;
+        let (mut mail, format) = self.ok(opened)?;
         let thread = self.engine.conversation(&mail.envelope).unwrap_or_default();
         let thread_at = thread.iter().position(|e| e.message_id == mail.envelope.message_id).unwrap_or(0);
-        if self.settings.mark_read && !mail.envelope.flags.seen { self.act(id.clone(), Action::Seen(true)); }
+        if self.settings.mark_read && !mail.envelope.flags.seen {
+            mail.envelope.flags.seen = true;
+            self.job({ let id = id.clone(); move |e| e.mark_read(&id) }, |app, r| { app.ok(r); app.refresh(); });
+        }
         Some(Reading { mail, format, scroll: 0, thread, thread_at, attachment_at: 0 })
-    }
-
-    /// `action` done to a mail in the background.
-    pub fn act(&mut self, id: MailId, action: Action) {
-        let gone = !matches!(action, Action::Seen(_) | Action::Star(_));
-        self.job({ let id = id.clone(); move |e| e.act(&id, action) }, move |app, r| {
-            if app.ok(r).is_none() { return; }
-            if app.reading.as_ref().is_some_and(|r| r.mail.envelope.id == id) {
-                if gone && app.tabs.at() > 0 { app.close_tab(); }
-                else if gone { app.reading = None; if app.focus != Focus::Compose { app.focus = Focus::Mails; } }
-                else if let (Some(r), Ok(m)) = (&mut app.reading, app.engine.open(&id, false)) { r.mail.envelope.flags = m.envelope.flags; }
-            }
-            if gone { app.tabs.forget(|k| k.mail().is_none_or(|e| e.id != id)); }
-            app.refresh();
-        });
-    }
-
-    /// The current mail deleted: asked first when it is for good.
-    pub fn delete(&mut self) {
-        let Some(id) = self.current().map(|e| e.id.clone()) else { return };
-        let in_trash = self.entries.iter().any(|e| matches!(e, Entry::Folder(f) if f.account == id.account && f.name == id.folder && f.kind == FolderKind::Trash));
-        if in_trash { self.popup = Some(Popup::Confirm { text: self.t("delete_for_good"), then: Command::Delete(id) }); } else { self.act(id, Action::Delete); }
-    }
-
-    /// The folders the current mail can go to.
-    pub fn choose_folder(&mut self) {
-        let Some(id) = self.current().map(|e| e.id.clone()) else { return };
-        let items = self.entries.iter().filter_map(|e| match e {
-            Entry::Folder(f) if f.account == id.account && f.name != id.folder => Some((f.label.clone(), Command::Move(id.clone(), f.name.clone()))),
-            _ => None,
-        }).collect();
-        self.popup = Some(Popup::Choose(Choice::new(&self.t("move_to"), items)));
     }
 
     // Writing from a mail

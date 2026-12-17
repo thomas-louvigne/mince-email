@@ -1,5 +1,7 @@
 //! The IMAP spoken over a real connection, to a small server written here.
 
+mod web;
+
 use super::*;
 use mince_core::account::Server as Address;
 use std::collections::BTreeSet;
@@ -55,17 +57,22 @@ impl Host {
                         write!(out, ")\r\n")?;
                     } else { write!(out, "* {} FETCH (UID {uid} FLAGS ({}))\r\n", n + 1, flags.iter().cloned().collect::<Vec<_>>().join(" "))?; }
                 },
-                ["UID", "STORE", uid, how, flag] => {
+                ["CREATE", ..] => { folders.insert(quoted(0), Mails::new()); }
+                ["RENAME", ..] => { let mails = folders.remove(&quoted(0)).unwrap(); folders.insert(quoted(1), mails); }
+                ["DELETE", ..] => { folders.remove(&quoted(0)).unwrap(); }
+                ["UNSUBSCRIBE", ..] => {}
+                ["SUBSCRIBE", ..] => { write!(out, "{tag} NO not here\r\n")?; continue; }
+                ["UID", "STORE", uids, how, flag] => for uid in uids.split(',') {
                     let flags = &mut folders.get_mut(&folder).unwrap().get_mut(&uid.parse().unwrap()).unwrap().0;
                     let flag = flag.trim_matches(['(', ')']);
                     if how.starts_with('+') { flags.insert(flag.into()); } else { flags.remove(flag); }
-                }
-                ["UID", how @ ("MOVE" | "COPY"), uid, ..] => {
+                },
+                ["UID", how @ ("MOVE" | "COPY"), uids, ..] => for uid in uids.split(',') {
                     let uid = uid.parse().unwrap();
                     let mail = folders[&folder][&uid].clone();
                     if *how == "MOVE" { folders.get_mut(&folder).unwrap().remove(&uid); }
                     folders.get_mut(&quoted(0)).unwrap().insert(uid + 100, mail);
-                }
+                },
                 ["UID", "EXPUNGE", uid] => { folders.get_mut(&folder).unwrap().remove(&uid.parse().unwrap()); }
                 ["APPEND", ..] => {
                     let size: usize = command.rsplit('{').next().unwrap().trim_end_matches('}').parse().unwrap();
@@ -113,11 +120,13 @@ fn folders_and_mails_are_read() {
 fn flags_moves_and_deletions() {
     let (host, account) = host("UIDPLUS MOVE IDLE");
     let mut s = Network.server(&account, "secret").unwrap();
-    s.set_flag("INBOX", 7, Flag::Seen, true).unwrap();
-    s.set_flag("INBOX", 7, Flag::Starred, false).unwrap();
+    s.set_flag("INBOX", &[7], Flag::Seen, true).unwrap();
+    s.set_flag("INBOX", &[7], Flag::Starred, false).unwrap();
     assert_eq!(s.state("INBOX").unwrap().flags[&7], Flags { seen: true, answered: true, ..Flags::default() });
-    s.move_to("INBOX", 7, "My trash").unwrap();
-    s.delete("My trash", 107).unwrap();
+    s.judge("INBOX", &[7], false).unwrap();
+    assert!(host.was_told("UID STORE 7 -FLAGS ($Junk)") && host.was_told("UID STORE 7 +FLAGS ($NotJunk)"));
+    s.move_to("INBOX", &[7], "My trash").unwrap();
+    s.delete("My trash", &[107]).unwrap();
     s.append("My trash", b"Subject: c\r\n\r\nx").unwrap();
     assert_eq!((host.uids("INBOX"), host.uids("My trash")), (vec![3], vec![1]));
     assert!(s.state("My trash").unwrap().flags[&1].seen);
@@ -126,10 +135,26 @@ fn flags_moves_and_deletions() {
 }
 
 #[test]
+fn several_copied_to_a_new_folder() {
+    let (host, account) = host("UIDPLUS MOVE");
+    let mut s = Network.server(&account, "secret").unwrap();
+    s.create(None, "&AMk-t&AOk- 2026").unwrap();
+    s.create(Some("&AMk-t&AOk- 2026"), "May").unwrap();
+    assert!(host.uids("&AMk-t&AOk- 2026/May").is_empty());
+    s.rename("&AMk-t&AOk- 2026/May", "June").unwrap();
+    s.remove("June").unwrap();
+    assert!(!host.folders.lock().unwrap().keys().any(|f| f.contains("June") || f.contains("May")));
+    s.set_flag("INBOX", &[3, 7], Flag::Starred, true).unwrap();
+    s.copy("INBOX", &[3, 7], "&AMk-t&AOk- 2026").unwrap();
+    assert_eq!((host.uids("&AMk-t&AOk- 2026"), host.uids("INBOX")), (vec![103, 107], vec![3, 7]));
+    assert!(s.state("INBOX").unwrap().flags.values().all(|f| f.starred));
+}
+
+#[test]
 fn a_server_of_old() {
     let (host, account) = host("");
     let mut s = Network.server(&account, "secret").unwrap();
-    s.move_to("INBOX", 3, "My trash").unwrap();
+    s.move_to("INBOX", &[3], "My trash").unwrap();
     // Copied, then marked deleted: nothing of others is expunged, and it is seen as gone
     assert!(!host.was_told("EXPUNGE") && !host.was_told("UID EXPUNGE") && !host.was_told("UID MOVE"));
     assert_eq!(host.uids("My trash"), [103]);

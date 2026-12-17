@@ -11,7 +11,10 @@ lisent comme n'importe quel mail.
 - *Tes mails en fichiers* : les brouillons, les mails envoyés, les mails gardés et ceux du dernier mois sont des fichiers org-mode ou Markdown, dans un dossier que tu synchronises comme tu veux.
 - *Tes raccourcis* : profil classique, emacs ou vi, chaque raccourci se change dans l'interface ou dans un fichier YAML.
 - *Ton apparence* : six thèmes, des couleurs qui se changent dans l'interface ou dans un fichier CSS, deux ou trois colonnes, des cadres que tu places où tu veux, des mails dans des onglets.
-- Conversations, pièces jointes, notifications, recherche dans le texte des mails.
+- *Un tri rapide* : une touche par action, sur un ou plusieurs mails, et tout s'annule, même un envoi.
+- *Des tags*, qui sont des dossiers IMAP : un mail peut en avoir plusieurs.
+- *Contacts* : les carnets d'un serveur CardDAV (Infomaniak, Fastmail, iCloud, Nextcloud…), lus et modifiés dans leur onglet.
+- Conversations, pièces jointes, notifications, recherche avec des filtres (=de:paul facture date:2023=).
 - Français et anglais ; une langue est un seul fichier YAML.
 
 * État

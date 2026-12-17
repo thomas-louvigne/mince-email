@@ -13,6 +13,7 @@ pub(super) const APP: Pairs = &[
     ("toggle_beside", &["F8"]),
     ("next_region", &["F6"]),
     ("previous_region", &["shift+F6"]),
+    ("open_contacts", &["F9"]),
     ("open_settings", &["ctrl+,"]),
     ("show_shortcuts", &["F1"]),
     ("close", &["ctrl+w"]),
@@ -24,7 +25,22 @@ pub(super) const COMPOSE: Pairs = &[
     ("save_draft", &["ctrl+s"]),
     ("attach", &["ctrl+shift+a"]),
     ("toggle_html", &["ctrl+shift+h"]),
+    ("insert_image", &["ctrl+alt+i"]),
+    ("show_copies", &["ctrl+shift+b"]),
     ("toggle_format", &["ctrl+shift+m"]),
+];
+
+pub(super) const CONTACTS: Pairs = &[
+    ("next_contact", &["j", "ArrowDown"]),
+    ("previous_contact", &["k", "ArrowUp"]),
+    ("first_contact", &["g g", "Home"]),
+    ("last_contact", &["shift+g", "End"]),
+    ("find_contact", &["/"]),
+    ("write_to_contact", &["Enter"]),
+    ("new_contact", &["o"]),
+    ("edit_contact", &["e"]),
+    ("delete_contact", &["d d", "Delete"]),
+    ("contact_server", &["c"]),
 ];
 
 pub(super) const MAIL: Pairs = &[
@@ -41,8 +57,16 @@ pub(super) const MAIL: Pairs = &[
     ("reply_all", &["g r"]),
     ("forward", &["f"]),
     ("delete_mail", &["d d", "Delete"]),
-    ("archive", &["a"]),
+    ("archive", &["e", "a"]),
     ("move_mail", &["s"]),
+    ("tag_mail", &["shift+l"]),
+    ("not_spam", &["!"]),
+    ("spam", &["shift+j"]),
+    ("new_folder", &["shift+m"]),
+    ("folder_menu", &["shift+F10"]),
+    ("select_mail", &["x"]),
+    ("select_all_mails", &["ctrl+a"]),
+    ("undo_mail", &["u", "ctrl+z"]),
     ("toggle_read", &["shift+n"]),
     ("toggle_star", &["shift+f"]),
     ("save_as_file", &["shift+c"]),

@@ -328,6 +328,24 @@ pub fn emphasis_marks(action: EditorAction, format: crate::Format) -> Option<(&'
     })
 }
 
+/// The lines of `start..end` made the items of a list, or no longer when they are. Returns
+/// the range to replace, its new text and the new selection.
+pub fn toggle_list(chars: &[char], start: usize, end: usize) -> (usize, usize, String, usize, usize) {
+    // A selection ending at the start of a line leaves that line out
+    let last = if end > start && chars[end - 1] == '\n' { end - 1 } else { end };
+    let (a, b) = (line_bounds(chars, start).0, line_bounds(chars, last).1);
+    let text: String = chars[a..b].iter().collect();
+    let items = text.lines().filter(|l| !l.trim().is_empty()).all(|l| l.trim_start().starts_with("- ")) && !text.trim().is_empty();
+    let with = text.split('\n').map(|l| {
+        let indent = l.len() - l.trim_start().len();
+        if items { format!("{}{}", &l[..indent], l[indent..].strip_prefix("- ").unwrap_or(&l[indent..])) }
+        else if l.trim().is_empty() && text.contains('\n') || l.trim_start().starts_with("- ") { l.to_string() }
+        else { format!("{}- {}", &l[..indent], &l[indent..]) }
+    }).collect::<Vec<_>>().join("\n");
+    let end = a + with.chars().count();
+    (a, b, with, a, end)
+}
+
 /// The lines of `start..end` made a quote (org-mode's `#+begin_quote` block, Markdown's `> `),
 /// or no longer one when they are. Returns the range to replace, its new text and the new selection.
 pub fn toggle_quote(chars: &[char], start: usize, end: usize, format: crate::Format) -> (usize, usize, String, usize, usize) {

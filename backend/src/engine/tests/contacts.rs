@@ -1,0 +1,110 @@
+//! The contacts, with a server of address books in memory.
+
+use super::*;
+use mince_core::contact::{CardServer, Contact, ContactId, Typed};
+
+const ANN: &str = "/books/me/main/ann.vcf";
+
+fn card(name: &str, more: &str) -> String { format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{name}\r\nN:{name};;;;\r\nFN:{name}\r\n{more}END:VCARD\r\n") }
+
+fn put(b: &Bench, href: &str, card: String) { let mut w = b.fake.world(); let n = w.cards.get(href).map_or(1, |(n, _)| n + 1); w.cards.insert(href.into(), (n, card)); }
+
+fn server() -> CardServer { CardServer::typed("dav.org", "me") }
+
+fn connected() -> Bench {
+    let b = bench();
+    put(&b, ANN, card("Ann", "EMAIL:ann@x.org\r\nX-KEPT:1\r\n"));
+    put(&b, "/books/me/team/zoe.vcf", card("Zoé", ""));
+    assert_eq!(b.engine.connect_contacts(server(), "secret"), Ok(2));
+    b
+}
+
+fn names(b: &Bench) -> Vec<String> { b.engine.contacts().unwrap().all.iter().map(|c| c.shown().to_string()).collect() }
+
+fn id(b: &Bench, name: &str) -> ContactId { b.engine.contacts().unwrap().all.into_iter().find(|c: &Contact| c.name == name).unwrap().id }
+
+fn typed(first: &str) -> Typed { Typed { first: first.into(), emails: "new@x.org".into(), ..Typed::default() } }
+
+#[test]
+fn connected_only_once_it_works() {
+    let b = bench();
+    assert!(b.engine.contacts().unwrap().all.is_empty() && b.engine.sync_contacts().is_ok());
+    assert!(matches!(b.engine.connect_contacts(server(), "wrong"), Err(Error::Login(_))));
+    assert_eq!(b.engine.connect_contacts(server(), ""), Err(Error::NoPassword));
+    assert_eq!(b.engine.connect_contacts(CardServer::typed("http://dav.org", "me"), "secret"), Err(Error::Config("error_contacts_not_encrypted")));
+    assert!(!b.engine.settings().contacts.is_set());
+    let b = connected();
+    assert_eq!(names(&b), ["Ann", "Zoé"]);
+    assert_eq!(b.engine.contacts().unwrap().writable().len(), 1);
+    let text = std::fs::read_to_string(b.engine.paths.config.join("settings.yaml")).unwrap();
+    assert!(text.contains("https://dav.org") && !text.contains("secret"));
+    // The password known is kept; forgotten with the server, whose cards stay
+    assert_eq!(b.engine.connect_contacts(server(), ""), Ok(2));
+    assert_eq!(b.engine.connect_contacts(CardServer::default(), ""), Ok(0));
+    assert!(names(&b).is_empty() && b.fake.world().cards.len() == 2);
+    assert_eq!(b.engine.connect_contacts(server(), ""), Err(Error::NoPassword));
+}
+
+#[test]
+fn followed_both_ways() {
+    let b = connected();
+    let made = b.engine.save_contact(None, "", &typed("Bob")).unwrap();
+    assert!(made.href.starts_with("https://dav.org/books/me/main/") && names(&b) == ["Ann", "Bob", "Zoé"]);
+    b.engine.save_contact(Some(&id(&b, "Ann")), "", &typed("Anna")).unwrap();
+    assert!(b.fake.world().cards[ANN].1.contains("X-KEPT:1") && b.fake.world().cards[ANN].1.contains("new@x.org"));
+    b.engine.delete_contact(&made).unwrap();
+    assert_eq!((names(&b), b.fake.world().cards.len()), (vec!["Anna".to_string(), "Zoé".into()], 2));
+    // Changed, added and deleted by another program
+    put(&b, ANN, card("Annie", ""));
+    put(&b, "/books/me/main/d.vcf", card("Dan", ""));
+    b.fake.world().cards.remove("/books/me/team/zoe.vcf");
+    b.engine.sync_all();
+    assert_eq!(names(&b), ["Annie", "Dan"]);
+}
+
+#[test]
+fn what_another_program_changed_is_not_written_over() {
+    let b = connected();
+    let ann = id(&b, "Ann");
+    put(&b, ANN, card("Annie", ""));
+    let changed = Err(Error::Config("error_contact_changed"));
+    assert_eq!(b.engine.save_contact(Some(&ann), "", &typed("X")), changed);
+    // Brought up to date by then: the change can be done again
+    assert_eq!(names(&b), ["Annie", "Zoé"]);
+    put(&b, ANN, card("Anouk", ""));
+    assert_eq!(b.engine.delete_contact(&ann), Err(Error::Config("error_contact_changed")));
+    b.engine.delete_contact(&ann).unwrap();
+    assert_eq!(b.engine.delete_contact(&ann), Err(Error::NotFound));
+    for r in [b.engine.delete_contact(&id(&b, "Zoé")), b.engine.save_contact(Some(&id(&b, "Zoé")), "", &typed("X")).map(|_| ()), b.engine.save_contact(None, "https://dav.org/books/me/team/", &typed("X")).map(|_| ())] { assert_eq!(r, Err(Error::Config("error_book_locked"))); }
+    assert_eq!(b.engine.save_contact(None, "", &Typed::default()), Err(Error::Config("error_contact_empty")));
+}
+
+#[test]
+fn a_failure_keeps_what_is_known() {
+    let b = connected();
+    b.fake.world().down = true;
+    assert!(matches!(b.engine.sync_contacts(), Err(Error::Network(_))));
+    assert!(matches!(b.engine.save_contact(None, "", &typed("X")), Err(Error::Network(_))));
+    assert_eq!(names(&b), ["Ann", "Zoé"]);
+    b.events.try_iter().for_each(drop);
+    b.fake.world().down = false;
+    b.engine.watch_contacts();
+    assert_eq!(b.events.recv_timeout(std::time::Duration::from_secs(5)), Ok(Event::Contacts));
+}
+
+#[test]
+fn found_with_the_login_of_the_mails() {
+    let b = bench();
+    put(&b, ANN, card("Ann", ""));
+    // Its provider is not known: nothing found is no failure
+    assert_eq!(b.engine.find_contacts(None), Ok(None));
+    b.fake.world().pages.insert("https://imap.y.org".into(), "https://dav.org/".into());
+    b.engine.save_account(None, Account { name: "home".into(), login: "me".into(), ..Account::guess("me@y.org") }, "secret").unwrap();
+    assert_eq!(b.engine.find_contacts(Some("work")), Ok(None));
+    assert_eq!(b.engine.find_contacts(Some("home")), Ok(Some(1)));
+    assert_eq!((names(&b), b.engine.find_contacts(None)), (vec!["Ann".to_string()], Ok(None)));
+    // Elsewhere it is told
+    let b = bench();
+    b.engine.save_account(None, Account { name: "ch".into(), ..Account::guess("me@ik.me") }, "secret").unwrap();
+    assert!(matches!(b.engine.find_contacts(Some("ch")), Err(Error::Login(_))) && !b.engine.settings().contacts.is_set());
+}

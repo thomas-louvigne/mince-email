@@ -3,30 +3,65 @@
 const copy = x => JSON.parse(JSON.stringify(x));
 const place = id => ANSWERS.mails.findIndex(m => m.id.uid === id.uid && m.id.folder === id.folder);
 let drafts = [];
+const done = [];
+let cards = { server: { url: '', login: '' }, books: [], all: [] };
+const contact = ([first, last, organization, emails, phones, note], i) => ({
+    id: { book: 'b1', href: `c${i}` }, name: `${first} ${last}`.trim(), first, last, organization, birthday: '', note, addresses: i ? [] : [{ kind: 'home', value: '12 rue des Lilas\n69001 Lyon' }],
+    emails: emails.map((value, n) => ({ kind: n ? 'work' : 'home', value })), phones: phones.map(value => ({ kind: 'cell', value })),
+});
+const CARDS = [
+    ['Anaïs', 'Gautier', 'Atelier Kerven', ['anais@example.org', 'a.gautier@kerven.example'], ['+33 6 12 34 56 78'], 'Planning de janvier à confirmer.'],
+    ['Inès', 'Marchal', '', ['ines@example.org'], [], ''], ['Jonas', 'Petit', 'Vélos solidaires', ['jonas@velos.example'], ['01 23 45 67 89'], ''], ['', '', 'Mairie', [], ['04 00 00 00 00'], ''],
+];
 window.asked = [];
 const COMMANDS = {
     setup: () => ANSWERS.setup,
     folders: () => ANSWERS.folders,
-    mails: ({ source }) => source === 'Drafts' ? [] : source === 'Starred' ? ANSWERS.mails.filter(m => m.flags.starred) : source.Folder ? ANSWERS.mails.filter(m => m.id.account === source.Folder.account) : ANSWERS.mails,
+    mails: ({ source }) => source === 'Drafts' ? [] : source === 'Starred' ? ANSWERS.mails.filter(m => m.flags.starred) : source.Folder ? ANSWERS.mails.filter(m => m.id.account === source.Folder.account && (m.id.folder === 'Indésirables') === (source.Folder.name === 'Indésirables')) : ANSWERS.mails.filter(m => m.id.folder !== 'Indésirables'),
     drafts: () => drafts,
     read: ({ id }) => ({ ...(ANSWERS.read[place(id)] ?? ANSWERS.read[0]), mail: { ...(ANSWERS.read[place(id)] ?? ANSWERS.read[0]).mail, envelope: ANSWERS.mails[place(id)] } }),
-    act: ({ id, action }) => {
-        const mail = ANSWERS.mails[place(id)];
-        if (action.Seen !== undefined) mail.flags.seen = action.Seen;
-        else if (action.Star !== undefined) mail.flags.starred = action.Star;
-        else ANSWERS.mails.splice(place(id), 1);
+    act: ({ ids, action }) => {
+        done.push(copy(ANSWERS.mails));
+        for (const id of ids) {
+            const mail = ANSWERS.mails[place(id)];
+            if (action.Seen !== undefined) mail.flags.seen = action.Seen;
+            else if (action.Star !== undefined) mail.flags.starred = action.Star;
+            else if (action.Tag) mail.tags = [...mail.tags.filter(t => t !== action.Tag[0]), ...(action.Tag[1] ? [action.Tag[0]] : [])];
+            else ANSWERS.mails.splice(place(id), 1);
+        }
+        return true;
     },
+    mark_read: ({ id }) => { ANSWERS.mails[place(id)].flags.seen = true; },
+    undo: () => { if (!done.length) return null; ANSWERS.mails = done.pop(); return 'undone'; },
     reply: () => ANSWERS.reply,
     new_draft: () => ANSWERS.new_draft,
-    attach: () => ['/tmp/note.txt'],
+    attach: () => [ANSWERS.image ? '/tmp/pic.png' : '/tmp/note.txt'],
     save_draft: ({ draft }) => { drafts = [{ file: 'one.org', draft }]; return 'one.org'; },
-    send: () => { if (window.refuse) throw { key: 'error_network', detail: 'down' }; drafts = []; },
+    send: () => { if (window.refuse) throw { key: 'error_network', detail: 'down' }; if (window.takeBack) return false; drafts = []; return true; },
     set_settings: ({ settings }) => { ANSWERS.setup.settings = settings; },
     set_keybindings: ({ keybindings }) => { ANSWERS.setup.keybindings = keybindings; },
     set_theme: ({ css }) => { ANSWERS.setup.theme = css; },
     edit_file: () => '/tmp/settings.yaml',
     reload: () => { const changed = !!ANSWERS.reloaded; ANSWERS.reloaded = false; return changed; },
     suggest_account: ({ email }) => ({ sure: !email.includes('unknown'), account: { ...ANSWERS.setup.accounts[0], ...ANSWERS.account, name: email, email, imap: { host: 'imap.found.org', port: 993, security: 'tls' }, smtp: { host: 'smtp.found.org', port: 587, security: 'starttls' } } }),
+    create_folder: ({ account, name }) => { ANSWERS.folders.push({ account, name, label: name, kind: 'other', unread: 0 }); },
+    rename_folder: ({ account, name, new: to }) => { const f = ANSWERS.folders.find(f => f.account === account && f.name === name); f.name = f.label = name.replace(/[^/]*$/, to); return f.name; },
+    delete_folder: ({ account, name }) => { ANSWERS.folders = ANSWERS.folders.filter(f => f.account !== account || f.name !== name); },
+    find_contacts: () => { if (window.noContacts) throw { key: 'error_login', detail: '' }; return null; },
+    contacts: () => cards,
+    connect_contacts: ({ server, password }) => {
+        if (!server.url) cards = { server, books: [], all: [] };
+        else if (password !== 'secret') throw { key: 'error_login', detail: '' };
+        else cards = { server, books: [{ url: 'b1', name: 'Perso', writable: true }, { url: 'b2', name: 'Équipe', writable: true }], all: CARDS.map(contact) };
+        ANSWERS.setup.settings.contacts = server;
+        return cards.all.length;
+    },
+    save_contact: ({ id, book, typed }) => {
+        const saved = { ...contact([typed.first, typed.last, typed.organization, typed.emails.split(', ').filter(e => e), typed.phones.split(', ').filter(p => p), typed.note], 9), id: id ?? { book, href: 'new' } };
+        cards.all = [...cards.all.filter(c => c.id.href !== saved.id.href), saved].sort((a, b) => (a.name || a.organization).localeCompare(b.name || b.organization));
+        return saved.id;
+    },
+    delete_contact: ({ id }) => { cards.all = cards.all.filter(c => c.id.href !== id.href); },
     save_account: ({ account, password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; ANSWERS.setup.accounts.push(account); },
 };
 window.__TAURI__ = {

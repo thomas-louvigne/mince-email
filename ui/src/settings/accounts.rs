@@ -31,7 +31,7 @@ pub fn Accounts() -> impl IntoView {
     }).collect_view();
     move || match form.get() {
         Some(was) => view! { <Form was=was close=move || form.set(None)/> }.into_any(),
-        None => view! { {list()} <button class="main" on:click=move |_| form.set(Some(None))>{icon("add")}{ctx.t("account_add")}</button> }.into_any(),
+        None => view! { {list()} <button class="main" on:click=move |_| form.set(Some(None))>{icon("add")}{ctx.t("account_add")}</button> <super::contacts::Server/> }.into_any(),
     }
 }
 
@@ -84,7 +84,9 @@ fn Form(was: Option<Account>, close: impl Fn() + Copy + Send + Sync + 'static) -
             if new { ctx.succeed(ctx.with_values("account_added", &[("name", &name)])); } else { ctx.say(ctx.t("account_saved")); }
             close();
             ctx.load_setup().await?;
-            ctx.refresh().await
+            ctx.refresh().await?;
+            if new && ctx.find_contacts(Some(name.clone())).await.is_err() { ctx.say(ctx.with_values("account_added_no_contacts", &[("name", &name)])); }
+            Ok(())
         });
     };
     view! {

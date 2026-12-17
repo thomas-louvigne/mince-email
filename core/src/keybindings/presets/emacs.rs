@@ -14,6 +14,7 @@ pub(super) const APP: Pairs = &[
     ("toggle_beside", &["F8"]),
     ("next_region", &["ctrl+x o", "F6"]),
     ("previous_region", &["shift+F6"]),
+    ("open_contacts", &["ctrl+c b", "F9"]),
     ("open_settings", &["ctrl+c ,"]),
     ("show_shortcuts", &["F1", "ctrl+h b"]),
     ("close", &["ctrl+x k"]),
@@ -26,7 +27,22 @@ pub(super) const COMPOSE: Pairs = &[
     ("save_draft", &["ctrl+x ctrl+s"]),
     ("attach", &["ctrl+c ctrl+a"]),
     ("toggle_html", &["ctrl+c h"]),
+    ("insert_image", &["ctrl+c i"]),
+    ("show_copies", &["ctrl+c c"]),
     ("toggle_format", &["ctrl+c m"]),
+];
+
+pub(super) const CONTACTS: Pairs = &[
+    ("next_contact", &["n", "ctrl+n", "ArrowDown"]),
+    ("previous_contact", &["p", "ctrl+p", "ArrowUp"]),
+    ("first_contact", &["shift+alt+<", "alt+<", "Home"]),
+    ("last_contact", &["shift+alt+>", "alt+>", "End"]),
+    ("find_contact", &["s", "ctrl+s"]),
+    ("write_to_contact", &["Enter"]),
+    ("new_contact", &["a"]),
+    ("edit_contact", &["e"]),
+    ("delete_contact", &["d", "Delete"]),
+    ("contact_server", &["c"]),
 ];
 
 pub(super) const MAIL: Pairs = &[
@@ -43,12 +59,20 @@ pub(super) const MAIL: Pairs = &[
     ("reply_all", &["shift+w"]),
     ("forward", &["shift+f"]),
     ("delete_mail", &["d", "Delete"]),
-    ("archive", &["r"]),
+    ("archive", &["e", "r"]),
     ("move_mail", &["m"]),
+    ("tag_mail", &["l"]),
+    ("not_spam", &["!"]),
+    ("spam", &["shift+j"]),
+    ("new_folder", &["shift+m"]),
+    ("folder_menu", &["shift+F10"]),
+    ("select_mail", &["x"]),
+    ("select_all_mails", &["ctrl+x h"]),
+    ("undo_mail", &["ctrl+/", "ctrl+x u"]),
     ("toggle_read", &["u"]),
     ("toggle_star", &["shift+=", "+"]),
     ("save_as_file", &["w"]),
-    ("save_attachments", &["e"]),
+    ("save_attachments", &["shift+e"]),
     ("load_images", &["i"]),
 ];
 
@@ -121,6 +145,7 @@ pub(super) const EDITOR: Pairs = &[
     ("underline", &["ctrl+c ctrl+x ctrl+f _", "ctrl+c ctrl+x ctrl+f shift+_"]),
     ("strikethrough", &["ctrl+c ctrl+x ctrl+f +", "ctrl+c ctrl+x ctrl+f shift++"]),
     ("comment", &["alt+;", "shift+alt+;"]),
+    ("bullet_list", &["ctrl+c -"]),
     ("promote_subtree", &["shift+alt+ArrowLeft"]),
     ("demote_subtree", &["shift+alt+ArrowRight"]),
     ("move_line_up", &["alt+ArrowUp"]),

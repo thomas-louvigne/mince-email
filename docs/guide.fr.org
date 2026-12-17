@@ -41,11 +41,17 @@ ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 | ~Espace~          | replier ou déplier sa conversation            |
 | ~Ctrl+R~          | répondre, ~Ctrl+Maj+R~ à tous                 |
 | ~Ctrl+L~          | transférer                                    |
-| ~a~ ~m~ ~Suppr~   | archiver, déplacer, supprimer                 |
+| ~e~ ~m~ ~Suppr~   | archiver, déplacer, supprimer                 |
+| ~l~               | mettre ou enlever un tag                      |
+| ~Maj+M~           | créer un dossier, dans un autre ou non        |
+| ~Maj+F10~         | menu du dossier : nouveau, renommer, supprimer |
+| ~Maj+J~ ~!~       | spam, pas un spam                             |
 | ~r~ ~s~           | lu ou non lu, étoile                          |
+| ~x~ ~Ctrl+A~      | sélectionner ce mail, ou tous                 |
+| ~Ctrl+Z~          | annuler                                       |
 | ~Ctrl+S~          | le garder en fichier org-mode ou Markdown     |
 | ~Ctrl+Maj+S~      | enregistrer ses pièces jointes (téléchargements) |
-| ~Ctrl+Maj+F~      | chercher dans le texte des mails              |
+| ~Ctrl+Maj+F~      | chercher dans les mails                       |
 
 En trois colonnes, le mail se lit à côté de la liste ; en deux, il prend sa place, et
 ~Échap~ y revient.
@@ -54,7 +60,61 @@ Aucun script ne s'exécute. Les images distantes sont bloquées, car elles disen
 l'expéditeur que tu as lu le mail : ~i~ affiche celles du mail ouvert, et une
 préférence les affiche toujours. Le terminal montre les mails en texte.
 
-Supprimer met le mail à la corbeille ; supprimer depuis la corbeille est définitif.
+Supprimer met le mail à la corbeille ; supprimer depuis la corbeille est définitif, et
+demandé avant.
+
+** Trier
+
+Sélectionne plusieurs mails avec ~x~, un clic sur leur station, ou ~Maj~ et un clic pour
+tous ceux entre les deux ; l'action suivante porte sur tous, et ~Échap~ n'en sélectionne
+plus aucun. Sans sélection, elle porte sur le mail du curseur. Une conversation repliée
+compte pour tous ses mails de la liste.
+
+Les mails se glissent aussi vers un dossier à la souris, dans la fenêtre et dans le
+terminal : tous ceux sélectionnés, ou celui sous la souris. Les dossiers qui ne peuvent pas
+les prendre sont estompés, et ~Échap~ lâche tout. Sur la corbeille ils sont supprimés, sur
+l'archive archivés.
+
+Un mail des indésirables revient dans la boîte de réception avec ~!~ ou le bouton au-dessus
+de son texte, et il est marqué comme n'étant pas un spam pour le serveur (=$NotJunk=).
+Beaucoup de serveurs en apprennent, aucun n'y est obligé : un expéditeur qui doit toujours
+passer s'autorise dans les réglages de ton fournisseur.
+
+La liste change tout de suite et le mail suivant s'affiche, pendant que le serveur suit.
+S'il refuse, les mails reviennent et c'est dit.
+
+~Ctrl+Z~ annule la dernière action, puis celle d'avant, jusqu'à cinquante, tant que tu
+n'as pas quitté. Un mail supprimé de la corbeille ne revient pas.
+
+** Tags
+
+Un tag est un dossier IMAP où le mail est /aussi/ : tes autres logiciels de mail y
+voient un dossier. ~l~ liste les tags du compte ; tape un nouveau nom pour en créer un,
+puis choisis le tag où le ranger, ou aucun (ou tape directement =Clients/Dupont=).
+Chacun de tes dossiers est un tag, sauf la boîte de réception, l'archive, les envoyés,
+les brouillons, les indésirables et la corbeille.
+
+Un clic droit sur un tag en crée un autre, le renomme ou le supprime. Supprimer un tag garde
+ses mails : ceux qui ne sont nulle part ailleurs vont dans l'archive. Un clic droit sur un mail
+permet de répondre, de mettre des tags, de le marquer comme spam ou de le supprimer.
+
+- Le mail est copié : sur la plupart des serveurs, il prend sa place une fois par tag. Gmail garde un seul mail avec plusieurs libellés.
+- Lu ou étoilé à un endroit, il l'est aussi aux autres.
+- Enlever un tag n'efface cette copie qu'une fois qu'une autre est confirmée par le serveur ; la dernière copie va plutôt à l'archive.
+- Archiver sort le mail de la boîte de réception et garde ses tags. Supprimer le sort aussi de ses tags ; une copie reste à la corbeille.
+- Les tags d'un mail sans =Message-ID= (rare) ne s'affichent pas sur lui ; il est quand même dans leurs dossiers.
+
+** Chercher
+
+~Ctrl+Maj+F~ cherche dans tous les dossiers de tous les comptes, sur cet ordinateur : tout
+s'y trouve une fois le premier téléchargement fini. Des filtres se mêlent aux mots :
+
+| =de:paul= =à:ann= =objet:facture=   | qui et quoi ; ="deux mots"= entre guillemets  |
+| =pj:oui= =lu:non= =suivi:oui=       | l'état du mail                                |
+| =tag:travail= =compte:perso=        | où il est                                     |
+| =date:2023-05= =après:2023= =avant:2024-02-14= | quand ; une année, un mois ou un jour |
+
+Les noms anglais marchent aussi : =from:=, =attachment:=, =before:=…
 
 * Écrire
 
@@ -63,11 +123,52 @@ choisis dans les préférences ; ~Ctrl+Maj+M~ en change pour ce mail. ~Ctrl+Maj+
 (accompagné du texte, pour qui ne lit pas le HTML) et le texte seul. ~Ctrl+Maj+A~
 joint un fichier, ~Ctrl+Entrée~ envoie.
 
+Seul /À/ s'affiche au début : le bouton à côté, ou ~Ctrl+Maj+B~, ajoute Cc et Cci. La barre
+au-dessus du texte met en gras, en italique, en liste, en citation ou en lien, et insère une
+image (~Ctrl+Alt+I~), envoyée dans le mail.
+
+Ouvrir un mail de la liste met celui en cours d'écriture dans les brouillons.
+
+Un mail part dix secondes après l'envoi : jusque-là, ~Ctrl+Z~ ou le bouton du message le
+reprend. Le délai est une préférence ; 0 envoie tout de suite. Quitter envoie ce qui
+attend encore ; un mail qui n'a pas pu partir reste dans les brouillons.
+
 Ce que tu écris est enregistré toutes les dix secondes dans les brouillons. Un mail
 qui n'a pas pu partir revient à l'écran.
 
 Une signature est un fichier de =signatures/=, dans le dossier synchronisé ; son nom
 se met dans le compte.
+
+* Contacts
+
+~F9~ ouvre le carnet d'adresses, dans son onglet. C'est celui d'un serveur CardDAV, le
+protocole que parlent presque tous les fournisseurs. L'adresse et le mot de passe de tes mails
+sont essayés d'abord, à l'ajout d'un compte et à l'ouverture des contacts : chez Infomaniak,
+Fastmail et iCloud, sinon sur le serveur de tes mails lui-même. S'ils ne marchent pas, donne
+le serveur, un identifiant et un mot de passe dans les préférences, sous /Comptes/.
+
+| Infomaniak   | =sync.infomaniak.com=, ton identifiant (du type =AB12345=, pas ton adresse)   |
+| Fastmail     | =carddav.fastmail.com=, ton adresse, un mot de passe d'application             |
+| iCloud       | =contacts.icloud.com=, ton adresse Apple, un mot de passe d'application        |
+| Nextcloud    | =https://ton.serveur/remote.php/dav=                                           |
+
+Chez Infomaniak, un compte avec la double authentification demande un mot de passe
+d'application, créé sur [[https://config.infomaniak.com][config.infomaniak.com]] (synchronisation manuelle). Google n'accepte
+pas les mots de passe pour ses contacts : ça ne marche pas. Le mot de passe va dans le
+trousseau du système.
+
+| ~Haut~ ~Bas~ | un autre contact                                          |
+| ~/~          | en chercher un, par n'importe quel mot ou son numéro      |
+| ~Entrée~     | lui écrire                                                |
+| ~n~ ~e~ ~Suppr~ | un nouveau, le modifier, le supprimer                  |
+| ~F5~         | mettre les contacts à jour maintenant                     |
+| ~c~          | le serveur ; une adresse vide le déconnecte               |
+
+Tous les carnets du serveur sont affichés. Les contacts se lisent sans réseau ; pour en
+modifier un, il faut que le serveur réponde. Ce que d'autres logiciels ont changé arrive
+en cinq minutes au plus ; si un contact a été modifié ailleurs entre-temps, ta modification
+est refusée plutôt qu'écrite par-dessus l'autre. Les photos et les autres champs qui ne
+sont pas affichés restent dans le contact.
 
 * Le dossier synchronisé
 
@@ -115,11 +216,11 @@ base: emacs
 app:
   compose: ["ctrl+x m", "F2"]
 mail:
-  archive: ["e"]
+  archive: ["y"]
   toggle_star: []        # aucun raccourci
 #+end_src
 
-Les tables sont =app= (partout), =mail= (liste et lecture), =compose= (le mail en cours),
+Les tables sont =app= (partout), =mail= (liste et lecture), =contacts= (leur onglet), =compose= (le mail en cours),
 =editor= (son texte) et =vi= (mode normal). Les touches d'une suite sont séparées par une
 espace. Les touches portent les noms que leur donnent les navigateurs :
 =ArrowDown=, =Enter=, =space=, =F5=.

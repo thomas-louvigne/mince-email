@@ -35,6 +35,7 @@ fn start(window: bool) -> Result<(), Box<dyn std::error::Error>> {
     let (tx, events) = std::sync::mpsc::channel();
     let engine = Engine::new(paths, Box::new(Keyring), Box::new(Network), tx)?;
     for a in engine.accounts() { engine.watch(&a.name); }
+    engine.watch_contacts();
     if window { window::run(engine, events)?; } else { tui::run(engine, events)?; }
     Ok(())
 }

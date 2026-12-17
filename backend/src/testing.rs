@@ -1,10 +1,12 @@
 //! Messages and a mail server made up for the tests.
 
 use crate::secrets::Secrets;
-use crate::server::{Connect, Flag, RemoteFolder, RemoteState, Server};
+use crate::server::{Answer, Connect, Request, Flag, RemoteFolder, RemoteState, Server};
 use crate::{Error, Result};
 use mince_core::account::Account;
 use mince_core::mail::{Flags, MailId};
+mod dav;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,6 +35,10 @@ pub struct World {
     /// The web, and the servers that listen.
     pub pages: BTreeMap<String, String>,
     pub open: Vec<(String, u16)>,
+    /// The address books of `https://dav.org`.
+    pub cards: dav::Cards,
+    /// What the spam filter was told: the folder of the mails, and whether they are spam.
+    pub judged: Vec<(String, bool)>,
     /// The next connection fails.
     pub down: bool,
     /// How many messages were downloaded.
@@ -77,6 +83,14 @@ impl Connect for Fake {
 
     fn page(&self, url: &str) -> Option<String> { self.world().pages.get(url).cloned() }
 
+    fn web(&self, r: &Request) -> Result<Answer> {
+        let w = &mut *self.world();
+        if w.down { return Err(Error::Network("down".into())); }
+        // A page here is an address it was moved to
+        if let Some(to) = w.pages.get(r.url) { return Ok(Answer { status: 302, location: to.clone(), body: String::new() }); }
+        Ok(dav::ask(&mut w.cards, r))
+    }
+
     fn answers(&self, host: &str, port: u16) -> bool { self.world().open.iter().any(|(h, p)| h == host && *p == port) }
 }
 
@@ -98,23 +112,47 @@ impl Server for Fake {
         Ok(uids.iter().filter_map(|u| mails.get(u).map(|(_, raw)| (*u, raw.clone()))).collect())
     }
 
-    fn set_flag(&mut self, folder: &str, uid: u32, flag: Flag, on: bool) -> Result<()> {
+    fn set_flag(&mut self, folder: &str, uids: &[u32], flag: Flag, on: bool) -> Result<()> {
         let mut w = self.world();
-        let (flags, _) = w.folders.get_mut(folder).and_then(|f| f.get_mut(&uid)).ok_or(Error::NotFound)?;
-        flag.set(flags, on);
+        let mails = w.folders.get_mut(folder).ok_or(Error::NotFound)?;
+        for u in uids { if let Some((flags, _)) = mails.get_mut(u) { flag.set(flags, on); } }
         Ok(())
     }
 
-    fn move_to(&mut self, folder: &str, uid: u32, to: &str) -> Result<()> {
+    fn judge(&mut self, folder: &str, _: &[u32], spam: bool) -> Result<()> { self.world().judged.push((folder.into(), spam)); Ok(()) }
+
+    fn move_to(&mut self, folder: &str, uids: &[u32], to: &str) -> Result<()> {
+        self.copy(folder, uids, to)?;
+        self.delete(folder, uids)
+    }
+
+    fn copy(&mut self, folder: &str, uids: &[u32], to: &str) -> Result<()> {
         let mut w = self.world();
-        let (_, raw) = w.folders.get_mut(folder).and_then(|f| f.remove(&uid)).ok_or(Error::NotFound)?;
-        w.put(to, raw);
+        if !w.folders.contains_key(to) { return Err(Error::Server("no such folder".into())); }
+        let mails: Vec<_> = { let from = w.folders.get(folder).ok_or(Error::NotFound)?; uids.iter().filter_map(|u| from.get(u).cloned()).collect() };
+        for (flags, raw) in mails {
+            let uid = w.put(to, raw);
+            if let Some(m) = w.folders.get_mut(to).and_then(|f| f.get_mut(&uid)) { m.0 = flags; }
+        }
         Ok(())
     }
 
-    fn delete(&mut self, folder: &str, uid: u32) -> Result<()> {
-        self.world().folders.get_mut(folder).and_then(|f| f.remove(&uid)).map(|_| ()).ok_or(Error::NotFound)
+    fn delete(&mut self, folder: &str, uids: &[u32]) -> Result<()> {
+        self.world().folders.get_mut(folder).ok_or(Error::NotFound)?.retain(|u, _| !uids.contains(u));
+        Ok(())
     }
+
+    fn create(&mut self, parent: Option<&str>, name: &str) -> Result<()> { self.world().folders.insert(parent.map_or(name.into(), |p| format!("{p}.{name}")), BTreeMap::new()); Ok(()) }
+
+    fn rename(&mut self, folder: &str, to: &str) -> Result<()> {
+        let mut w = self.world();
+        let all = std::mem::take(&mut w.folders);
+        let new = |n: String| if n == folder || n.starts_with(&format!("{folder}.")) { format!("{to}{}", &n[folder.len()..]) } else { n };
+        w.folders = all.into_iter().map(|(n, mails)| (new(n), mails)).collect();
+        Ok(())
+    }
+
+    fn remove(&mut self, folder: &str) -> Result<()> { self.world().folders.remove(folder).map(|_| ()).ok_or(Error::NotFound) }
 
     fn append(&mut self, folder: &str, raw: &[u8]) -> Result<()> { self.world().put(folder, raw.to_vec()); Ok(()) }
 

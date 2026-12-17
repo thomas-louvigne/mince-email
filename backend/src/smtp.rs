@@ -7,6 +7,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::{SmtpTransport, Transport};
 use mince_core::account::{Account, Security};
 use mince_core::compose::Draft;
+use mince_core::html::escape;
 use mince_core::mail::Address;
 use std::path::Path;
 
@@ -20,29 +21,43 @@ pub fn message(draft: &Draft, account: &Account) -> Result<Message> {
     if let Some(last) = draft.references.last() {
         m = m.in_reply_to(format!("<{last}>")).references(draft.references.iter().map(|r| format!("<{r}>")).collect::<Vec<_>>().join(" "));
     }
-    let text = SinglePart::plain(draft.body.clone());
     let wrong = |e: lettre::error::Error| Error::Server(e.to_string());
-    if draft.attachments.is_empty() {
-        return if draft.html { m.multipart(MultiPart::alternative_plain_html(draft.body.clone(), draft.to_html())) } else { m.singlepart(text) }.map_err(wrong);
-    }
-    let mut mixed = if draft.html {
-        MultiPart::mixed().multipart(MultiPart::alternative_plain_html(draft.body.clone(), draft.to_html()))
-    } else {
-        MultiPart::mixed().singlepart(text)
-    };
-    for path in &draft.attachments { mixed = mixed.singlepart(attachment(Path::new(path))?); }
+    let (body, joined) = if draft.html { let (parts, joined) = with_images(draft)?; (Err(parts), joined) } else { (Ok(SinglePart::plain(draft.body.clone())), draft.attachments.iter().collect()) };
+    if joined.is_empty() { return match body { Ok(text) => m.singlepart(text), Err(parts) => m.multipart(parts) }.map_err(wrong); }
+    let mut mixed = match body { Ok(text) => MultiPart::mixed().singlepart(text), Err(parts) => MultiPart::mixed().multipart(parts) };
+    for path in joined { let (name, content, mime) = file(Path::new(path))?; mixed = mixed.singlepart(Attachment::new(name).body(content, mime)); }
     m.multipart(mixed).map_err(wrong)
 }
 
-fn attachment(path: &Path) -> Result<SinglePart> {
+/// The text and its HTML, with the images it shows inside; the other files joined.
+/// Only files the user joined are read: a text quoted from a stranger may name any.
+fn with_images(draft: &Draft) -> Result<(MultiPart, Vec<&String>)> {
+    let mut html = draft.to_html();
+    let (mut inside, mut joined) = (vec![], vec![]);
+    for path in &draft.attachments {
+        let shown = format!("<img src='{}'", escape(path));
+        if !html.contains(&shown) { joined.push(path); continue; }
+        let id = format!("image{}", inside.len() + 1);
+        html = html.replace(&shown, &format!("<img src='cid:{id}'"));
+        let (_, content, mime) = file(Path::new(path))?;
+        inside.push(Attachment::new_inline(id).body(content, mime));
+    }
+    if inside.is_empty() { return Ok((MultiPart::alternative_plain_html(draft.body.clone(), html), joined)); }
+    let related = inside.into_iter().fold(MultiPart::related().singlepart(SinglePart::html(html)), MultiPart::singlepart);
+    Ok((MultiPart::alternative().singlepart(SinglePart::plain(draft.body.clone())).multipart(related), joined))
+}
+
+/// A file to send: its name, what it holds and of which type.
+fn file(path: &Path) -> Result<(String, Vec<u8>, ContentType)> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let content = std::fs::read(path).map_err(|e| Error::Storage(format!("{} : {e}", path.display())))?;
     let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase().as_str() {
         "pdf" => "application/pdf", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif",
+        "svg" => "image/svg+xml", "webp" => "image/webp", "avif" => "image/avif", "bmp" => "image/bmp",
         "txt" | "org" | "md" => "text/plain", "html" => "text/html", "csv" => "text/csv", "zip" => "application/zip",
         _ => "application/octet-stream",
     };
-    Ok(Attachment::new(name).body(content, ContentType::parse(mime).unwrap_or(ContentType::TEXT_PLAIN)))
+    Ok((name, content, ContentType::parse(mime).unwrap_or(ContentType::TEXT_PLAIN)))
 }
 
 fn mailbox(a: &Address) -> Result<Mailbox> {
@@ -121,6 +136,26 @@ mod tests {
         }
         let gone = Draft { attachments: vec!["/no/such/file".into()], ..draft() };
         assert!(matches!(message(&gone, &account()), Err(Error::Storage(_))));
+    }
+
+    #[test]
+    fn images_inside_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).display().to_string();
+        for name in ["my pic.png", "other.png", "a.pdf"] { std::fs::write(path(name), name).unwrap(); }
+        let d = Draft { body: format!("See\n[[{}]]\n[[{}]]", path("my pic.png"), path("other.png")), attachments: vec![path("my pic.png"), path("a.pdf")], ..draft() };
+        let raw = message(&d, &account()).unwrap().formatted();
+        let html = parse::source_html(&raw).unwrap();
+        assert!(html.contains("<img src='cid:image1'") && !html.contains("my pic.png"), "{html}");
+        // Not joined by the user: not read
+        assert!(!html.contains("cid:image2"));
+        assert_eq!(parse::attachment(&raw, 0), Some(("a.pdf".into(), b"a.pdf".to_vec())));
+        assert_eq!(parse::attachment(&raw, 1), None);
+        let shown = parse::mail(parse::envelope(id(1), Flags::default(), &raw), &raw, false).html.unwrap();
+        assert!(shown.contains("data:image/png;base64,"), "{shown}");
+        // Without HTML, it is a file like the others
+        let raw = message(&Draft { html: false, ..d }, &account()).unwrap().formatted();
+        assert!(parse::attachment(&raw, 1).is_some());
     }
 
     #[test]

@@ -41,3 +41,30 @@
 .pills button { max-width: 14em; padding: .25em .8em; border-radius: 99px; color: var(--fg-dim); font-size: .92em; }
 .pills span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pills [aria-pressed=true] { background: var(--bg3); border-color: var(--fg-dim); color: var(--fg); font-weight: 700; }
+
+/* The mails selected: their stations are ticked */
+/* WebKit only knows the prefixed one */
+.line, .entries, .grip, .dragging * { -webkit-user-select: none; user-select: none; }
+.pick { position: absolute; z-index: 3; left: 0; top: 0; bottom: 0; width: calc(var(--edge) - 6px); padding: 0; border: 0; border-radius: 0; }
+.pick:hover { background: none; }
+.station .icon { display: none; width: 14px; height: 14px; stroke-width: 4; color: var(--bg); }
+.line .pick:hover + .station, .line.picked .station { display: grid; place-items: center; width: 20px; height: 20px; border-width: 3px; border-radius: 6px; background: var(--bg); }
+.line.picked .pick + .station { background: var(--line); }
+.picked .station .icon { display: block; }
+.line.picked { background: color-mix(in srgb, var(--accent) 26%, var(--bg)); }
+.selection { display: flex; align-items: center; gap: 2px; padding: 0 12px 10px; min-height: 44px; }
+.selection strong { margin-left: 4px; white-space: nowrap; }
+
+/* A tag is also a folder: no colour of its own, those are the accounts' */
+.tag { display: inline-flex; align-items: center; gap: .2em; padding: 0 .6em; border: 1px solid var(--border); border-radius: 6px; background: var(--bg3); color: var(--fg); font-style: normal; font-size: .92em; line-height: 1.5; }
+.line .tag { margin-right: 6px; line-height: 16px; }
+.tags { display: flex; flex-wrap: wrap; gap: .4em; }
+.tags:not(:empty) { margin: -.6em 0 1.2em; }
+.tags .tag { padding: .1em .2em .1em .7em; }
+.tags .tool { padding: .2em; font-size: .8em; }
+
+/* Mails dragged to a folder: those they can't go to step back */
+.dragging, .dragging * { cursor: grabbing !important; }
+.dragging .entry.refused { opacity: .4; }
+.entry.under { background: var(--accent); color: var(--fg-strong); box-shadow: inset 0 0 0 2px var(--accent2); }
+.held { position: fixed; z-index: 20; left: 0; top: 0; max-width: 24em; padding: .45em .9em; overflow: hidden; border: 1px solid var(--accent2); border-radius: 8px; background: var(--bg3); color: var(--fg); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .35); pointer-events: none; }

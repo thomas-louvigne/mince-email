@@ -1,0 +1,109 @@
+//! The tab of the contacts.
+
+use super::*;
+
+/// With two contacts, in the tab.
+fn connected() -> Bench {
+    let mut b = bench();
+    for (name, more) in [("Ann Lee", "N:Lee;Ann;;;\r\nEMAIL;TYPE=HOME:ann@x.org\r\nEMAIL;TYPE=WORK:ann@work.org\r\nNOTE:one\\ntwo\r\n"), ("Bob", "TEL;TYPE=CELL:06 12\r\nEMAIL:bob@x.org\r\n")] {
+        b.fake.world().cards.insert(format!("/books/me/main/{name}.vcf"), (1, format!("BEGIN:VCARD\r\nFN:{name}\r\n{more}END:VCARD\r\n")));
+    }
+    b.press("F9");
+    // The login of the mails was tried: the server is then set under the accounts
+    b.sees(&["does not open your contacts"]);
+    b.press("c");
+    b.sees(&["Server of the contacts", "sync.infomaniak.com"]);
+    b.write("https://dav.org");
+    b.press("Enter");
+    b.app.paste("me");
+    b.press("Enter");
+    b.write("wrong");
+    assert!(!b.screen().contains("wrong"));
+    b.press("Enter");
+    b.sees(&["refused the login"]);
+    for _ in 0..5 { b.press("Backspace"); }
+    b.write("secret");
+    b.press("Enter");
+    b.sees(&["2 found", "https://dav.org"]);
+    b.press("F9");
+    b.sees(&["Ann Lee", "Mail (home): ann@x.org"]);
+    b
+}
+
+#[test]
+fn looked_for_and_written_to() {
+    let mut b = connected();
+    b.press("/");
+    b.write("06 1");
+    b.press("Enter");
+    b.sees(&["Contacts (1)", "Phone (mobile): 06 12"]);
+    b.press("Enter");
+    b.sees(&["To: Bob <bob@x.org>"]);
+    assert_eq!((b.app.tabs.at(), b.app.focus), (0, Focus::Compose));
+    b.press("F9");
+    b.press("Escape");
+    b.sees(&["Contacts (2)"]);
+    // Two addresses: one is chosen
+    b.press("Home");
+    b.press("Enter");
+    b.write("work");
+    b.press("Enter");
+    b.sees(&["To: Ann Lee <ann@work.org>"]);
+    b.press("F9");
+    b.press("Escape");
+    assert!(!b.app.in_contacts() && b.app.popup.is_none());
+}
+
+#[test]
+fn made_changed_and_deleted() {
+    let mut b = connected();
+    b.press("n");
+    b.press("Up");
+    for _ in 0..5 { b.press("Down"); }
+    b.press("Enter");
+    b.sees(&["at least a name"]);
+    for _ in 0..5 { b.press("Up"); }
+    b.write("Zoé");
+    for _ in 0..5 { b.press("Down"); }
+    b.press("Enter");
+    b.sees(&["Contact saved.", "Contacts (3)"]);
+    assert_eq!(b.app.cards.current().unwrap().name, "Zoé");
+    // A note of several lines stays so
+    b.press("Home");
+    b.press("e");
+    b.sees(&["one\\ntwo"]);
+    b.write("a");
+    for _ in 0..6 { b.press("Enter"); }
+    assert_eq!((b.app.cards.current().unwrap().name.as_str(), b.app.cards.current().unwrap().note.as_str()), ("Anna Lee", "one\ntwo"));
+    b.press("Delete");
+    b.sees(&["Delete Anna Lee?"]);
+    b.press("y");
+    b.sees(&["Contact deleted.", "Contacts (2)"]);
+    assert_eq!(b.fake.world().cards.len(), 2);
+    b.press("F5");
+    b.sees(&["Contacts up to date."]);
+    b.run("New contact");
+    b.sees(&["First name"]);
+    b.press("Escape");
+    b.press("End");
+    b.press("Down");
+    assert_eq!(b.app.cards.at, 1);
+}
+
+#[test]
+fn disconnected() {
+    let mut b = connected();
+    b.press("c");
+    b.sees(&["empty: unchanged"]);
+    for _ in 0.."https://dav.org".len() { b.press("Backspace"); }
+    for _ in 0..3 { b.press("Enter"); }
+    b.sees(&["Contacts disconnected", "Not connected"]);
+    b.press("F9");
+    b.sees(&["Contacts (0)", "Connect your address book"]);
+    assert_eq!(b.fake.world().cards.len(), 2);
+    // From there, a search of the mails is in the mailbox
+    b.press("ctrl+shift+f");
+    b.write("noon");
+    b.press("Enter");
+    assert!(b.app.tabs.at() == 0 && b.app.mails.len() == 1);
+}

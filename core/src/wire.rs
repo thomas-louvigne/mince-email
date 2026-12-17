@@ -18,6 +18,23 @@ pub enum Action {
     Delete,
     Archive,
     Move(String),
+    /// Out of the spam, back to the inbox; the server is told it was wrong.
+    NotSpam,
+    /// To the spam folder, the server told.
+    Spam,
+    /// A tag put, or taken away: the mail is also in the folder of this name, or no longer.
+    Tag(String, bool),
+}
+
+impl Action {
+    /// Whether the mail leaves the folder where it is.
+    pub fn takes_away(&self) -> bool { matches!(self, Action::Delete | Action::Archive | Action::Move(_) | Action::NotSpam | Action::Spam) }
+
+    /// The key of the text that says it is done to `count` mails; none when it is seen at once.
+    pub fn told(&self, count: usize) -> Option<String> {
+        let name = match self { Action::Seen(_) | Action::Star(_) => return None, Action::Delete => "delete", Action::Archive => "archive", Action::Move(_) => "move", Action::NotSpam => "not_spam", Action::Spam => "spam", Action::Tag(_, true) => "tag", Action::Tag(_, false) => "untag" };
+        Some(format!("done_{name}_{}", if count > 1 { "many" } else { "one" }))
+    }
 }
 
 /// A draft of the synced folder.
@@ -71,6 +88,8 @@ pub enum Told {
     /// A synchronisation of this account starts, or ends.
     Syncing(String, bool),
     Failed(String, Failure),
+    /// The contacts may have changed.
+    Contacts,
     /// The window is asked to close: what is written is to be saved first.
     Closing,
 }
@@ -87,4 +106,18 @@ pub struct Setup {
     pub own: Own,
     /// What is wrong with the file of the settings.
     pub wrong: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_told_of_an_action_has_a_text() {
+        for a in [Action::Delete, Action::Archive, Action::Move("X".into()), Action::Tag("X".into(), true), Action::Tag("X".into(), false)] {
+            for n in [1, 3] { let key = a.told(n).unwrap(); assert_ne!(Texts::default().get(&key), key); }
+        }
+        assert_eq!(Action::Seen(true).told(1), None);
+        assert!(Action::Archive.takes_away() && !Action::Star(true).takes_away());
+    }
 }

@@ -5,6 +5,7 @@ use crate::writing;
 use mince_backend::{Engine, Error};
 use mince_core::account::Account;
 use mince_core::compose::Draft;
+use mince_core::contact::{CardServer, ContactId, Contacts, Typed};
 use mince_core::keybindings::Keybindings;
 use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source, Suggestion};
@@ -17,8 +18,8 @@ type Answer<T> = Result<T, Failure>;
 type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
-    tauri::generate_handler![setup, folders, mails, drafts, read, act, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
-        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, open_link, edit_file, reload, quit]
+    tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
+        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, create_folder, rename_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, save_contact, delete_contact, open_link, edit_file, reload, quit]
 }
 
 /// The themes built in.
@@ -54,7 +55,26 @@ pub fn drafts(engine: E) -> Vec<Saved> { engine.drafts() }
 pub fn read(engine: E, id: MailId, images: bool) -> Answer<Opened> { Ok(engine.read(&id, images)?) }
 
 #[command(async)]
-pub fn act(engine: E, id: MailId, action: Action) -> Answer<()> { Ok(engine.act(&id, action)?) }
+pub fn act(engine: E, ids: Vec<MailId>, action: Action) -> Answer<bool> { Ok(engine.act(&ids, &action)?) }
+
+#[command(async)]
+pub fn mark_read(engine: E, id: MailId) -> Answer<()> { Ok(engine.mark_read(&id)?) }
+
+#[command(async)]
+pub fn create_folder(engine: E, account: String, name: String) -> Answer<()> { Ok(engine.create_folder(&account, &name)?) }
+
+#[command(async)]
+pub fn rename_folder(engine: E, account: String, name: String, new: String) -> Answer<String> { Ok(engine.rename_folder(&account, &name, &new)?) }
+
+#[command(async)]
+pub fn delete_folder(engine: E, account: String, name: String) -> Answer<()> { Ok(engine.delete_folder(&account, &name)?) }
+
+#[command(async)]
+pub fn find_contacts(engine: E, account: Option<String>) -> Answer<Option<usize>> { Ok(engine.find_contacts(account.as_deref())?) }
+
+/// The last action undone: the key of what to say.
+#[command(async)]
+pub fn undo(engine: E) -> Answer<Option<&'static str>> { Ok(engine.undo()?) }
 
 #[command(async)]
 pub fn keep(engine: E, id: MailId) -> Answer<String> { Ok(engine.keep(&id, engine.settings().recent_format)?.display().to_string()) }
@@ -82,8 +102,13 @@ pub fn save_draft(engine: E, file: Option<String>, draft: Draft) -> Answer<Strin
 #[command(async)]
 pub fn delete_draft(engine: E, file: String) -> Answer<()> { Ok(engine.delete_draft(&file)?) }
 
-#[command(async)]
-pub fn send(engine: E, file: Option<String>, draft: Draft) -> Answer<()> { Ok(engine.send(file.as_deref(), &draft)?) }
+/// False when it was taken back. It may wait long: on a thread of its own.
+#[command]
+pub async fn send(engine: E<'_>, file: Option<String>, draft: Draft) -> Answer<bool> {
+    let engine = engine.inner().clone();
+    let sent = tauri::async_runtime::spawn_blocking(move || engine.send(file.as_deref(), &draft)).await;
+    Ok(sent.map_err(|e| Error::Storage(e.to_string()))??)
+}
 
 /// The files the user chooses to attach.
 #[command(async)]
@@ -119,6 +144,22 @@ pub fn remove_account(engine: E, name: String) -> Answer<()> { Ok(engine.remove_
 #[command(async)]
 pub fn sync(engine: E) { engine.sync_all(); }
 
+#[command(async)]
+pub fn contacts(engine: E) -> Answer<Contacts> { Ok(engine.contacts()?) }
+
+/// The server of the contacts tried and kept: how many contacts it has.
+#[command(async)]
+pub fn connect_contacts(engine: E, server: CardServer, password: String) -> Answer<usize> { Ok(engine.connect_contacts(server, &password)?) }
+
+#[command(async)]
+pub fn sync_contacts(engine: E) -> Answer<()> { Ok(engine.sync_contacts()?) }
+
+#[command(async)]
+pub fn save_contact(engine: E, id: Option<ContactId>, book: String, typed: Typed) -> Answer<ContactId> { Ok(engine.save_contact(id.as_ref(), &book, &typed)?) }
+
+#[command(async)]
+pub fn delete_contact(engine: E, id: ContactId) -> Answer<()> { Ok(engine.delete_contact(&id)?) }
+
 /// A file of the configuration opened in the editor of the user.
 #[command(async)]
 pub fn edit_file(engine: E, which: ConfigFile) -> Answer<String> {
@@ -144,5 +185,5 @@ pub fn open_link(url: String) -> Answer<()> {
 
 pub fn is_web(url: &str) -> bool { ["http://", "https://"].iter().any(|s| url.get(..s.len()).is_some_and(|u| u.eq_ignore_ascii_case(s))) }
 
-#[command]
-pub fn quit<R: Runtime>(app: AppHandle<R>) { app.exit(0); }
+#[command(async)]
+pub fn quit<R: Runtime>(app: AppHandle<R>) { super::leave(&app); }

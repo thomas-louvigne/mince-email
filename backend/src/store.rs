@@ -1,11 +1,16 @@
 //! The cache of this computer (SQLite): the folders, the mails with their source,
 //! and their texts for the search. The servers have it all: it may be deleted.
 
+use crate::server::Flag;
 use crate::{parse, Result};
-use mince_core::mail::{Envelope, Flags, Folder, FolderKind, MailId};
+use mince_core::mail::{tag, Envelope, Flags, Folder, FolderKind, MailId};
+use mince_core::query::Query;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+mod contacts;
 
 /// Changed with the tables: an older cache is made again.
 const VERSION: i32 = 2;
@@ -21,7 +26,16 @@ CREATE VIRTUAL TABLE texts USING fts5 (people, subject, body, content = '', cont
 CREATE TABLE files (name TEXT PRIMARY KEY, hash INTEGER);
 ";
 
-const ENVELOPE: &str = "account, folder, uid, envelope, seen, starred, answered";
+const ENVELOPE: &str = "account, folder, uid, envelope, seen, starred, answered, (SELECT json_group_array(DISTINCT f.label) FROM mails o
+    JOIN folders f ON f.account = o.account AND f.name = o.folder AND f.kind = 'other' WHERE o.message_id = mails.message_id AND o.message_id != '' AND o.account = mails.account)";
+
+/// The same mail in another folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Copy { pub id: MailId, pub kind: FolderKind, pub label: String }
+
+/// What tells a mail once it is in another folder: its `Message-ID`, its date, its size.
+#[derive(Debug, Clone)]
+pub struct Print(String, i64, i64);
 
 pub struct Store(Mutex<Connection>);
 
@@ -48,6 +62,7 @@ impl Store {
             VERSION => {}
             v => return Err(crate::Error::Storage(format!("version {v}"))),
         }
+        db.execute_batch(contacts::TABLES)?;
         Ok(Self(Mutex::new(db)))
     }
 
@@ -77,6 +92,17 @@ impl Store {
         for f in folders {
             tx.execute("INSERT INTO folders (account, name, label, kind) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET label = excluded.label, kind = excluded.kind",
                 params![account, f.name, f.label, kind_written(f.kind)])?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// A folder under another name, with those it holds and their mails.
+    pub fn rename_folder(&self, account: &str, folder: &str, to: &str) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        for (table, column) in [("folders", "name"), ("mails", "folder")] {
+            tx.execute(&format!("UPDATE {table} SET {column} = ?3 || substr({column}, length(?2) + 1) WHERE account = ?1
+                AND ({column} = ?2 OR substr({column}, 1, length(?2) + 1) IN (?2 || '/', ?2 || '.'))"), [account, folder, to])?;
         }
         Ok(tx.commit()?)
     }
@@ -129,6 +155,13 @@ impl Store {
         Ok(())
     }
 
+    /// One flag of a mail changed.
+    pub fn mark(&self, id: &MailId, flag: Flag, on: bool) -> Result<()> {
+        let column = match flag { Flag::Seen => "seen", Flag::Starred => "starred", Flag::Answered => "answered" };
+        self.db().execute(&format!("UPDATE mails SET {column} = ? WHERE account = ? AND folder = ? AND uid = ?"), params![on, id.account, id.folder, id.uid])?;
+        Ok(())
+    }
+
     pub fn remove(&self, id: &MailId) -> Result<()> {
         let db = self.db();
         let row: Option<i64> = db.query_row("SELECT id FROM mails WHERE account = ? AND folder = ? AND uid = ?", params![id.account, id.folder, id.uid], |r| r.get(0)).optional()?;
@@ -145,7 +178,33 @@ impl Store {
     pub fn mail(&self, id: &MailId) -> Result<Option<(Envelope, Vec<u8>)>> {
         let db = self.db();
         let mut q = db.prepare_cached(&format!("SELECT {ENVELOPE}, raw FROM mails WHERE account = ? AND folder = ? AND uid = ?"))?;
-        Ok(q.query_row(params![id.account, id.folder, id.uid], |r| Ok((envelope(r)?, r.get(7)?))).optional()?)
+        Ok(q.query_row(params![id.account, id.folder, id.uid], |r| Ok((envelope(r)?, r.get(8)?))).optional()?)
+    }
+
+    pub fn envelope(&self, id: &MailId) -> Result<Option<Envelope>> {
+        Ok(self.envelopes("WHERE account = ?1 AND folder = ?2 AND uid = ?3", params![id.account, id.folder, id.uid])?.pop())
+    }
+
+    /// The other folders of its account with the very same mail, the inbox first.
+    pub fn copies(&self, id: &MailId) -> Result<Vec<Copy>> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT o.folder, o.uid, f.kind, f.label FROM mails m JOIN mails o ON o.message_id = m.message_id AND o.account = m.account AND o.id != m.id AND o.raw = m.raw
+            JOIN folders f ON f.account = o.account AND f.name = o.folder WHERE m.account = ? AND m.folder = ? AND m.uid = ?")?;
+        let mut all = q.query_map(params![id.account, id.folder, id.uid], |r| Ok(Copy {
+            id: MailId { account: id.account.clone(), folder: r.get(0)?, uid: r.get(1)? }, kind: kind_read(&r.get::<_, String>(2)?), label: r.get(3)?,
+        }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        all.sort_by_key(|c| c.kind);
+        Ok(all)
+    }
+
+    pub fn print(&self, id: &MailId) -> Result<Option<Print>> {
+        Ok(self.db().query_row("SELECT message_id, date, length(raw) FROM mails WHERE account = ? AND folder = ? AND uid = ?", params![id.account, id.folder, id.uid], |r| Ok(Print(r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
+    }
+
+    /// The mail of this print in `folder`, the last one put there.
+    pub fn find(&self, account: &str, folder: &str, p: &Print) -> Result<Option<MailId>> {
+        let uid: Option<u32> = self.db().query_row("SELECT max(uid) FROM mails WHERE account = ? AND folder = ? AND message_id = ? AND date = ? AND length(raw) = ?", params![account, folder, p.0, p.1, p.2], |r| r.get(0))?;
+        Ok(uid.map(|uid| MailId { account: account.into(), folder: folder.into(), uid }))
     }
 
     /// The mails of `folder`, the latest first.
@@ -180,13 +239,29 @@ impl Store {
             GROUP BY CASE message_id WHEN '' THEN id ELSE message_id END ORDER BY date", params![e.id.account, ids])
     }
 
-    /// The mails holding every word of `query` (the beginning of a word is enough),
-    /// in their people, subject or text; the latest first.
-    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Envelope>> {
+    /// The mails `query` asks for, the latest first: its words (the beginning of one is
+    /// enough) in their people, subject or text. One in several folders is given once.
+    pub fn search(&self, query: &Query, limit: usize) -> Result<Vec<Envelope>> {
         // In quotes, the syntax of FTS5 has no effect
-        let words: Vec<String> = query.split_whitespace().map(|w| format!("\"{}\"*", w.replace('"', ""))).filter(|w| w.chars().any(char::is_alphanumeric)).collect();
-        if words.is_empty() { return Ok(vec![]); }
-        self.envelopes("WHERE id IN (SELECT rowid FROM texts WHERE texts MATCH ?1) ORDER BY date DESC LIMIT ?2", params![words.join(" "), limit as i64])
+        let quoted = |start: &str, all: &[String]| all.iter().filter(|w| w.contains(char::is_alphanumeric)).map(|w| format!("{start}\"{}\"*", w.replace('"', ""))).collect::<Vec<_>>();
+        let people: Vec<String> = query.from.iter().chain(&query.to).cloned().collect();
+        let terms = [quoted("", &query.words), quoted("subject : ", &query.subject), quoted("people : ", &people)].concat();
+        // Only signs, which no text is indexed by
+        if query.is_empty() || (terms.is_empty() && !query.words.is_empty()) { return Ok(vec![]); }
+        let labels: HashMap<(String, String), String> = self.folders()?.into_iter().map(|f| ((f.account, f.name), f.label)).collect();
+        let db = self.db();
+        let mut q = db.prepare_cached(&format!("SELECT {ENVELOPE} FROM mails WHERE (?1 = '' OR id IN (SELECT rowid FROM texts WHERE texts MATCH ?1)) ORDER BY date DESC,
+            (SELECT CASE kind WHEN 'inbox' THEN 0 WHEN 'other' THEN 1 WHEN 'archive' THEN 3 WHEN 'junk' THEN 4 WHEN 'trash' THEN 5 ELSE 2 END FROM folders f WHERE f.account = mails.account AND f.name = mails.folder)"))?;
+        let mut found = vec![];
+        let mut seen = HashSet::new();
+        for e in q.query_map([terms.join(" AND ")], envelope)? {
+            let e = e?;
+            let label = labels.get(&(e.id.account.clone(), e.id.folder.clone())).map_or("", String::as_str);
+            if !query.fits(&e, label) || (!e.message_id.is_empty() && !seen.insert((e.id.account.clone(), e.message_id.clone()))) { continue; }
+            found.push(e);
+            if found.len() == limit { break; }
+        }
+        Ok(found)
     }
 
     fn envelopes(&self, rest: &str, values: &[&dyn rusqlite::ToSql]) -> Result<Vec<Envelope>> {
@@ -227,7 +302,9 @@ fn flags(r: &Row, at: usize) -> rusqlite::Result<Flags> { Ok(Flags { seen: r.get
 
 fn envelope(r: &Row) -> rusqlite::Result<Envelope> {
     let e: Envelope = serde_json::from_str(&r.get::<_, String>(3)?).map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(e)))?;
-    Ok(Envelope { id: MailId { account: r.get(0)?, folder: r.get(1)?, uid: r.get(2)? }, flags: flags(r, 4)?, ..e })
+    let labels: Vec<String> = serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default();
+    let tags = labels.iter().filter_map(|l| tag(FolderKind::Other, l)).map(String::from).collect();
+    Ok(Envelope { id: MailId { account: r.get(0)?, folder: r.get(1)?, uid: r.get(2)? }, flags: flags(r, 4)?, tags, ..e })
 }
 
 fn kind_written(kind: FolderKind) -> String { serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default() }

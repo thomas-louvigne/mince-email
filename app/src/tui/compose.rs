@@ -7,11 +7,17 @@ use super::keys;
 use crossterm::event::{KeyCode, KeyEvent};
 use mince_core::compose::Draft;
 use mince_core::editor::{Editor, Vi};
-use mince_core::keybindings::{EditorAction, Keybindings};
+use mince_core::i18n::Texts;
+use mince_core::images::is_image;
+use mince_core::keybindings::{EditorAction, Keybindings, Place};
 use mince_core::{Format, Settings};
 
 /// The fields over the text, by the key of their name.
 pub const FIELDS: [&str; 4] = ["field_to", "field_cc", "field_bcc", "field_subject"];
+
+/// What the bar over the text does, by the table of the action and its id.
+pub const BAR: [(&str, Place, &str); 8] = [("B", Place::Editor, "bold"), ("I", Place::Editor, "italic"), ("U", Place::Editor, "underline"), ("S", Place::Editor, "strikethrough"),
+    ("•", Place::Editor, "bullet_list"), (">", Place::Editor, "quote"), ("@", Place::Editor, "insert_link"), ("▣", Place::Compose, "insert_image")];
 
 pub struct Compose {
     pub draft: Draft,
@@ -19,6 +25,8 @@ pub struct Compose {
     saved: Draft,
     file: Option<String>,
     pub fields: [Input; 4],
+    /// The fields of the copies are shown.
+    copies: bool,
     /// The field with the cursor; `None` in the text.
     pub field: Option<usize>,
     pub editor: Editor,
@@ -29,7 +37,8 @@ pub struct Compose {
 impl Compose {
     pub fn new(draft: Draft, file: Option<String>, kb: &Keybindings, settings: &Settings) -> Self {
         let fields = [&draft.to, &draft.cc, &draft.bcc, &draft.subject].map(|f| Input::from(f.as_str()));
-        let mut c = Self { field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, height: 10 };
+        let copies = !draft.cc.is_empty() || !draft.bcc.is_empty();
+        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, height: 10 };
         c.follow(kb, settings);
         c
     }
@@ -57,10 +66,19 @@ impl Compose {
 
     /// To the next part (the one before with `!forward`), from the text to the first field.
     fn step(&mut self, forward: bool) {
-        let at = self.field.unwrap_or(FIELDS.len());
-        let parts = FIELDS.len() + 1;
-        let to = (at + if forward { 1 } else { parts - 1 }) % parts;
-        self.field = (to < FIELDS.len()).then_some(to);
+        let rows = self.rows();
+        let at = self.field.and_then(|f| rows.iter().position(|r| *r == f)).unwrap_or(rows.len());
+        let parts = rows.len() + 1;
+        self.field = rows.get((at + if forward { 1 } else { parts - 1 }) % parts).copied();
+    }
+
+    /// The fields shown: those of the copies on demand.
+    pub fn rows(&self) -> Vec<usize> { if self.copies { vec![0, 1, 2, 3] } else { vec![0, 3] } }
+
+    /// The buttons of the bar, the last one shows the copies; each with its action.
+    pub fn bar(&self, texts: &Texts) -> Vec<(String, Place, &'static str)> {
+        let copies = (!self.copies).then(|| (format!("[+ {} {}]", texts.get("field_cc"), texts.get("field_bcc")), Place::Compose, "show_copies"));
+        BAR.iter().map(|(sign, place, id)| (format!("[{sign}]"), *place, *id)).chain(copies).collect()
     }
 
     /// Vi's normal or visual mode has the keys of the text.
@@ -71,7 +89,7 @@ impl App {
     pub fn compose(&mut self, draft: Draft, file: Option<String>) {
         // The one being written goes to the drafts
         if !self.save_draft() { return; }
-        if self.in_settings() { self.go_tab(0); }
+        if self.in_settings() || self.in_contacts() { self.go_tab(0); }
         self.writing_in = self.tabs.id();
         self.compose = Some(Compose::new(draft, file, &self.kb, &self.settings));
         self.focus = Focus::Compose;
@@ -113,14 +131,30 @@ impl App {
         let Some(file) = self.ok(saved) else { return };
         self.compose = None;
         self.focus = if self.reading.is_some() { Focus::Reader } else { Focus::Mails };
-        self.say("sending");
+        match self.settings.undo_send_seconds { 0 => self.say("sending"), n => self.say_undoable("sending_soon", &[("count", &n.to_string())], true) }
         self.job({ let (file, draft) = (file.clone(), draft.clone()); move |e| e.send(Some(&file), &draft) }, move |app, r| match r {
-            Ok(()) => { app.say("sent"); app.refresh(); }
-            Err(e) => {
+            Ok(true) => { app.say("sent"); app.refresh(); }
+            // Taken back, or refused: it is written again
+            r => {
                 if app.compose.is_none() { app.compose(draft, Some(file)); }
-                app.error(&e);
+                match r { Err(e) => app.error(&e), _ => app.say("send_undone") }
             }
         });
+    }
+
+    pub fn show_copies(&mut self) { if let Some(c) = &mut self.compose { (c.copies, c.field) = (true, Some(1)); } }
+
+    /// An image shown in the text where the cursor is, and sent with it.
+    pub fn insert_image(&mut self, path: &str) {
+        if path.trim().is_empty() { return; }
+        if !is_image(path.trim().trim_matches(['\'', '"'])) { return self.error_text("error_not_image", path); }
+        let before = self.compose.as_ref().map_or(0, |c| c.draft.attachments.len());
+        self.attach(path);
+        if let Some(c) = &mut self.compose && let Some(path) = c.draft.attachments.get(before).cloned() {
+            c.editor.put_image(&path);
+            c.field = None;
+            if c.draft.attachments[..before].contains(&path) { c.draft.attachments.pop(); }
+        }
     }
 
     pub fn attach(&mut self, path: &str) {
@@ -204,6 +238,7 @@ impl App {
 
     pub fn paste(&mut self, text: &str) {
         match (&mut self.popup, &mut self.compose) {
+            (Some(Popup::Contacts), _) => self.cards.paste(text),
             (Some(p), _) => p.paste(text),
             (None, Some(c)) if self.focus == Focus::Compose => match c.field {
                 Some(n) => input::paste(&mut c.fields[n], text),

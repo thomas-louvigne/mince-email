@@ -12,12 +12,12 @@ fn bindings(pairs: Pairs) -> Bindings {
 }
 
 pub(super) fn tables(preset: &str) -> Tables {
-    let [app, mail, compose, editor, vi]: [Pairs; 5] = match preset {
-        "emacs" => [emacs::APP, emacs::MAIL, emacs::COMPOSE, emacs::EDITOR, &[]],
-        "vi" => [vi::APP, vi::MAIL, vi::COMPOSE, EDITOR, vi::NORMAL],
-        _ => [APP, MAIL, COMPOSE, EDITOR, &[]],
+    let [app, mail, contacts, compose, editor, vi]: [Pairs; 6] = match preset {
+        "emacs" => [emacs::APP, emacs::MAIL, emacs::CONTACTS, emacs::COMPOSE, emacs::EDITOR, &[]],
+        "vi" => [vi::APP, vi::MAIL, vi::CONTACTS, vi::COMPOSE, EDITOR, vi::NORMAL],
+        _ => [APP, MAIL, CONTACTS, COMPOSE, EDITOR, &[]],
     };
-    Tables { app: bindings(app), mail: bindings(mail), compose: bindings(compose), editor: bindings(editor), vi: bindings(vi) }
+    Tables { app: bindings(app), mail: bindings(mail), contacts: bindings(contacts), compose: bindings(compose), editor: bindings(editor), vi: bindings(vi) }
 }
 
 const APP: Pairs = &[
@@ -31,6 +31,7 @@ const APP: Pairs = &[
     ("toggle_beside", &["F8"]),
     ("next_region", &["F6"]),
     ("previous_region", &["shift+F6"]),
+    ("open_contacts", &["F9"]),
     ("open_settings", &["ctrl+,"]),
     ("show_shortcuts", &["F1"]),
     ("close", &["ctrl+w"]),
@@ -42,7 +43,22 @@ const COMPOSE: Pairs = &[
     ("save_draft", &["ctrl+s"]),
     ("attach", &["ctrl+shift+a"]),
     ("toggle_html", &["ctrl+shift+h"]),
+    ("insert_image", &["ctrl+alt+i"]),
+    ("show_copies", &["ctrl+shift+b"]),
     ("toggle_format", &["ctrl+shift+m"]),
+];
+
+const CONTACTS: Pairs = &[
+    ("next_contact", &["ArrowDown"]),
+    ("previous_contact", &["ArrowUp"]),
+    ("first_contact", &["Home"]),
+    ("last_contact", &["End"]),
+    ("find_contact", &["/", "ctrl+f"]),
+    ("write_to_contact", &["Enter"]),
+    ("new_contact", &["n"]),
+    ("edit_contact", &["e"]),
+    ("delete_contact", &["Delete"]),
+    ("contact_server", &["c"]),
 ];
 
 const MAIL: Pairs = &[
@@ -59,8 +75,16 @@ const MAIL: Pairs = &[
     ("reply_all", &["ctrl+shift+r"]),
     ("forward", &["ctrl+l"]),
     ("delete_mail", &["Delete"]),
-    ("archive", &["a"]),
+    ("archive", &["e", "a"]),
     ("move_mail", &["m"]),
+    ("tag_mail", &["l"]),
+    ("not_spam", &["!"]),
+    ("spam", &["shift+j"]),
+    ("new_folder", &["shift+m"]),
+    ("folder_menu", &["shift+F10"]),
+    ("select_mail", &["x"]),
+    ("select_all_mails", &["ctrl+a"]),
+    ("undo_mail", &["ctrl+z"]),
     ("toggle_read", &["r"]),
     ("toggle_star", &["s"]),
     ("save_as_file", &["ctrl+s"]),
@@ -90,6 +114,7 @@ const EDITOR: Pairs = &[
     ("underline", &["ctrl+u"]),
     ("strikethrough", &["ctrl+shift+x"]),
     ("quote", &["ctrl+shift+q"]),
+    ("bullet_list", &["ctrl+shift+l"]),
     ("promote_subtree", &["shift+alt+ArrowLeft"]),
     ("demote_subtree", &["shift+alt+ArrowRight"]),
     ("move_line_up", &["alt+ArrowUp"]),

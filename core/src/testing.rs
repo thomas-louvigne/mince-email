@@ -7,7 +7,7 @@ pub fn envelope(uid: u32) -> Envelope {
         id: MailId { account: "work".into(), folder: "INBOX".into(), uid },
         message_id: format!("m{uid}@example.org"), references: vec![],
         from: Address::new("Ann", "ann@example.org"), to: vec![Address::new("Me", "me@example.org")], cc: vec![], reply_to: vec![],
-        subject: "Lunch".into(), date: 1_790_000_000, flags: Flags::default(), has_attachments: false, extract: String::new(),
+        subject: "Lunch".into(), date: 1_790_000_000, flags: Flags::default(), has_attachments: false, extract: String::new(), tags: vec![],
     }
 }
 

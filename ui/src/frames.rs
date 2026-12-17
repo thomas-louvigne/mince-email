@@ -3,10 +3,12 @@
 use crate::compose::Compose;
 use crate::mails::Mails;
 use crate::reader::Reader;
+use crate::popup::{AskFor, Popup};
 use crate::state::{Ctx, Focus};
 use crate::welcome::Welcome;
 use crate::{actions, icons, keys};
 use leptos::prelude::*;
+use mince_core::folders::nested;
 use mince_core::keybindings::{display, AppAction, MailAction};
 use mince_core::layout::Column;
 use mince_core::mail::{size_shown, Folder, FolderKind};
@@ -97,7 +99,7 @@ pub fn Columns() -> impl IntoView {
         }
     };
     view! {
-        <main class="columns">
+        <main class="columns" class:dragging=ctx.drag.moving>
             {column(Column::Left)}
             {column(Column::Middle)}
             <Show when=move || !turns.get() || busy.get()>
@@ -170,7 +172,7 @@ fn FrameView(frame: Frame) -> impl IntoView {
 thread_local! { static DRAGGED: std::cell::Cell<Option<Frame>> = const { std::cell::Cell::new(None) }; }
 
 /// A button that is only an icon, named by its title.
-fn tool(ctx: Ctx, a: AppAction) -> impl IntoView {
+pub fn tool(ctx: Ctx, a: AppAction) -> impl IntoView {
     let name = move || ctx.t(&format!("action_{}", a.id()));
     view! { <button class="tool" disabled=move || actions::lacks_account(ctx, a) aria-label=name title=move || format!("{} ({})", name(), ctx.shortcut(a.id())) on:click=move |_| actions::app(ctx, a)>{icons::icon(a.id())}</button> }
 }
@@ -181,8 +183,7 @@ fn Buttons() -> impl IntoView {
     view! {
         <div class="buttons">
             <button class="main" disabled=move || actions::lacks_account(ctx, AppAction::Compose) on:click=move |_| actions::app(ctx, AppAction::Compose)>{icons::icon("compose")}<span>{move || ctx.t("action_compose")}</span><kbd>{move || ctx.shortcut("compose")}</kbd></button>
-            {[AppAction::Sync, AppAction::OpenSettings].map(|a| tool(ctx, a)).collect_view()}
-            <span class="end"></span>{tool(ctx, AppAction::Quit)}
+            {[AppAction::Sync, AppAction::OpenContacts, AppAction::OpenSettings].map(|a| tool(ctx, a)).collect_view()}
         </div>
     }
 }
@@ -193,10 +194,17 @@ fn folder_name(ctx: Ctx, f: &Folder) -> String { if f.kind == FolderKind::Inbox 
 #[component]
 fn Folders() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
-    let entry = move |icon: Option<&'static str>, label: String, unread: u32, source: Source| {
+    let entry = move |icon: Option<&'static str>, label: String, unread: u32, depth: usize, source: Source| {
         let here = { let source = source.clone(); move || ctx.source.with(|s| *s == source) };
+        // Mails are dropped on the folders
+        let (account, name) = match &source { Source::Folder { account, name } => (Some(account.clone()), Some(name.clone())), _ => (None, None) };
+        let folder = account.clone().zip(name.clone());
+        let under = { let folder = folder.clone(); move || folder.as_ref().is_some_and(|(a, n)| ctx.is_under(a, n)) };
+        let menu = folder.clone();
+        let refused = move || ctx.drag.moving.get() && folder.as_ref().is_none_or(|(a, n)| ctx.dropping(a, n).is_none());
         view! {
-            <button class="entry" disabled=source == Source::Starred && ctx.setup.with(|s| s.accounts.is_empty()) class:unread={unread > 0} aria-current=move || here().to_string()
+            <button class="entry" style=(depth > 0).then(|| format!("--depth: {depth}")) data-account=account data-folder=name class:under=under class:refused=refused disabled=source == Source::Starred && ctx.setup.with(|s| s.accounts.is_empty()) class:unread={unread > 0} aria-current=move || here().to_string()
+                on:contextmenu=move |ev| match &menu { Some((a, n)) => ctx.folder_menu(&ev, a, Some(n)), None => ev.prevent_default() }
                 on:click=move |_| { if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); ctx.focus.set(Focus::Mails); }>
                 {icon.map(icons::icon)}<span>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
             </button>
@@ -206,14 +214,16 @@ fn Folders() -> impl IntoView {
     let unread = move || ctx.folders.with(|f| f.iter().filter(|f| f.kind == FolderKind::Inbox).map(|f| f.unread).sum());
     view! {
         <nav class="entries" data-focus="folders" on:focusin=move |_| ctx.focus.set(Focus::Folders)>
-            {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), Source::Inboxes))}
-            {move || entry(Some("starred"), ctx.t("starred"), 0, Source::Starred)}
-            {move || entry(Some("drafts"), ctx.t("drafts"), 0, Source::Drafts)}
+            {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), 0, Source::Inboxes))}
+            {move || entry(Some("starred"), ctx.t("starred"), 0, 0, Source::Starred)}
+            {move || entry(Some("drafts"), ctx.t("drafts"), 0, 0, Source::Drafts)}
             {move || ctx.setup.with(|s| s.accounts.clone()).into_iter().map(|a| {
                 let folders = ctx.folders.with(|f| f.iter().filter(|f| f.account == a.name).cloned().collect::<Vec<_>>());
+                let (name, account) = (a.name.clone(), a.name.clone());
+                let add = view! { <button class="tool" aria-label=ctx.t("action_new_folder") title=ctx.t("action_new_folder") on:click=move |_| ctx.popup.set(Some(Popup::Ask(AskFor::Folder(name.clone(), None), String::new())))>{icons::icon("new_folder")}</button> };
                 let email = (a.email != a.name).then(|| view! { <small>{a.email}</small> });
-                view! { <div class="account"><h3>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span>{email}</h3>
-                    {folders.into_iter().map(|f| entry(None, folder_name(ctx, &f), f.unread, Source::Folder { account: f.account, name: f.name })).collect_view()}</div> }
+                view! { <div class="account"><h3 on:contextmenu=move |ev| ctx.folder_menu(&ev, &account, None)>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span>{add}{email}</h3>
+                    {nested(&folders).into_iter().map(|n| { let f = n.folder; entry(None, if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { n.name }, f.unread, n.depth, Source::Folder { account: f.account, name: f.name }) }).collect_view()}</div> }
             }).collect_view()}
         </nav>
         <button class="entry add" on:click=move |_| ctx.open_settings(true)>{icons::icon("add")}<span>{move || ctx.t("account_add")}</span></button>

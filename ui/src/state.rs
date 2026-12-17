@@ -1,17 +1,19 @@
 //! What the window shows, shared by its parts.
 
 use crate::api::ask;
+use crate::contacts::Cards;
+use crate::drag::Drag;
 use crate::popup::Popup;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use mince_core::compose::Draft;
 use mince_core::editor::Editor;
 use mince_core::keybindings::Chord;
-use mince_core::list::{rows, Row};
+use mince_core::list::{apply, rows, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::options::Own;
 use mince_core::tabs::Tabs;
-use mince_core::wire::{ConfigFile, Failure, Opened, Saved, Setup, Source};
+use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source};
 use mince_core::Settings;
 use serde_json::json;
 use std::collections::{BTreeSet, HashSet};
@@ -22,7 +24,7 @@ use std::future::Future;
 pub enum Focus { Folders, Mails, Reader, Thread, Attachments, Compose }
 
 #[derive(Debug, Clone, Default)]
-pub struct Status { pub text: String, pub error: bool, pub done: bool }
+pub struct Status { pub text: String, pub error: bool, pub done: bool, /** A button undoes it, for so many seconds. */ pub undo: Option<u32> }
 
 pub type Answer<T> = Result<T, Failure>;
 
@@ -33,6 +35,8 @@ pub struct Writing {
     /// As it was opened or last saved.
     pub saved: Draft,
     pub file: Option<String>,
+    /// The fields of the copies are shown, even empty.
+    pub copies: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -45,10 +49,17 @@ pub struct Ctx {
     pub unfolded: RwSignal<HashSet<String>>,
     pub rows: Memo<Vec<Row>>,
     pub row_at: RwSignal<usize>,
+    /// The mails selected, and the last line that was.
+    pub picked: RwSignal<HashSet<MailId>>,
+    pub anchor: StoredValue<usize>,
+    /// What is shown but not done yet on the server.
+    pub pending: StoredValue<Vec<(HashSet<MailId>, Action)>>,
     pub opened: RwSignal<Option<Opened>>,
     pub writing: RwSignal<Option<Writing>>,
     pub editor: RwSignal<Option<Editor>, LocalStorage>,
     pub popup: RwSignal<Option<Popup>>,
+    pub drag: Drag,
+    pub cards: Cards,
     pub focus: RwSignal<Focus>,
     pub tabs: RwSignal<Tabs<Opened>>,
     /// The tab where a mail is being written.
@@ -71,7 +82,7 @@ impl Ctx {
         Self {
             setup, mails, unfolded, folders: RwSignal::new(vec![]), source: RwSignal::default(), drafts: RwSignal::new(vec![]),
             rows: Memo::new(move |_| mails.with(|m| unfolded.with(|u| rows(m, setup.with(|s| s.settings.conversations), u)))),
-            row_at: RwSignal::new(0), opened: RwSignal::new(None), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None),
+            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(), drag: Drag::default(),
             focus: RwSignal::new(Focus::Mails), tabs: RwSignal::default(), writing_in: RwSignal::new(0), adding: RwSignal::new(false), status: RwSignal::default(), syncing: RwSignal::default(), chord: StoredValue::default(), refreshing: StoredValue::default(),
         }
     }
@@ -87,7 +98,7 @@ impl Ctx {
     /// What was awaited has worked: told so that it is not missed.
     pub fn succeed(&self, text: String) { self.status.set(Status { text, done: true, ..Status::default() }); }
 
-    pub fn fail_with(&self, key: &str, detail: &str) { self.status.set(Status { text: self.with_values(key, &[("detail", detail)]), error: true, done: false }); }
+    pub fn fail_with(&self, key: &str, detail: &str) { self.status.set(Status { text: self.with_values(key, &[("detail", detail)]), error: true, ..Status::default() }); }
 
     pub fn fail(&self, e: &Failure) { self.fail_with(&e.key, &e.detail); }
 
@@ -171,19 +182,31 @@ impl Ctx {
     pub async fn reload(self) -> Answer<()> {
         let source = self.source.get_untracked();
         if source == Source::Drafts { self.drafts.set(ask("drafts", json!({})).await?); }
-        let mails: Vec<Envelope> = ask("mails", json!({ "source": source })).await?;
+        let mut mails: Vec<Envelope> = ask("mails", json!({ "source": source })).await?;
         // Another folder was opened meanwhile
         if self.source.get_untracked() != source { return Ok(()); }
         let here = self.selected().map(|e| e.id);
+        self.pending.with_value(|p| for (ids, action) in p { apply(&mut mails, ids, action); });
+        if self.picked.with_untracked(|p| !p.is_empty()) {
+            let there: HashSet<&MailId> = mails.iter().map(|e| &e.id).collect();
+            self.picked.update(|p| p.retain(|id| there.contains(id)));
+        }
         self.mails.set(mails);
-        let at = here.and_then(|id| self.rows.with_untracked(|r| self.mails.with_untracked(|m| r.iter().position(|r| m[r.mail].id == id))));
-        self.row_at.set(at.unwrap_or(self.row_at.get_untracked().min(self.lines().saturating_sub(1))));
+        self.row_at.set(self.row_at.get_untracked().min(self.lines().saturating_sub(1)));
+        if let Some(id) = here { self.put_cursor(&id); }
         Ok(())
+    }
+
+    /// The cursor on the line of the mail `id`, if it has one.
+    pub fn put_cursor(&self, id: &MailId) {
+        let at = self.rows.with_untracked(|r| self.mails.with_untracked(|m| r.iter().position(|r| m[r.mail].id == *id)));
+        if let Some(at) = at { self.row_at.set(at); }
     }
 
     /// The mails of `source` shown, the cursor on the first one.
     pub fn show(self, source: Source) {
         self.unfolded.update(HashSet::clear);
+        self.picked.update(HashSet::clear);
         self.mails.set(vec![]);
         self.row_at.set(0);
         self.source.set(source);
@@ -202,7 +225,7 @@ impl Ctx {
     /// The mail the actions are done on: the one read when it has the keyboard, else that of the list.
     pub fn current(&self) -> Option<Envelope> {
         let reading = matches!(self.focus.get_untracked(), Focus::Reader | Focus::Thread | Focus::Attachments);
-        reading.then(|| self.opened.with_untracked(|o| o.as_ref().map(|o| o.mail.envelope.clone()))).flatten().or_else(|| self.selected())
+        reading.then(|| self.opened.with_untracked(|o| o.as_ref().map(|o| o.mail.envelope.clone()))).flatten().filter(|e| !self.leaving(&e.id)).or_else(|| self.selected())
     }
 
     /// The account in use: that of the folder, else of the mail, else the first one.
@@ -213,32 +236,38 @@ impl Ctx {
         }
     }
 
-    /// The mail `id` shown, marked read when the settings say so.
+    /// The mail `id` shown, with the keyboard.
     pub async fn read(self, id: MailId, images: bool) -> Answer<()> {
-        let tab = self.tabs.with_untracked(|t| t.id());
-        let opened: Opened = ask("read", json!({ "id": id, "images": images })).await?;
-        // Another tab was put in front meanwhile
-        if self.tabs.with_untracked(|t| t.id()) != tab { return Ok(()); }
-        self.tabs.update(|t| t.rename(&opened.mail.envelope.subject));
-        let mark = self.setup.with_untracked(|s| s.settings.mark_read) && !opened.mail.envelope.flags.seen;
-        self.opened.set(Some(opened));
+        // It takes the place of the mail being written, which waits in the drafts
+        if untrack(|| self.writing_here()) {
+            self.close_compose().await?;
+        }
         self.focus.set(Focus::Reader);
-        if mark { self.act(id, mince_core::wire::Action::Seen(true)).await?; }
+        self.load(id, images).await
+    }
+
+    /// The mail `id` shown, marked read when the settings say so.
+    pub async fn load(self, id: MailId, images: bool) -> Answer<()> {
+        let tab = self.tabs.with_untracked(|t| t.id());
+        let mut opened: Opened = ask("read", json!({ "id": id, "images": images })).await?;
+        // Another tab was put in front meanwhile, or the mail is already sorted
+        if self.tabs.with_untracked(|t| t.id()) != tab || self.leaving(&id) { return Ok(()); }
+        self.tabs.update(|t| t.rename(&opened.mail.envelope.subject));
+        let mark = self.marked(&mut opened);
+        self.opened.set(Some(opened));
+        if mark { self.mark_read(id).await?; }
         Ok(())
     }
 
-    pub async fn act(self, id: MailId, action: mince_core::wire::Action) -> Answer<()> {
-        use mince_core::wire::Action;
-        ask::<()>("act", json!({ "id": id, "action": action })).await?;
-        let here = self.opened.with_untracked(|o| o.as_ref().is_some_and(|o| o.mail.envelope.id == id));
-        match action {
-            _ if !here => {}
-            Action::Seen(on) => self.opened.update(|o| if let Some(o) = o { o.mail.envelope.flags.seen = on; }),
-            Action::Star(on) => self.opened.update(|o| if let Some(o) = o { o.mail.envelope.flags.starred = on; }),
-            _ if self.tabs.with_untracked(|t| t.at()) > 0 => self.close_tab(self.tabs.with_untracked(|t| t.at())).await?,
-            _ => { self.opened.set(None); self.focus.set(Focus::Mails); }
-        }
-        if !matches!(action, Action::Seen(_) | Action::Star(_)) { self.tabs.update(|t| t.forget(|o| o.mail.envelope.id != id)); }
+    /// Whether the mail is to be marked read on the server; it is here.
+    pub fn marked(&self, opened: &mut Opened) -> bool {
+        let mark = self.setup.with_untracked(|s| s.settings.mark_read) && !opened.mail.envelope.flags.seen;
+        opened.mail.envelope.flags.seen |= mark;
+        mark
+    }
+
+    pub async fn mark_read(self, id: MailId) -> Answer<()> {
+        ask::<()>("mark_read", json!({ "id": id })).await?;
         self.refresh().await
     }
 }

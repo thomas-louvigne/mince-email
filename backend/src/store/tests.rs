@@ -32,7 +32,7 @@ fn a_mail_kept_found_and_removed() {
     s.remove(&id(1)).unwrap();
     s.remove(&id(1)).unwrap();
     assert!(s.mail(&id(1)).unwrap().is_none());
-    assert!(s.search("midi", 10).unwrap().is_empty());
+    assert!(s.search(&Query::parse("midi"), 10).unwrap().is_empty());
 }
 
 #[test]
@@ -40,14 +40,15 @@ fn adding_twice_changes_nothing() {
     let s = store();
     s.add(vec![(id(1), Flags::default(), message("<a@x>", "Déjeuner", "autre"))]).unwrap();
     assert_eq!(s.known("work", "INBOX").unwrap().len(), 2);
-    assert!(s.search("autre", 10).unwrap().is_empty());
+    assert!(s.search(&Query::parse("autre"), 10).unwrap().is_empty());
 }
 
 #[test]
 fn searches() {
     let s = store();
-    for (query, found) in [("dejeuner", vec![1]), ("DÉJ mid", vec![1]), ("ann@x.org", vec![1, 2]), ("hello", vec![2]), ("midi hello", vec![]), ("", vec![]), ("\" OR *", vec![1, 2]), ("subject:x", vec![]), ("-", vec![])] {
-        assert_eq!(uids(&s.search(query, 10).unwrap()), found, "{query}");
+    for (query, found) in [("dejeuner", vec![1]), ("DÉJ mid", vec![1]), ("ann@x.org", vec![1, 2]), ("hello", vec![2]), ("midi hello", vec![]), ("", vec![]), ("\" OR *", vec![1, 2]), ("subject:x", vec![]), ("-", vec![]), ("objet:dej", vec![1]), ("de:ann", vec![1, 2]), ("de:c@x.org", vec![]), ("à:c@x.org", vec![2]),
+        ("pj:oui", vec![2]), ("lu:non mid", vec![1]), ("dans:inbox", vec![1, 2]), ("tag:work", vec![])] {
+        assert_eq!(uids(&s.search(&Query::parse(query), 10).unwrap()), found, "{query}");
     }
 }
 

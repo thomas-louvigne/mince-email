@@ -11,7 +11,14 @@ use web_sys::{Element, KeyboardEvent};
 
 /// A key as the shortcuts write it (`ctrl+shift+k`); `None` for a modifier alone.
 pub fn token(ev: &KeyboardEvent) -> Option<String> {
-    let key = ev.key();
+    let held = (ev.ctrl_key() || ev.alt_key() || ev.meta_key()) && !ev.get_modifier_state("AltGraph");
+    let key = match ev.key().as_str() {
+        // GTK has a key of its own for Shift and Tab
+        _ if ev.code() == "Tab" => "Tab".into(),
+        // An input method may keep the name of a key to itself: the key pressed tells it
+        "Dead" | "Process" | "Unidentified" if held => of_code(&ev.code())?,
+        k => k.to_string(),
+    };
     let name = match key.as_str() {
         "Control" | "Shift" | "Alt" | "Meta" | "AltGraph" | "CapsLock" | "Dead" | "Process" | "Unidentified" => return None,
         " " => "space".to_string(),
@@ -27,6 +34,15 @@ pub fn token(ev: &KeyboardEvent) -> Option<String> {
     // In a terminal, Shift is not told for what it writes: `?`, not `shift+?`
     if ev.shift_key() && key.chars().count() == 1 && !key.chars().all(char::is_alphabetic) && key != " " { out = out.replace("shift+", ""); }
     Some(out + &name)
+}
+
+/// The key at a place of the keyboard (`KeyA`, `Space`).
+fn of_code(code: &str) -> Option<String> {
+    if let Some(k) = code.strip_prefix("Key").or_else(|| code.strip_prefix("Digit")) { return Some(k.to_lowercase()); }
+    Some(match code {
+        "Space" => " ", "Minus" => "-", "Equal" => "=", "Comma" => ",", "Period" => ".", "Slash" => "/", "Semicolon" => ";",
+        "Quote" => "'", "Backquote" => "`", "Backslash" => "\\", "BracketLeft" => "[", "BracketRight" => "]", _ => return None,
+    }.into())
 }
 
 /// The character a key types, when it is only that.
@@ -46,6 +62,8 @@ fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
     // A popup has its own keys
     if ev.is_composing() || ev.default_prevented() || ctx.popup.with_untracked(Option::is_some) { return; }
     let Some(token) = token(ev) else { return };
+    // Mails are held by the mouse: Escape lets them go, the rest waits
+    if ctx.drag.moving.get_untracked() { if token == "Escape" { ctx.drag.cancel(); } return ev.prevent_default(); }
     let active = document().active_element();
     let is = |css: &str| active.as_ref().is_some_and(|e: &Element| e.matches(css).unwrap_or(false));
     let in_text = is(".edit-layer");
@@ -53,6 +71,7 @@ fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
     let places: &[Place] = if in_text { Place::TOGETHER[if editor::commands(ctx) { 2 } else { 1 }] }
         else if is(".compose *") { &[Place::App, Place::Compose] }
         else if is("input, select, textarea") || ctx.tabs.with_untracked(|t| *t.kind() == Kind::Settings) { &[Place::App] }
+        else if untrack(|| ctx.in_contacts()) { Place::TOGETHER[3] }
         else { Place::TOGETHER[0] };
     // Enter and Space press the button with the focus
     if is("button, a, summary") && matches!(token.as_str(), "Enter" | "space") { return; }
@@ -64,6 +83,8 @@ fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
         }
         Resolution::Pending(keys) => { ev.prevent_default(); ctx.say(format!("{keys} …")); }
         Resolution::Aborted => { ev.prevent_default(); ctx.status.set(Default::default()); }
+        Resolution::None if token == "Escape" && untrack(|| ctx.in_contacts()) => if !ctx.leave_contact() { actions::close(ctx); },
+        Resolution::None if token == "Escape" && ctx.focus.get_untracked() == Focus::Mails && ctx.picked.with_untracked(|p| !p.is_empty()) => ctx.picked.update(|p| p.clear()),
         Resolution::None if token == "Escape" && ctx.tabs.with_untracked(|t| t.at()) > 0 && !in_text => actions::close(ctx),
         Resolution::None if token == "Escape" && ctx.focus.get_untracked() == Focus::Reader => {
             if ctx.setup.with_untracked(|s| s.settings.beside) { ctx.focus.set(Focus::Mails); compose::focus_soon(".mails"); } else { actions::close(ctx); }

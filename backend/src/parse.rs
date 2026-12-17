@@ -16,7 +16,7 @@ pub fn envelope(id: MailId, flags: Flags, raw: &[u8]) -> Envelope {
     let mut references = ids(message.references());
     for id in ids(message.in_reply_to()) { if !references.contains(&id) { references.push(id); } }
     Envelope {
-        id, flags, references,
+        id, flags, references, tags: vec![],
         message_id: message.message_id().unwrap_or_default().to_string(),
         from: addresses(message.from()).into_iter().next().unwrap_or_default(),
         to: addresses(message.to()), cc: addresses(message.cc()), reply_to: addresses(message.reply_to()),

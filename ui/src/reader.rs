@@ -9,7 +9,9 @@ use leptos::prelude::*;
 use mince_core::compose::Draft;
 use mince_core::html::linkify;
 use mince_core::keybindings::MailAction;
+use mince_core::list::in_junk;
 use mince_core::mail::{join_addresses, Mail};
+use mince_core::wire::Action;
 use serde_json::json;
 use wasm_bindgen::JsCast;
 
@@ -71,7 +73,7 @@ pub fn Reader() -> impl IntoView {
         let (Some(host), Some((_, html))) = (host.get(), html.get()) else { return };
         let root = host.shadow_root().or_else(|| host.attach_shadow(&web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Open)).ok());
         if let Some(root) = root { root.set_inner_html(&html); }
-        if let Some(v) = view.get() { v.set_scroll_top(0); let _ = v.focus(); }
+        if let Some(v) = view.get() { v.set_scroll_top(0); if ctx.focus.get_untracked() == Focus::Reader { let _ = v.focus(); } }
     });
     let name = move |a: MailAction| ctx.t(&format!("action_{}", a.id()));
     let act = move |a: MailAction| { ctx.focus.set(Focus::Reader); crate::actions::mail(ctx, a); };
@@ -79,6 +81,10 @@ pub fn Reader() -> impl IntoView {
     let flags = Memo::new(move |_| ctx.opened.with(|o| o.as_ref().map(|o| o.mail.envelope.flags).unwrap_or_default()));
     let tool = move |a: MailAction| view! { <button class="tool" class:on=move || a == MailAction::ToggleStar && flags.get().starred aria-label=move || name(a) title=move || format!("{} ({})", name(a), ctx.shortcut(a.id())) on:click=move |_| act(a)>{icon(a.id())}</button> };
     let mail = move |read: fn(&Mail) -> String| ctx.opened.with(|o| o.as_ref().map(|o| read(&o.mail)).unwrap_or_default());
+    let tags = move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), o.mail.envelope.tags.clone()))).map(|(id, tags)| tags.into_iter().map(|t| {
+        let (id, label, name) = (id.clone(), ctx.with_values("tag_remove", &[("name", &t)]), t.clone());
+        view! { <span class="tag">{t}<button class="tool" aria-label=label.clone() title=label on:click=move |_| ctx.act(vec![id.clone()], Action::Tag(name.clone(), false))>{icon("close")}</button></span> }
+    }).collect_view());
     let people = move |key: &'static str, read: fn(&Mail) -> String| view! {
         <Show when=move || !mail(read).is_empty()><div class="people"><span>{move || ctx.t(key)}</span>{move || mail(read)}</div></Show>
     };
@@ -90,10 +96,11 @@ pub fn Reader() -> impl IntoView {
                 </Show>
                 {button(MailAction::Reply, "main")}{button(MailAction::ReplyAll, "quiet")}{button(MailAction::Forward, "quiet")}
                 <span class="end"></span>
-                {[MailAction::Archive, MailAction::Move, MailAction::ToggleStar, MailAction::ToggleRead, MailAction::Delete].map(tool).collect_view()}
+                {[MailAction::Archive, MailAction::Move, MailAction::Tag, MailAction::ToggleStar, MailAction::ToggleRead, MailAction::Delete].map(tool).collect_view()}
                 <button class="tool" aria-label=move || ctx.t("more") title=move || format!("{} ({})", ctx.t("more"), ctx.shortcut("command_list")) on:click=move |_| { ctx.focus.set(Focus::Reader); ctx.popup.set(Some(Popup::Commands)); }>{icon("more")}</button>
             </div>
             <h1>{move || mail(|m| m.envelope.subject.clone())}</h1>
+            <div class="tags">{tags}</div>
             <div class="sender">
                 {move || ring(ctx, mail(|m| m.envelope.id.account.clone()))}
                 <div>
@@ -104,6 +111,9 @@ pub fn Reader() -> impl IntoView {
                 </div>
                 <time>{move || { let date = ctx.opened.with(|o| o.as_ref().map(|o| o.mail.envelope.date)).unwrap_or_default(); long_date(date, &ctx.language()) }}</time>
             </div>
+            <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| ctx.folders.with(|f| in_junk(f, std::slice::from_ref(&o.mail.envelope)))))>
+                <div class="notice"><span>{move || ctx.t("in_spam")}</span>{button(MailAction::NotSpam, "")}</div>
+            </Show>
             <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| o.mail.blocked_images))>
                 <div class="notice"><span>{move || ctx.t("images_blocked")}</span><button title=move || ctx.shortcut("load_images") on:click=move |_| act(MailAction::LoadImages)>{move || name(MailAction::LoadImages)}</button></div>
             </Show>

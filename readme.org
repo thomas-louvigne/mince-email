@@ -10,7 +10,10 @@ in org-mode or Markdown, sent as HTML or as text, and read as any other mail.
 - *Your mails as files*: drafts, sent mails, kept mails and those of the last month are org-mode or Markdown files, in a folder you sync the way you like.
 - *Your keys*: classic, emacs or vi profile, every shortcut changed in the interface or in a YAML file.
 - *Your look*: six themes, colours changed in the interface or in a CSS file, two or three columns, frames moved where you want them, mails in tabs.
-- Conversations, attachments, notifications, full-text search.
+- *Quick sorting*: one key per action, on one mail or many, and each can be undone, even sending.
+- *Tags*, which are IMAP folders: a mail can be in several.
+- *Contacts*: the address books of a CardDAV server (Infomaniak, Fastmail, iCloud, Nextcloud…), read and changed in their tab.
+- Conversations, attachments, notifications, search with filters (=from:paul invoice date:2023=).
 - English and French; a language is one YAML file.
 
 * State

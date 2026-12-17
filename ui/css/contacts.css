@@ -1,0 +1,33 @@
+/* The tab of the contacts: the list, and the one chosen beside it. */
+.contacts { flex: 1; display: flex; min-height: 0; }
+.cards-list { flex: 0 1 26em; min-width: 14em; display: flex; flex-direction: column; background: var(--bg); border-right: 1px solid var(--border); }
+.cards-list header { display: flex; align-items: center; justify-content: space-between; padding: 1em 1em .6em 1.2em; }
+.cards-list h2 { margin: 0; font-size: 1.45em; font-weight: 800; letter-spacing: -.01em; }
+.cards-list input { margin: 0 1.2em 1em; padding: .5em .7em; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); }
+.cards-list ul { margin: 0; padding: 0; overflow-y: auto; list-style: none; outline-offset: -2px; }
+.cards-list li { display: grid; padding: .55em 1.2em; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); cursor: pointer; content-visibility: auto; contain-intrinsic-height: auto 3.8em; }
+.cards-list li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cards-list li strong { font-weight: 400; }
+.cards-list li span { min-height: 1.4em; color: var(--fg-dim); font-size: .92em; }
+.cards-list li:hover { background: color-mix(in srgb, var(--bg3) 55%, transparent); }
+.cards-list li[aria-selected=true] { background: var(--bg3); }
+.cards-list li[aria-selected=true] strong { font-weight: 700; }
+.cards-list ul:focus-visible { outline: 0; }
+.cards-list ul:focus-visible [aria-selected=true] { box-shadow: inset 0 0 0 2px var(--accent2); }
+
+.card-shown { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; padding: .9em 2em 3em; background: var(--bg); }
+.card-shown > * { flex: none; }
+.card-shown > .empty { margin: auto; }
+.card-shown h1 { margin: .9em 0 0; font-size: 1.85em; font-weight: 800; line-height: 1.2; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.organization { margin: .3em 0 0; color: var(--fg-dim); font-size: 1.1em; }
+.card-shown dl { display: grid; grid-template-columns: minmax(9em, auto) minmax(0, 1fr); gap: .8em 1.6em; max-width: 46em; margin: 1.6em 0 0; padding-top: 1.4em; border-top: 1px solid var(--border); }
+.card-shown dt { color: var(--fg-dim); }
+.card-shown dt small { display: block; font-size: .85em; }
+.card-shown dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.link { padding: 0; border: 0; border-radius: 2px; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: .15em; }
+.link:hover { background: none; text-decoration-thickness: 2px; }
+.card-shown form { width: min(44em, 100%); }
+.card-shown form h2 { margin: .6em 0 .8em; font-size: 1.45em; font-weight: 800; }
+.card-shown .option > :is(input, select, textarea) { flex: 0 1 22em; min-width: 0; padding: .5em .7em; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); }
+.card-shown textarea { font: inherit; color: inherit; resize: vertical; }
+.card-shown form > .danger { margin-top: 1.4em; }

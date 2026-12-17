@@ -1,0 +1,105 @@
+//! The menus of the right button: on a folder, on a mail.
+
+use crate::api::ask;
+use crate::icons::icon;
+use crate::popup::{AskFor, Command, Popup};
+use crate::state::{Ctx, Focus};
+use leptos::prelude::*;
+use mince_core::folders::own_name;
+use mince_core::keybindings::{MailAction, Place};
+use mince_core::list::in_junk;
+use mince_core::mail::{short, Folder};
+use mince_core::wire::Source;
+use serde_json::json;
+use wasm_bindgen::JsCast;
+use web_sys::{HtmlElement, MouseEvent};
+
+/// Where the menu opens: at the mouse; under what it is about when the keyboard asked for it.
+fn place(ev: &MouseEvent) -> (f64, f64) {
+    ev.prevent_default();
+    let (x, y) = (f64::from(ev.client_x()), f64::from(ev.client_y()));
+    if (x, y) != (0.0, 0.0) { return (x, y); }
+    ev.current_target().and_then(|t| t.dyn_into::<HtmlElement>().ok()).map(|e| under(&e)).unwrap_or_default()
+}
+
+fn under(e: &HtmlElement) -> (f64, f64) { let r = e.get_bounding_client_rect(); (r.left() + 24.0, r.bottom()) }
+
+impl Ctx {
+    /// What can be done to the folder `name`, or in the account when there is none.
+    pub fn folder_menu(self, ev: &MouseEvent, account: &str, name: Option<&str>) { self.open_folder_menu(account, name, place(ev)); }
+
+    /// The menu of the folder shown.
+    pub fn menu_of_source(self) {
+        let Source::Folder { account, name } = self.source.get_untracked() else { return };
+        let here = document().query_selector(".entries [data-folder][aria-current=true]").ok().flatten().and_then(|e| e.dyn_into::<HtmlElement>().ok());
+        if let Some(e) = here { self.open_folder_menu(&account, Some(&name), under(&e)); }
+    }
+
+    fn open_folder_menu(self, account: &str, name: Option<&str>, at: (f64, f64)) {
+        let open = |p: Popup| Command::Open(Box::new(p));
+        let asked = |inside: Option<String>| open(Popup::Ask(AskFor::Folder(account.to_string(), inside), String::new()));
+        let mut lines = vec![("new_folder", self.t("menu_new"), asked(None))];
+        self.folders.with_untracked(|all| {
+            let Some(f) = all.iter().find(|f| f.account == account && Some(f.name.as_str()) == name) else { return };
+            let Some(tag) = f.tag() else { return };
+            let own = short(own_name(all, f)).to_string();
+            lines.push(("tag_mail", self.with_values("menu_new_inside", &[("name", &own)]), asked(Some(tag.to_string()))));
+            lines.push(("edit", self.t("menu_rename"), open(Popup::Ask(AskFor::Rename(f.clone()), own.clone()))));
+            let delete = Command::DeleteFolder(f.account.clone(), f.name.clone(), own.clone());
+            lines.push(("delete_mail", self.t("menu_delete"), open(Popup::Confirm(self.with_values("folder_delete", &[("name", &own)]), delete))));
+        });
+        self.popup.set(Some(Popup::Menu(lines, at)));
+    }
+
+    pub fn rename_folder(self, f: Folder, new: String) {
+        self.run(async move {
+            let to: String = ask("rename_folder", json!({ "account": f.account, "name": f.name, "new": new })).await?;
+            // Open, it stays so
+            self.source.update(|s| if *s == (Source::Folder { account: f.account.clone(), name: f.name.clone() }) { *s = Source::Folder { account: f.account, name: to }; });
+            self.refresh().await?;
+            self.say(self.with_values("folder_renamed", &[("name", new.trim())]));
+            Ok(())
+        });
+    }
+
+    /// What can be done to the mails of the line `row`: all those selected when it is one of them.
+    pub fn mail_menu(self, ev: &MouseEvent, row: usize) {
+        let at = place(ev);
+        if self.source.with_untracked(|s| *s == Source::Drafts) { return; }
+        let mails = self.held_by(row);
+        if !self.picked.with_untracked(|p| mails.iter().any(|e| p.contains(&e.id))) { self.picked.update(|p| p.clear()); }
+        self.row_at.set(row);
+        self.focus.set(Focus::Mails);
+        let spam = if self.folders.with_untracked(|f| in_junk(f, &mails)) { MailAction::NotSpam } else { MailAction::Spam };
+        let lines = [MailAction::Reply, MailAction::Tag, spam, MailAction::Delete].map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
+        self.popup.set(Some(Popup::Menu(lines.to_vec(), at)));
+    }
+}
+
+/// The lines of a menu; the arrows go from one to the other.
+#[component]
+pub fn Menu(lines: Vec<(&'static str, String, Command)>, at: (f64, f64)) -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let node = NodeRef::<leptos::html::Dialog>::new();
+    Effect::new(move |_| if let Some(d) = node.get() { let _ = d.show_modal(); });
+    let key = move |ev: web_sys::KeyboardEvent| {
+        let n = match ev.key().as_str() { "ArrowDown" => 1, "ArrowUp" => -1, _ => return };
+        ev.prevent_default();
+        let Some(all) = node.get_untracked().map(|d| d.children()) else { return };
+        let here = document().active_element();
+        let place = (0..all.length()).find(|&i| all.item(i) == here).map_or(0, |i| i as i32 + n).rem_euclid(all.length().max(1) as i32);
+        if let Some(b) = all.item(place as u32).and_then(|e| e.dyn_into::<HtmlElement>().ok()) { let _ = b.focus(); }
+    };
+    // A press beside the menu is on the dialog itself
+    let beside = move |ev: MouseEvent| if ev.target() == ev.current_target() { ctx.close_popup(); };
+    let height = lines.len() as f64 * 2.5 + 1.0;
+    view! {
+        <dialog class="menu" role="menu" node_ref=node style=format!("left: min({}px, 100vw - 19em); top: min({}px, 100vh - {height}em)", at.0, at.1)
+            on:cancel=move |ev: web_sys::Event| { ev.prevent_default(); ctx.close_popup(); } on:mousedown=beside on:contextmenu=|ev| ev.prevent_default() on:keydown=key>
+            {lines.into_iter().map(|(sign, label, command)| {
+                let keys = if let Command::Run(_, id) = &command { ctx.shortcut(id) } else { String::new() };
+                view! { <button role="menuitem" on:click=move |_| { ctx.close_popup(); ctx.command(command.clone()); }>{icon(sign)}<span>{label}</span><kbd>{keys}</kbd></button> }
+            }).collect_view()}
+        </dialog>
+    }
+}

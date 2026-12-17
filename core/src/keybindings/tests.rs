@@ -19,7 +19,7 @@ fn presets_bind_only_known_actions_without_conflicts() {
 fn every_preset_can_do_everything_on_mails() {
     for preset in PRESETS {
         let kb = Keybindings::preset(preset);
-        for id in Place::App.actions().into_iter().chain(Place::Mail.actions()).chain(Place::Compose.actions()) {
+        for id in Place::App.actions().into_iter().chain(Place::Mail.actions()).chain(Place::Contacts.actions()).chain(Place::Compose.actions()) {
             assert!(!kb.of(id).is_empty(), "{preset}: {id}");
         }
     }

@@ -7,7 +7,11 @@ use std::sync::{mpsc::Receiver, Arc};
 use std::time::{Duration, Instant};
 
 mod actions;
+mod acts;
 mod compose;
+mod contacts;
+mod drag;
+mod folders;
 mod highlight;
 mod input;
 mod keys;
@@ -58,6 +62,9 @@ pub fn run(engine: Arc<Engine>, events: Receiver<Event>) -> std::io::Result<()> 
         Ok(())
     })();
     terminal::restore();
+    // The mails that wait leave now
+    if app.running > 0 { println!("{}", app.t("sending")); }
+    if !app.engine.finish_sending() { eprintln!("{}. {}", app.t("not_sent_title"), app.t("not_sent_body")); }
     result
 }
 

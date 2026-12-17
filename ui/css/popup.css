@@ -15,8 +15,17 @@ dialog h3 { margin: .6em 0; font-size: 1em; }
 .choose li { display: flex; justify-content: space-between; gap: 1em; padding: .5em .7em; border-radius: 8px; cursor: pointer; }
 .choose li:hover { background: var(--bg3); }
 .choose li[aria-selected=true] { background: var(--accent); color: #fff; }
+.choose .alone { color: var(--yellow); }
+.choose .alone[aria-selected=true] { background: var(--yellow); color: var(--bg); }
 kbd { font: inherit; color: var(--fg-dim); white-space: nowrap; }
 li[aria-selected=true] kbd { color: #fff; }
+
+.menu { position: fixed; inset: auto; margin: 0; width: auto; min-width: 14em; max-width: 19em; padding: .4em; border-radius: 10px; }
+.menu[open] { gap: 0; }
+.menu::backdrop { background: none; }
+.menu button { justify-content: flex-start; gap: .7em; width: 100%; padding: .5em .7em; border: 0; border-radius: 7px; background: none; color: var(--fg); text-align: left; }
+.menu button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button:is(:hover, :focus) { background: var(--bg3); outline: 0; }
 
 .settings { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(64rem, 100%); margin: 0 auto; padding: 1.6em 2em; }
 .settings h3 { margin: .6em 0; font-size: 1em; }
@@ -66,3 +75,5 @@ form > .toolbar { margin-top: 1.4em; }
 .picture::after { left: 39%; background: var(--link); }
 .colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(20em, 1fr)); gap: 0 2em; }
 .option + button.main { margin-top: 1em; }
+label + .help { margin: .8em 0 0; }
+.contacts-server { margin-top: 1.8em; }

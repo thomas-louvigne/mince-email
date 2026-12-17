@@ -33,6 +33,8 @@ impl Tab {
 /// What is open over the list of a tab.
 pub enum Over {
     Account(Form),
+    /// The server of the contacts.
+    Contacts(super::contacts::Form),
     /// The value of an option typed.
     Value(&'static str, Input),
     /// The keys pressed for a new shortcut.
@@ -44,12 +46,12 @@ pub struct Panel { pub tab: Tab, pub at: usize, pub over: Option<Over> }
 
 impl Panel {
     pub fn paste(&mut self, text: &str) {
-        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
+        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Contacts(f)) => f.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
     }
 }
 
 pub fn place_label(p: Place) -> &'static str {
-    match p { Place::App => "place_app", Place::Mail => "place_mail", Place::Compose => "place_compose", Place::Editor => "place_editor", Place::Vi => "place_vi" }
+    match p { Place::App => "place_app", Place::Mail => "place_mail", Place::Contacts => "place_contacts", Place::Compose => "place_compose", Place::Editor => "place_editor", Place::Vi => "place_vi" }
 }
 
 impl App {
@@ -77,7 +79,8 @@ impl App {
     /// The lines of the tab: the name, the value.
     pub fn panel_lines(&self, tab: Tab) -> Vec<(String, String)> {
         match tab {
-            Tab::Accounts => self.engine.accounts().into_iter().map(|a| (a.name, a.email)).collect(),
+            Tab::Accounts => self.engine.accounts().into_iter().map(|a| (a.name, a.email))
+                .chain([(self.t("contacts_section"), if self.settings.contacts.is_set() { self.settings.contacts.url.clone() } else { self.t("contacts_not_connected") })]).collect(),
             Tab::Options => self.options().into_iter().map(|o| (self.t(&format!("option_{}", o.id)), self.value_shown(&o))).collect(),
             // The profile, then what it binds
             Tab::Shortcuts => [(self.t("option_keybindings"), self.profile_shown())].into_iter().chain(self.actions().into_iter().map(|(p, id)| {
@@ -142,7 +145,7 @@ impl App {
         let Some(token) = super::keys::token(key) else { return false };
         match self.chord.step(&self.kb, &[Place::App], &token) {
             Resolution::Action(_, id) => match AppAction::from_id(&id) {
-                Some(a @ (AppAction::Close | AppAction::Quit | AppAction::Compose | AppAction::NextTab | AppAction::PreviousTab)) => { self.app_action(a); true }
+                Some(a @ (AppAction::Close | AppAction::OpenContacts | AppAction::Quit | AppAction::Compose | AppAction::NextTab | AppAction::PreviousTab)) => { self.app_action(a); true }
                 _ => false,
             },
             Resolution::Pending(keys) => { self.status = (format!("{keys} …"), false); true }
@@ -155,6 +158,7 @@ impl App {
     fn accounts_key(&mut self, panel: &mut Panel, key: &KeyEvent) -> bool {
         let account = self.engine.accounts().into_iter().nth(panel.at);
         match key.code {
+            KeyCode::Enter if account.is_none() && panel.at > 0 => { self.open_server_form(); return true; }
             KeyCode::Char('a') => panel.over = Some(Over::Account(Form::new(None))),
             KeyCode::Enter => panel.over = Some(Over::Account(Form::new(account))),
             KeyCode::Delete => if let Some(a) = account {
@@ -239,6 +243,11 @@ impl App {
                 KeyCode::Enter => self.set_option(id, input.value()),
                 _ => { input::press(&mut input, key); panel.over = Some(Over::Value(id, input)); }
             },
+            Over::Contacts(mut form) => match key.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_server(form),
+                _ => { form.key(key); panel.over = Some(Over::Contacts(form)); }
+            },
             Over::Account(mut form) => match key.code {
                 KeyCode::Esc => {}
                 KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_account(&form),
@@ -271,6 +280,11 @@ impl App {
                 if new { app.say_with("account_added", &[("name", &name)]); } else { app.say("account_saved"); }
                 app.refresh();
                 app.engine.watch(&name);
+                if new { app.job({ let name = name.clone(); move |e| e.find_contacts(Some(&name)) }, move |app, r| match r {
+                    Ok(Some(count)) => app.contacts_here(count),
+                    Ok(None) => {}
+                    Err(_) => app.say_with("account_added_no_contacts", &[("name", &name)]),
+                }); }
             }
             Err(e) => {
                 app.error(&e);

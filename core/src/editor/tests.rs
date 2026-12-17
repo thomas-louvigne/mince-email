@@ -235,3 +235,15 @@ fn footnotes_inserted() {
     assert!(e.action("insert_footnote", 10));
     assert_eq!(e.text(), "* T\nTexte[fn:1].\n\n* Footnotes\n[fn:1] ");
 }
+
+#[test]
+fn images_put_and_dropped() {
+    let mut e = Editor::new(Format::Markdown, "é  z");
+    e.cursor = 2;
+    e.put_image("/a/b.png");
+    assert_eq!((e.text().as_str(), e.cursor), ("é ![](/a/b.png) z", 15));
+    e.put_image("/a/b.png");
+    e.drop_image("/a/b.png");
+    assert_eq!(e.text(), "é  z");
+    assert!(e.action("bullet_list", 10) && e.text() == "- é  z");
+}

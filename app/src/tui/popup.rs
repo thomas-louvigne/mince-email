@@ -5,8 +5,9 @@ use super::settings::Panel;
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
 use mince_core::wire::Action;
-use mince_core::keybindings::{display, AppAction, ComposeAction, EditorAction, MailAction, Place};
-use mince_core::mail::{Envelope, MailId};
+use mince_core::keybindings::{display, AppAction, ComposeAction, ContactAction, EditorAction, MailAction, Place};
+use mince_core::contact::ContactId;
+use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::names::fold;
 
 /// What a line chosen, or a yes, does.
@@ -17,30 +18,65 @@ pub enum Command {
     Mail(MailAction),
     Compose(ComposeAction),
     Editor(EditorAction),
-    Move(MailId, String),
-    Delete(MailId),
+    Act(Vec<MailId>, Action),
     DeleteDraft(String),
     RemoveAccount(String),
+    Contact(ContactAction),
+    DeleteContact(ContactId),
+    /// A mail to this recipient.
+    WriteTo(String),
+    /// A new tag for these mails, its place asked.
+    NewTag(Vec<MailId>, String),
+    /// In this account.
+    CreateFolder(String, String),
+    /// In this account, the folder and the name it shows.
+    DeleteFolder(String, String, String),
+    Ask(Ask, String),
+    Confirm(String, Box<Command>),
+}
+
+/// What a new folder is made for.
+pub enum New { Tag(Vec<MailId>), Folder(String) }
+
+impl New {
+    pub fn made(&self, name: String) -> Command { match self { New::Tag(ids) => Command::Act(ids.clone(), Action::Tag(name, true)), New::Folder(account) => Command::CreateFolder(account.clone(), name) } }
+    pub fn accounts(&self) -> Vec<&str> { match self { New::Tag(ids) => ids.iter().map(|i| i.account.as_str()).collect(), New::Folder(a) => vec![a] } }
 }
 
 /// What the line typed is for.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ask { Search, Attach, Link }
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    Search, Attach, Image, Link,
+    /// Its name, in this account and this tag.
+    Folder(String, Option<String>),
+    /// Another name for it.
+    Rename(Folder),
+}
 
 /// A list, shortened by typing.
 pub struct Choice {
     pub title: String,
-    items: Vec<(String, Command)>,
+    pub items: Vec<(String, Command)>,
     pub filter: Input,
     pub at: usize,
+    /// For the tags: a name typed that is none of them makes one, put on these mails.
+    pub new_tag: Option<(String, Vec<MailId>)>,
+    /// The line in another colour: the only one that is not a tag.
+    pub alone: Option<String>,
 }
 
 impl Choice {
-    pub fn new(title: &str, items: Vec<(String, Command)>) -> Self { Self { title: title.into(), items, filter: Input::default(), at: 0 } }
+    pub fn new(title: &str, items: Vec<(String, Command)>) -> Self { Self { title: title.into(), items, filter: Input::default(), at: 0, new_tag: None, alone: None } }
 
-    pub fn found(&self) -> Vec<&(String, Command)> {
-        let wanted = fold(self.filter.value());
-        self.items.iter().filter(|(label, _)| fold(label).contains(&wanted)).collect()
+    pub fn found(&self) -> Vec<(String, Command)> {
+        let typed = self.filter.value().trim();
+        let wanted = fold(typed);
+        let mut found: Vec<_> = self.items.iter().filter(|(label, _)| fold(label).contains(&wanted)).cloned().collect();
+        let known = |c: &Command| matches!(c, Command::Act(_, Action::Tag(name, _)) if name == typed);
+        if let Some((label, ids)) = &self.new_tag && !typed.is_empty() && !found.iter().any(|(_, c)| known(c)) {
+            found.push((label.replace("{name}", typed), Command::NewTag(ids.clone(), typed.into())));
+        }
+        found
     }
 }
 
@@ -49,6 +85,8 @@ pub enum Popup {
     Ask { title: String, ask: Ask, input: Input },
     Confirm { text: String, then: Command },
     Settings(Box<Panel>),
+    /// The tab of the contacts has the keys; what it shows is in `App::cards`.
+    Contacts,
 }
 
 impl Popup {
@@ -59,7 +97,7 @@ impl Popup {
             Self::Choose(c) => { input::paste(&mut c.filter, text); c.at = 0; }
             Self::Ask { input, .. } => input::paste(input, text),
             Self::Settings(p) => p.paste(text),
-            Self::Confirm { .. } => {}
+            Self::Confirm { .. } | Self::Contacts => {}
         }
     }
 }
@@ -67,13 +105,14 @@ impl Popup {
 impl App {
     pub fn popup_key(&mut self, key: &KeyEvent) {
         self.popup_keyed(key);
-        self.keep_settings_open();
+        self.keep_tab_open();
     }
 
     fn popup_keyed(&mut self, key: &KeyEvent) {
         let Some(popup) = self.popup.take() else { return };
         match popup {
             Popup::Settings(panel) => self.panel_key(panel, key),
+            Popup::Contacts => { self.popup = Some(Popup::Contacts); self.contacts_key(key); }
             _ if key.code == KeyCode::Esc => {}
             Popup::Choose(mut c) => {
                 let last = c.found().len().saturating_sub(1);
@@ -89,7 +128,7 @@ impl App {
             }
             Popup::Ask { title, ask, mut input } => {
                 if key.code == KeyCode::Enter {
-                    return match ask { Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Link => self.link(input.value()) };
+                    return match ask { Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => self.link(input.value()), Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
                 }
                 input::press(&mut input, key);
                 self.popup = Some(Popup::Ask { title, ask, input });
@@ -110,13 +149,20 @@ impl App {
             Command::Mail(a) => self.mail_action(a),
             Command::Compose(a) => self.compose_action(a),
             Command::Editor(a) => self.edit(a, &KeyEvent::from(KeyCode::Null)),
-            Command::Move(id, to) => self.act(id, Action::Move(to)),
-            Command::Delete(id) => self.act(id, Action::Delete),
+            Command::Act(ids, action) => self.act(ids, action),
             Command::DeleteDraft(file) => {
                 let deleted = self.engine.delete_draft(&file);
                 self.ok(deleted);
                 self.reload();
             }
+            Command::Contact(a) => self.contact_action(a),
+            Command::DeleteContact(id) => self.delete_contact(id),
+            Command::NewTag(ids, name) => self.place_folder(New::Tag(ids), &name),
+            Command::CreateFolder(account, name) => self.job({ let name = name.clone(); move |e| e.create_folder(&account, &name) }, move |app, r| if app.ok(r).is_some() { app.refresh(); app.say_with("folder_created", &[("name", &name)]); }),
+            Command::Ask(ask, text) => self.popup = Some(Popup::ask(self.t(if matches!(ask, Ask::Rename(_)) { "folder_new_name" } else { "folder_name" }), ask, &text)),
+            Command::Confirm(text, then) => self.popup = Some(Popup::Confirm { text, then: *then }),
+            Command::DeleteFolder(account, folder, name) => self.job(move |e| e.delete_folder(&account, &folder), move |app, r| { let done = app.ok(r); app.refresh(); if done.is_some() { app.say_with("folder_deleted", &[("name", &name)]); } }),
+            Command::WriteTo(recipient) => self.write_mail_to(&recipient),
             Command::RemoveAccount(name) => {
                 let removed = self.engine.remove_account(&name);
                 self.ok(removed);
@@ -137,6 +183,8 @@ impl App {
         if writing {
             items.extend(ComposeAction::ALL.iter().map(|a| (a.id(), Command::Compose(*a))));
             items.extend(EditorAction::ALL.iter().map(|a| (a.id(), Command::Editor(*a))));
+        } else if self.in_contacts() {
+            items.extend(ContactAction::ALL.iter().map(|a| (a.id(), Command::Contact(*a))));
         } else {
             // The terminal has no images
             items.extend(MailAction::ALL.iter().filter(|a| **a != MailAction::LoadImages).map(|a| (a.id(), Command::Mail(*a))));
@@ -156,7 +204,7 @@ impl App {
         self.popup = Some(Popup::Choose(Choice::new(&self.t("action_show_shortcuts"), items)));
     }
 
-    fn with_shortcut(&self, id: &str) -> String {
+    pub fn with_shortcut(&self, id: &str) -> String {
         let keys = self.kb.of(id).iter().map(|k| display(k)).collect::<Vec<_>>().join(", ");
         let label = self.t(&format!("action_{id}"));
         if keys.is_empty() { label } else { format!("{label}  [{keys}]") }

@@ -1,25 +1,33 @@
 //! The list of the mails: only the lines in view are drawn, however long it is.
 //! The accounts run down its side as the lines of a metro map, each mail a station.
 
+use crate::acts::Selection;
+use crate::compose::focus_soon;
 use crate::icons::{color, icon, ring};
 use crate::state::{Ctx, Focus};
 use crate::{actions, frames};
 use leptos::prelude::*;
 use mince_core::list::Row;
-use mince_core::mail::{Envelope, FolderKind};
+use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::wire::Source;
 
 /// The heights of a line, in pixels: beside the mail, and over the whole width.
 const HEIGHTS: [f64; 2] = [78.0, 42.0];
 
-struct Line { row: usize, who: String, date: String, subject: String, extract: String, class: String, count: usize, open: Option<bool>, marks: Vec<&'static str>, account: String }
+struct Line { row: usize, who: String, date: String, subject: String, extract: String, class: String, count: usize, open: Option<bool>, marks: Vec<&'static str>, account: String, id: MailId, tags: Vec<String> }
 
 fn line(ctx: Ctx, row: usize, r: &Row, e: &Envelope) -> Line {
     let mut class = String::from("line");
     for (on, name) in [(r.unread, " unread"), (r.count == 0, " inside"), (r.count > 1, " many")] { if on { class.push_str(name); } }
     let marks = [(r.starred, "starred"), (e.flags.answered, "answered"), (e.has_attachments, "attach")].into_iter().filter(|(on, _)| *on).map(|(_, m)| m).collect();
     let open = (r.count > 1).then(|| ctx.rows.with(|rows| rows.get(row + 1).is_some_and(|next| next.count == 0)));
-    Line { row, who: e.from.shown().into(), date: frames::short_date(e.date, &ctx.language()), subject: e.subject.clone(), extract: e.extract.clone(), class, count: r.count, open, marks, account: e.id.account.clone() }
+    Line { row, who: e.from.shown().into(), date: frames::short_date(e.date, &ctx.language()), subject: e.subject.clone(), extract: e.extract.clone(), class, count: r.count, open, marks, account: e.id.account.clone(), id: e.id.clone(), tags: e.tags.clone() }
+}
+
+/// The tag whose folder is shown: no need to repeat it on each mail.
+fn tag_shown(ctx: Ctx) -> Option<String> {
+    let Source::Folder { account, name } = ctx.source.get() else { return None };
+    ctx.folders.with(|f| f.iter().find(|f| f.account == account && f.name == name).and_then(Folder::tag).map(String::from))
 }
 
 /// Where the line of each account goes, in pixels from the edge of the list.
@@ -59,23 +67,32 @@ pub fn Mails() -> impl IntoView {
         let (first, shown) = (first.get(), shown.get());
         let lines: Vec<Line> = if ctx.source.with(|s| *s == Source::Drafts) {
             ctx.drafts.with(|d| d.iter().enumerate().skip(first).take(shown).map(|(row, d)| Line {
-                row, who: d.draft.to.clone(), date: String::new(), subject: d.draft.subject.clone(), extract: mince_core::mail::extract(&d.draft.body), class: "line".into(), count: 1, open: None, marks: vec![], account: String::new(),
+                row, who: d.draft.to.clone(), date: String::new(), subject: d.draft.subject.clone(), extract: mince_core::mail::extract(&d.draft.body), class: "line".into(), count: 1, open: None, marks: vec![], account: String::new(), id: MailId::default(), tags: vec![],
             }).collect())
         } else {
             ctx.mails.with(|m| ctx.rows.with(|r| r.iter().enumerate().skip(first).take(shown).filter_map(|(i, r)| Some(line(ctx, i, r, m.get(r.mail)?))).collect()))
         };
+        let here = tag_shown(ctx);
         lines.into_iter().map(|l| {
             let row = l.row;
             let unfold = l.open.map(|open| view! {
                 <button class="count" tabindex="-1" aria-expanded=open.to_string() aria-label=ctx.t("action_toggle_thread") on:click=move |ev| { ev.stop_propagation(); actions::toggle_thread(ctx, row); }>{l.count}</button>
             });
-            let station = tracks.with(|t| t.iter().find(|(a, _)| *a == l.account).map(|(a, x)| format!("left: {x}px; {}", color(ctx, a)))).map(|style| view! { <i class="station" style=style></i> });
+            let station = tracks.with(|t| t.iter().find(|(a, _)| *a == l.account).map(|(a, x)| format!("left: {x}px; {}", color(ctx, a)))).map(|style| view! {
+                // The station is also what selects its mail
+                <button class="pick" tabindex="-1" aria-label=ctx.t("action_select_mail") title=format!("{} ({})", ctx.t("action_select_mail"), ctx.shortcut("select_mail")) on:click=move |ev| { ev.stop_propagation(); ctx.pick(row, ev.shift_key()); focus_soon(".mails"); }></button>
+                <i class="station" style=style>{icon("check")}</i>
+            });
+            let tags = l.tags.into_iter().filter(|t| Some(t) != here.as_ref()).map(|t| view! { <em class="tag">{t}</em> }).collect_view();
+            let (id, again) = (l.id.clone(), l.id);
             view! {
-                <div class=l.class id=format!("mail-{row}") role="option" aria-selected=move || (ctx.row_at.get() == row).to_string() style=move || format!("top: {}px; height: {}px", row as f64 * tall(), tall())
-                    on:click=move |ev| { ctx.row_at.set(row); if ev.ctrl_key() || ev.meta_key() { actions::open_row_in_tab(ctx); } else { actions::open(ctx); } }>
+                <div class=l.class id=format!("mail-{row}") role="option" class:picked=move || ctx.picked.with(|p| p.contains(&id)) aria-checked=move || ctx.picked.with(|p| p.contains(&again)).to_string() aria-selected=move || (ctx.row_at.get() == row).to_string() style=move || format!("top: {}px; height: {}px", row as f64 * tall(), tall())
+                    on:pointerdown=move |ev| ctx.grab(row, &ev)
+                    on:contextmenu=move |ev| ctx.mail_menu(&ev, row)
+                    on:click=move |ev| { if ctx.drag.moving.get_untracked() { /* The end of a drag */ } else if ev.shift_key() { ctx.pick(row, true); } else { ctx.row_at.set(row); if ev.ctrl_key() || ev.meta_key() { actions::open_row_in_tab(ctx); } else { actions::open(ctx); } } }>
                     {station}
                     <span class="who"><b>{l.who}</b>{unfold}</span>
-                    <span class="what"><strong>{l.subject}</strong><span>{l.extract}</span></span>
+                    <span class="what"><strong>{l.subject}</strong><span>{tags}{l.extract}</span></span>
                     <span class="marks">{l.marks.into_iter().map(icon).collect_view()}</span><span class="date">{l.date}</span>
                 </div>
             }
@@ -84,8 +101,8 @@ pub fn Mails() -> impl IntoView {
     let map = move || tracks.get().into_iter().map(|(a, x)| view! { <i class="track" style=format!("left: {x}px; {}", color(ctx, &a))></i> }).collect_view();
     let edge = move || tracks.with(|t| t.last().map_or(20.0, |(_, x)| x + 22.0));
     view! {
-        <Accounts/>
-        <div class="mails" class:wide=wide role="listbox" tabindex="0" node_ref=node data-focus="mails" style=move || format!("--edge: {}px", edge()) aria-label=move || ctx.t("frame_mails") aria-activedescendant=move || format!("mail-{}", ctx.row_at.get())
+        <Show when=move || ctx.picked.with(|p| p.is_empty()) fallback=Selection><Accounts/></Show>
+        <div class="mails" class:wide=wide role="listbox" aria-multiselectable="true" tabindex="0" node_ref=node data-focus="mails" style=move || format!("--edge: {}px", edge()) aria-label=move || ctx.t("frame_mails") aria-activedescendant=move || format!("mail-{}", ctx.row_at.get())
             on:scroll=move |_| measure() on:focus=move |_| ctx.focus.set(Focus::Mails)>
             <div class="map" style=move || format!("height: {}px", total() as f64 * tall())>{map}{lines}</div>
             <Show when=move || total() == 0 && !ctx.setup.with(|s| s.accounts.is_empty())><p class="empty">{move || ctx.t("no_mail")}</p></Show>

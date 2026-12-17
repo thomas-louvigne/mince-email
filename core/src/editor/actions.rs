@@ -95,15 +95,16 @@ impl Editor {
                 let end = a + with.chars().count();
                 self.replace(a, b, &with, end, Change::Other);
             }
-            Bold | Italic | Underline | Strikethrough | Quote | Comment => {
+            Bold | Italic | Underline | Strikethrough | Quote | BulletList | Comment => {
                 let (s, e) = self.region().unwrap_or((c, c));
                 let (a, b, with, sel_start, sel_end) = match edit::emphasis_marks(action, self.format()) {
                     Some((open, close)) => edit::toggle_emphasis(&self.text, s, e, open, close),
                     None if action == Comment => edit::toggle_comment(&self.text, s, e, self.format()),
+                    None if action == BulletList => edit::toggle_list(&self.text, s, e),
                     None => edit::toggle_quote(&self.text, s, e, self.format()),
                 };
                 // A quote or a comment done: the text no longer selected
-                let keep = s < e && !matches!(action, Quote | Comment);
+                let keep = s < e && !matches!(action, Quote | BulletList | Comment);
                 self.replace(a, b, &with, sel_end, Change::Other);
                 if keep { self.mark = Some(sel_start); }
             }

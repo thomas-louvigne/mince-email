@@ -1,5 +1,6 @@
 //! The settings (`settings.yaml`). One missing from the file has its default value.
 
+use crate::contact::CardServer;
 use crate::layout::Layout;
 use crate::Format;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ pub struct Settings {
     /// Minutes between two looks at the folders other than the inbox, which is watched.
     pub sync_minutes: u32,
     pub notifications: bool,
+    /// Seconds a mail sent waits before it leaves, so that it can be taken back; 0: none.
+    pub undo_send_seconds: u32,
     /// Show the images mails load from the Internet: it tells their senders they are read.
     pub remote_images: bool,
     /// Mails grouped by conversation.
@@ -42,15 +45,20 @@ pub struct Settings {
     /// The widths of the left, middle and right columns, in percent of the screen.
     pub widths: [u16; 3],
     pub layout: Layout,
+    /// The server of the contacts, when there is one.
+    #[serde(skip_serializing_if = "is_none")]
+    pub contacts: CardServer,
 }
+
+fn is_none(server: &CardServer) -> bool { !server.is_set() }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
             format: Format::Markdown, send_html: true, recent_days: 30, recent_format: Format::Org, folder: String::new(),
-            sync_minutes: 5, notifications: true, remote_images: false, conversations: true, beside: true, mark_read: true,
-            line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(),
+            sync_minutes: 5, notifications: true, undo_send_seconds: 10, remote_images: false, conversations: true, beside: true, mark_read: true,
+            line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(),
         }
     }
 }
@@ -72,6 +80,7 @@ impl Settings {
         self.layout.complete();
         self.font_size = self.font_size.clamp(8, 40);
         self.sync_minutes = self.sync_minutes.max(1);
+        self.undo_send_seconds = self.undo_send_seconds.min(60);
         for w in &mut self.widths { *w = (*w).clamp(8, 40); }
         // Room left for the mail itself
         while self.widths.iter().sum::<u16>() > 80 { for w in &mut self.widths { *w = (*w).saturating_sub(1).max(8); } }

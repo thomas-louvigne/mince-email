@@ -1,14 +1,15 @@
 //! What the terminal interface shows, and how it hears of the background.
 
-use super::{compose::Compose, popup::Popup, tabs::Kept};
+use super::{compose::Compose, contacts::Cards, drag::Held, popup::Popup, tabs::Kept};
 use crate::notify;
 use mince_backend::{Engine, Error, Event};
 use mince_core::i18n::Texts;
+use mince_core::folders::nested;
 use mince_core::keybindings::{Chord, Keybindings};
-use mince_core::list::{rows, Row};
+use mince_core::list::{apply, rows, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, Mail, MailId};
 pub use mince_core::wire::Source;
-use mince_core::wire::Saved;
+use mince_core::wire::{Action, Saved};
 use mince_core::tabs::Tabs;
 use mince_core::{Format, Settings};
 use ratatui::layout::Rect;
@@ -59,12 +60,18 @@ pub struct App {
     pub rows: Vec<Row>,
     pub unfolded: HashSet<String>,
     pub row_at: usize,
+    /// The mails selected.
+    pub picked: HashSet<MailId>,
+    /// What is shown but not done yet on the server.
+    pub pending: Vec<(HashSet<MailId>, Action)>,
     /// Where the two long lists are scrolled to.
     pub folder_list: ListState,
     pub mail_list: ListState,
     pub reading: Option<Reading>,
     pub compose: Option<Compose>,
     pub popup: Option<Popup>,
+    pub cards: Cards,
+    pub held: Option<Held>,
     pub tabs: Tabs<Kept>,
     /// The tab where a mail is being written.
     pub writing_in: u32,
@@ -87,8 +94,8 @@ impl App {
     pub fn new(engine: Arc<Engine>, events: Receiver<Event>) -> Self {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
-            entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, compose: None, popup: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), syncing: BTreeSet::new(), clipboard: None,
+            entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
+            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), syncing: BTreeSet::new(), clipboard: None,
             notify: |_, _| (), quit: false, to_edit: None, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();
@@ -144,6 +151,7 @@ impl App {
         for e in events {
             match e {
                 Event::Changed => changed = true,
+                Event::Contacts => self.load_contacts(),
                 Event::Syncing(account, true) => { self.syncing.insert(account); }
                 Event::Syncing(account, false) => { self.syncing.remove(&account); changed = true; }
                 Event::New(mails) => { self.tell_new(&mails); changed = true; }
@@ -172,7 +180,8 @@ impl App {
         self.entries.extend([Entry::Starred, Entry::Drafts]);
         for a in accounts {
             self.entries.push(Entry::Account(a.name.clone()));
-            self.entries.extend(folders.iter().filter(|f| f.account == a.name).cloned().map(Entry::Folder));
+            let own: Vec<Folder> = folders.iter().filter(|f| f.account == a.name).cloned().collect();
+            self.entries.extend(nested(&own).into_iter().map(|n| Entry::Folder(n.folder)));
         }
         let same = |a: &Entry, b: &Entry| match (a, b) { (Entry::Folder(a), Entry::Folder(b)) => a.account == b.account && a.name == b.name, _ => a == b };
         self.entry_at = here.and_then(|h| self.entries.iter().position(|e| same(e, &h))).unwrap_or(0);
@@ -190,6 +199,8 @@ impl App {
             source => self.engine.mails(source),
         };
         self.mails = self.ok(found).unwrap_or_default();
+        for (ids, action) in &self.pending { apply(&mut self.mails, ids, action); }
+        if !self.picked.is_empty() { let there: HashSet<&MailId> = self.mails.iter().map(|e| &e.id).collect(); self.picked.retain(|id| there.contains(id)); }
         self.fold();
         if let Some(id) = here { self.select(&id); }
     }
@@ -206,7 +217,7 @@ impl App {
     /// The mail of the line of the cursor.
     pub fn selected(&self) -> Option<&Envelope> { self.rows.get(self.row_at).and_then(|r| self.mails.get(r.mail)) }
 
-    fn select(&mut self, id: &MailId) {
+    pub fn select(&mut self, id: &MailId) {
         if let Some(at) = self.rows.iter().position(|r| self.mails[r.mail].id == *id) { self.row_at = at; }
     }
 
@@ -217,6 +228,7 @@ impl App {
         self.mails.clear();
         self.rows.clear();
         self.unfolded.clear();
+        self.picked.clear();
         self.reload();
     }
 

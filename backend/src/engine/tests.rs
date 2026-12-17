@@ -1,4 +1,5 @@
 use super::*;
+use mince_core::wire::Action;
 use crate::testing::{message, Fake, Memory, MIXED};
 use std::sync::mpsc::{channel, Receiver};
 
@@ -13,6 +14,7 @@ fn bench() -> Bench {
     let paths = Paths { config: dir.path().join("config"), cache: dir.path().join("cache"), folder: dir.path().join("Mails"), downloads: dir.path().join("Downloads") };
     let (tx, events) = channel();
     let engine = Engine::new(paths, Box::new(Memory::default()), Box::new(fake.clone()), tx).unwrap();
+    engine.set_settings(Settings { undo_send_seconds: 0, ..Settings::default() }).unwrap();
     engine.save_account(None, account(), "secret").unwrap();
     engine.sync_all();
     Bench { _dir: dir, fake, engine, events }
@@ -27,6 +29,9 @@ fn inbox(b: &Bench) -> Vec<Envelope> { b.engine.mails(&folder("work", "INBOX")).
 fn lunch(b: &Bench) -> MailId { inbox(b).into_iter().find(|e| e.subject == "Lunch").unwrap().id }
 
 fn all(b: &Bench) -> MailId { inbox(b).into_iter().find(|e| e.subject == "All").unwrap().id }
+
+mod acts;
+mod contacts;
 
 const QUOTED: Quoted = Quoted { intro: "{from}:", date: "" };
 
@@ -64,28 +69,28 @@ fn mails_opened() {
 fn flags_follow_on_the_server() {
     let b = bench();
     let id = lunch(&b);
-    b.engine.act(&id, Action::Seen(true)).unwrap();
-    b.engine.act(&id, Action::Star(true)).unwrap();
+    b.engine.act(std::slice::from_ref(&id), &Action::Seen(true)).unwrap();
+    b.engine.act(std::slice::from_ref(&id), &Action::Star(true)).unwrap();
     let flags = b.fake.world().folders["INBOX"][&id.uid].0;
     assert!(flags.seen && flags.starred);
     assert_eq!(b.engine.open(&id, false).unwrap().envelope.flags, flags);
     // Refused by the network: unchanged here too
     b.fake.world().down = true;
-    assert!(b.engine.act(&id, Action::Star(false)).is_err());
+    assert!(b.engine.act(std::slice::from_ref(&id), &Action::Star(false)).is_err());
     assert!(b.engine.open(&id, false).unwrap().envelope.flags.starred);
 }
 
 #[test]
 fn moved_archived_and_deleted() {
     let b = bench();
-    b.engine.act(&lunch(&b), Action::Archive).unwrap();
+    b.engine.act(&[lunch(&b)], &Action::Archive).unwrap();
     let archived = b.engine.mails(&folder("work", "Archive")).unwrap().remove(0).id;
-    b.engine.act(&archived, Action::Move("INBOX".into())).unwrap();
-    b.engine.act(&lunch(&b), Action::Move("INBOX".into())).unwrap();
-    b.engine.act(&lunch(&b), Action::Delete).unwrap();
+    b.engine.act(&[archived], &Action::Move("INBOX".into())).unwrap();
+    b.engine.act(&[lunch(&b)], &Action::Move("INBOX".into())).unwrap();
+    b.engine.act(&[lunch(&b)], &Action::Delete).unwrap();
     let trashed = b.engine.mails(&folder("work", "Trash")).unwrap().remove(0).id;
     assert_eq!(b.fake.world().folders["Trash"].len(), 1);
-    b.engine.act(&trashed, Action::Delete).unwrap();
+    b.engine.act(&[trashed], &Action::Delete).unwrap();
     assert!(b.fake.world().folders["Trash"].is_empty() && b.engine.mails(&folder("work", "Trash")).unwrap().is_empty());
 }
 
@@ -95,8 +100,8 @@ fn nothing_deleted_for_good_without_a_trash() {
     b.fake.world().folders.remove("Trash");
     b.fake.world().folders.remove("Archive");
     b.engine.sync_all();
-    assert_eq!(b.engine.act(&lunch(&b), Action::Delete), Err(Error::Config("error_no_trash")));
-    assert_eq!(b.engine.act(&lunch(&b), Action::Archive), Err(Error::Config("error_no_archive")));
+    assert_eq!(b.engine.act(&[lunch(&b)], &Action::Delete), Err(Error::Config("error_no_trash")));
+    assert_eq!(b.engine.act(&[lunch(&b)], &Action::Archive), Err(Error::Config("error_no_archive")));
     assert_eq!(b.fake.world().folders["INBOX"].len(), 2);
 }
 
@@ -225,7 +230,7 @@ fn the_inboxes_together() {
     assert!(all.is_sorted_by(|a, b| a.date >= b.date) && all.iter().all(|e| e.id.folder == "INBOX"));
     let lunch = all.iter().find(|e| e.id.account == "home" && e.subject == "Lunch").unwrap();
     assert_eq!(lunch.extract, "Noon?");
-    b.engine.act(&lunch.id, Action::Star(true)).unwrap();
+    b.engine.act(std::slice::from_ref(&lunch.id), &Action::Star(true)).unwrap();
     assert_eq!(b.engine.mails(&Source::Starred).unwrap().iter().map(|e| &e.id).collect::<Vec<_>>(), [&lunch.id]);
     // Changed, an account keeps its place, so its colour
     b.engine.save_account(Some("work"), Account { full_name: "Me".into(), ..b.engine.accounts()[0].clone() }, "").unwrap();

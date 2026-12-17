@@ -41,11 +41,17 @@ the password has to be typed again there, in the account's settings.
 | ~Space~          | fold or unfold its conversation          |
 | ~Ctrl+R~         | reply, ~Ctrl+Shift+R~ to everyone        |
 | ~Ctrl+L~         | forward                                  |
-| ~a~ ~m~ ~Delete~ | archive, move, delete                    |
+| ~e~ ~m~ ~Delete~ | archive, move, delete                    |
+| ~l~              | put or take away a tag                   |
+| ~Shift+M~        | make a folder, in another or not         |
+| ~Shift+F10~      | menu of the folder: new, rename, delete  |
+| ~Shift+J~ ~!~    | spam, not spam                           |
 | ~r~ ~s~          | read or unread, star                     |
+| ~x~ ~Ctrl+A~     | select this mail, or all of them         |
+| ~Ctrl+Z~         | undo                                     |
 | ~Ctrl+S~         | keep it as an org-mode or Markdown file  |
 | ~Ctrl+Shift+S~   | save its attachments in your downloads   |
-| ~Ctrl+Shift+F~   | search the text of the mails             |
+| ~Ctrl+Shift+F~   | search the mails                         |
 
 In three columns, the mail is read beside the list; in two, it takes the place of the
 list, and ~Escape~ goes back to it.
@@ -54,7 +60,57 @@ Scripts never run. Remote images are blocked, since they tell the sender you hav
 read the mail: ~i~ shows those of the mail open, and a preference always shows
 them. The terminal shows the mails as text.
 
-Deleting moves the mail to the trash; deleting from the trash is final.
+Deleting moves the mail to the trash; deleting from the trash is final, and asked first.
+
+** Sorting
+
+Select several mails with ~x~, a click on their station, or ~Shift~ and a click for all
+those between; the next action is done to all of them, and ~Escape~ selects none. With
+nothing selected, it is done to the mail of the cursor. A folded conversation counts
+for all its mails in the list.
+
+Mails can also be dragged to a folder, in the window and in the terminal: all those
+selected, or the one under the mouse. The folders that can not take them are dimmed, and
+~Escape~ lets go. On the trash they are deleted, on the archive archived.
+
+A mail of the spam folder goes back to the inbox with ~!~ or the button over its text,
+and is marked as not spam for the server (=$NotJunk=). Many servers learn from it, none
+has to: a sender that must always get through is allowed in the settings of your provider.
+
+The list changes at once and the next mail is shown, while the server follows. If it
+refuses, the mails come back and you are told.
+
+~Ctrl+Z~ undoes the last action, then the one before, up to fifty, until you quit. A
+mail deleted from the trash does not come back.
+
+** Tags
+
+A tag is an IMAP folder the mail is /also/ in: your other mail programs see it as a
+folder. ~l~ lists the tags of the account; type a new name to create one, then
+choose the tag it goes in, if any (or type =Clients/Dupont= at once). Every folder
+of yours is a tag; the inbox, archive, sent mails, drafts, spam and trash are not.
+
+A right click on a tag makes another, renames it or deletes it. Deleting a tag keeps its mails:
+those that are nowhere else go to the archive. A right click on a mail replies, tags, marks as
+spam or deletes.
+
+- The mail is copied, so on most servers it takes its room once per tag. Gmail keeps a single mail with several labels.
+- Read or starred in one place, it is in the others too.
+- Taking a tag away erases that copy only once the server confirms another one; the last copy goes to the archive instead.
+- Archiving takes the mail out of the inbox and keeps its tags. Deleting also takes it out of its tags; one copy stays in the trash.
+- The tags of a mail without a =Message-ID= (rare) are not shown on it; it is in their folders all the same.
+
+** Searching
+
+~Ctrl+Shift+F~ searches all the folders of all the accounts, on this computer: it finds
+everything once the first download is over. Filters can be mixed with words:
+
+| =from:paul= =to:ann= =subject:invoice= | who and what; ="two words"= in quotes |
+| =attachment:yes= =read:no= =starred:yes= | the state of the mail              |
+| =tag:work= =account:home=              | where it is                           |
+| =date:2023-05= =after:2023= =before:2024-02-14= | when; a year, a month or a day |
+
+They also exist in French: =de:=, =à:=, =objet:=, =pj:oui=, =lu:non=, =suivi:=, =compte:=, =après:=, =avant:=.
 
 * Writing
 
@@ -63,10 +119,49 @@ choose so in the preferences; ~Ctrl+Shift+M~ changes it for this mail. ~Ctrl+Shi
 HTML (with the text beside it, for readers without HTML) and text alone.
 ~Ctrl+Shift+A~ attaches a file, ~Ctrl+Enter~ sends.
 
+Only /To/ is shown at first: the button beside it, or ~Ctrl+Shift+B~, adds Cc and Bcc. The
+bar over the text makes it bold, italic, a list, a quote or a link, and puts in an image
+(~Ctrl+Alt+I~), which is sent inside the mail.
+
+Opening a mail of the list puts the one being written in the drafts.
+
+A mail leaves ten seconds after you send it: until then, ~Ctrl+Z~ or the button of the
+message takes it back. The delay is a preference; 0 sends at once. Quitting sends what
+still waits; a mail that could not leave stays in the drafts.
+
 What you write is saved every ten seconds in the drafts. A mail that can not be
 sent comes back on the screen.
 
 A signature is a file of =signatures/= in the synced folder; its name goes in the account.
+
+* Contacts
+
+~F9~ opens the address book, in its own tab. It is the one of a CardDAV server, the
+protocol nearly every provider speaks. The address and the password of your mails are tried
+first, when you add an account and when you open the contacts: at Infomaniak, Fastmail and
+iCloud, else on the server of your mails itself. When they do not work, give the server,
+a login and a password in the settings, under /Accounts/.
+
+| Infomaniak   | =sync.infomaniak.com=, your identifier (like =AB12345=, not your address)   |
+| Fastmail     | =carddav.fastmail.com=, your address, an application password                |
+| iCloud       | =contacts.icloud.com=, your Apple address, an application password           |
+| Nextcloud    | =https://your.server/remote.php/dav=                                         |
+
+At Infomaniak, an account with two-factor login needs an application password, made at
+[[https://config.infomaniak.com][config.infomaniak.com]] (manual synchronisation). Google does not accept passwords for its
+contacts: it does not work. The password goes to the keyring of the system.
+
+| ~Up~ ~Down~  | another contact                                       |
+| ~/~          | find one, by any of its words or its number           |
+| ~Enter~      | write to it                                           |
+| ~n~ ~e~ ~Delete~ | a new one, change it, delete it                   |
+| ~F5~         | bring the contacts up to date now                     |
+| ~c~          | the server; an empty address disconnects it           |
+
+Every address book of the server is shown. The contacts can be read without a network;
+to change one, the server must answer. What other programs changed comes within five
+minutes; when a contact was changed elsewhere meanwhile, your change is refused rather
+than written over the other. Photos and the other fields that are not shown stay in the contact.
 
 * The synced folder
 
@@ -113,11 +208,11 @@ base: emacs
 app:
   compose: ["ctrl+x m", "F2"]
 mail:
-  archive: ["e"]
+  archive: ["y"]
   toggle_star: []        # no shortcut
 #+end_src
 
-The tables are =app= (everywhere), =mail= (list and reading), =compose= (the mail being
+The tables are =app= (everywhere), =mail= (list and reading), =contacts= (their tab), =compose= (the mail being
 written), =editor= (its text) and =vi= (normal mode). Keys of a sequence are separated by a
 space. Keys have the names browsers give them: =ArrowDown=, =Enter=, =space=, =F5=.
 

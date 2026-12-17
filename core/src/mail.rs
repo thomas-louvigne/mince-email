@@ -111,6 +111,23 @@ pub struct Folder {
     pub unread: u32,
 }
 
+impl Folder {
+    /// The tag this folder is: a mail has the tags of the folders it is also in. None
+    /// for those with a purpose of their own.
+    pub fn tag(&self) -> Option<&str> { tag(self.kind, &self.label) }
+}
+
+/// The tag a folder of this kind and name is.
+pub fn tag(kind: FolderKind, label: &str) -> Option<&str> {
+    let own = kind == FolderKind::Other && !["[gmail]", "[google mail]"].iter().any(|g| label.to_lowercase().starts_with(g));
+    own.then(|| short(label))
+}
+
+/// The name of a folder without the inbox some servers put all the others in.
+pub fn short(label: &str) -> &str {
+    match label.get(..6) { Some(start) if label.len() > 6 && ["INBOX.", "INBOX/"].iter().any(|i| start.eq_ignore_ascii_case(i)) => &label[6..], _ => label }
+}
+
 /// Where a mail is: its account, its folder, its number in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MailId {
@@ -147,6 +164,9 @@ pub struct Envelope {
     /// How its text begins, see `extract`.
     #[serde(default)]
     pub extract: String,
+    /// The other folders it is in, see `Folder::tag`.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// The first words of a text, for the list: without what it quotes nor its links.
@@ -231,6 +251,14 @@ mod tests {
         for (a, kind) in [("\\Sent", FolderKind::Sent), ("\\Drafts", FolderKind::Drafts), ("\\Trash", FolderKind::Trash), ("\\Junk", FolderKind::Junk), ("\\All", FolderKind::Archive)] {
             assert_eq!(FolderKind::guess("X", &["\\HasNoChildren".into(), a.into()]), kind);
         }
+    }
+
+    #[test]
+    fn folders_that_are_tags() {
+        let tag = |label: &str| Folder { account: "a".into(), name: label.into(), label: label.into(), kind: FolderKind::guess(label, &[]), unread: 0 }.tag().map(String::from);
+        assert_eq!((tag("Work"), tag("INBOX.Work"), tag("Inbox/É/b")), (Some("Work".into()), Some("Work".into()), Some("É/b".into())));
+        for none in ["INBOX", "Trash", "[Gmail]/Important"] { assert_eq!(tag(none), None, "{none}"); }
+        assert_eq!((short("INBOX."), short("éééé")), ("INBOX.", "éééé"));
     }
 
     #[test]

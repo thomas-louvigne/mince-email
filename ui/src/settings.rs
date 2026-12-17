@@ -8,6 +8,7 @@ use mince_core::options::{self, Kind, Opt};
 use mince_core::wire::ConfigFile;
 
 mod accounts;
+mod contacts;
 mod look;
 pub mod shortcuts;
 
@@ -26,7 +27,7 @@ pub fn Settings() -> impl IntoView {
     };
     // What the tab shows is a file, that may be changed by hand too
     let file = move || match tab.get() { 0 => ConfigFile::Accounts, 2 => ConfigFile::Keybindings, 4 => ConfigFile::Theme, _ => ConfigFile::Settings };
-    Effect::new(move |_| if ctx.adding.get() { set_tab.set(0); });
+    Effect::new(move |_| if ctx.adding.get() || ctx.cards.connecting.get() { set_tab.set(0); });
     view! {
         <section class="settings">
         <div class="tabs" role="tablist">

@@ -24,6 +24,7 @@ fn bench() -> Bench {
     let app = mock_builder().manage(engine.clone()).invoke_handler(commands::handler()).build(mock_context(noop_assets())).unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
     let b = Bench { dir, engine, events, window, _app: app };
+    b.engine.set_settings(Settings { undo_send_seconds: 0, ..Settings::default() }).unwrap();
     let account = Account { name: "work".into(), ..Account::guess("me@x.org") };
     b.ask::<()>("save_account", Args::new().with("was", None::<String>).with("account", &account).with("password", "secret")).unwrap();
     b.ask::<()>("sync", Args::new()).unwrap();
@@ -67,12 +68,15 @@ fn a_mail_read_answered_and_sent() {
     draft.body.insert_str(0, "Yes");
     let file: String = b.ask("save_draft", Args::new().with("file", None::<String>).with("draft", &draft)).unwrap();
     assert_eq!(b.ask::<Vec<Saved>>("drafts", Args::new()).unwrap().len(), 1);
-    b.ask::<()>("send", Args::new().with("file", &file).with("draft", &draft)).unwrap();
+    assert!(b.ask::<bool>("send", Args::new().with("file", &file).with("draft", &draft)).unwrap());
     assert!(b.ask::<Vec<Saved>>("drafts", Args::new()).unwrap().is_empty());
-    b.ask::<()>("act", Args::new().with("id", &lunch.id).with("action", mince_core::wire::Action::Archive)).unwrap();
+    b.ask::<()>("mark_read", Args::new().with("id", &lunch.id)).unwrap();
+    assert!(b.ask::<bool>("act", Args::new().with("ids", [&lunch.id]).with("action", mince_core::wire::Action::Archive)).unwrap());
     assert_eq!(b.mails().len(), 1);
     let found: Vec<Envelope> = b.ask("mails", Args::new().with("source", mince_core::wire::Source::Search("noon".into()))).unwrap();
     assert!(!found.is_empty());
+    assert_eq!(b.ask::<Option<String>>("undo", Args::new()).unwrap().as_deref(), Some("undone"));
+    assert_eq!(b.mails().len(), 2);
 }
 
 #[test]
@@ -106,6 +110,23 @@ fn the_setup_follows_the_settings() {
     assert!(b.dir.path().join("c/themes/custom.css").exists());
     b.ask::<()>("remove_account", Args::new().with("name", "work")).unwrap();
     assert_eq!(b.ask::<Draft>("new_draft", Args::new().with("account", "")).unwrap_err()["key"], "error_no_account");
+}
+
+#[test]
+fn contacts_of_a_server() {
+    use mince_core::contact::{CardServer, ContactId, Contacts, Typed};
+    let b = bench();
+    let connect = |password: &str| b.ask::<usize>("connect_contacts", Args::new().with("server", CardServer::typed("dav.org", "me")).with("password", password));
+    assert_eq!(connect("no").unwrap_err()["key"], "error_login");
+    assert_eq!(connect("secret"), Ok(0));
+    let typed = Typed { first: "Ann".into(), emails: "ann@x.org".into(), ..Typed::default() };
+    let id: ContactId = b.ask("save_contact", Args::new().with("id", None::<ContactId>).with("book", "").with("typed", &typed)).unwrap();
+    b.ask::<()>("sync_contacts", Args::new()).unwrap();
+    let all: Contacts = b.ask("contacts", Args::new()).unwrap();
+    assert_eq!((all.all[0].name.as_str(), &all.all[0].id, all.books.len()), ("Ann", &id, 2));
+    b.ask::<()>("delete_contact", Args::new().with("id", &id)).unwrap();
+    assert!(b.ask::<Contacts>("contacts", Args::new()).unwrap().all.is_empty());
+    assert!(b.events.try_iter().any(|e| told(&b.engine, e, |_, _| ()) == Told::Contacts));
 }
 
 #[test]

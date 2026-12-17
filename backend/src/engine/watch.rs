@@ -13,8 +13,11 @@ const WATCH: Duration = Duration::from_secs(5 * 60);
 const MAX_PAUSE: Duration = Duration::from_secs(5 * 60);
 
 impl Engine {
-    /// Every account synchronised now, those that fail told by an event.
-    pub fn sync_all(&self) { for a in self.accounts() { self.sync(&a.name); } }
+    /// Every account and the contacts synchronised now, those that fail told by an event.
+    pub fn sync_all(&self) {
+        for a in self.accounts() { self.sync(&a.name); }
+        self.sync_contacts_told();
+    }
 
     /// An account synchronised; a failure is told by an event.
     pub fn sync(&self, account: &str) {

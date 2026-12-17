@@ -2,13 +2,17 @@
 //! the terminal interface.
 
 mod actions;
+mod acts;
 mod api;
 mod compose;
+mod contacts;
+mod drag;
 mod editor;
 mod frames;
 mod icons;
 mod keys;
 mod mails;
+mod menu;
 mod popup;
 mod reader;
 mod settings;
@@ -38,25 +42,32 @@ fn App() -> impl IntoView {
             if !on { ctx.run(ctx.refresh()); }
         }
         Told::Failed(account, e) => { ctx.fail(&e); ctx.status.update(|s| s.text = format!("{account} · {}", s.text)); }
+        Told::Contacts => ctx.run(ctx.load_contacts()),
         Told::Closing => ctx.run(ctx.quit()),
     });
     keys::listen(ctx);
+    drag::listen(ctx);
     // Back from a text editor: the files of the configuration may have changed
     window_event_listener(leptos::ev::focus, move |_| ctx.run(ctx.reload_files()));
     // What is written is saved from time to time
     set_interval(move || ctx.run(async move { ctx.save_draft().await.map(|_| ()) }), std::time::Duration::from_secs(10));
     let theme = move || ctx.setup.with(|s| format!("<style>{}</style>", s.theme.replace("</", "")));
-    let settings = Memo::new(move |_| ctx.in_settings());
+    let place = Memo::new(move |_| (ctx.in_settings(), ctx.in_contacts()));
     let size = move || format!("font-size: {}px", ctx.setup.with(|s| s.settings.font_size));
     view! {
         <div hidden inner_html=theme></div>
         <div class="app" style=size>
             <tabs::TabBar/>
-            <Show when=move || settings.get() fallback=|| view! { <frames::Columns/> }><settings::Settings/></Show>
+            {move || match place.get() {
+                (true, _) => view! { <settings::Settings/> }.into_any(),
+                (_, true) => view! { <contacts::ContactsView/> }.into_any(),
+                _ => view! { <frames::Columns/> }.into_any(),
+            }}
             <footer class="status toast" role="status" class:error=move || ctx.status.with(|s| s.error) class:done=move || ctx.status.with(|s| s.done)>
                 // Drawn again each time: it fades from then
-                {move || ctx.status.with(|s| (!s.text.is_empty()).then(|| view! { <p>{s.done.then(|| icons::icon("check"))}{s.text.clone()}</p> }))}
+                {move || ctx.status.with(|s| (!s.text.is_empty()).then(|| view! { <p style=s.undo.map(|n| format!("animation-delay: {n}s"))>{s.done.then(|| icons::icon("check"))}{s.text.clone()}{s.undo.map(|_| view! { <button title=ctx.shortcut("undo_mail") on:click=move |_| ctx.undo()>{ctx.t("undo")}</button> })}</p> }))}
             </footer>
+            <drag::Held/>
             <popup::Popups/>
         </div>
     }

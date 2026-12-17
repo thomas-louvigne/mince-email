@@ -29,7 +29,7 @@ actions! {
         Compose => "compose", Search => "search", CommandList => "command_list", Sync => "sync",
         NextAccount => "next_account", NextRegion => "next_region", PreviousRegion => "previous_region",
         NextTab => "next_tab", PreviousTab => "previous_tab",
-        ToggleBeside => "toggle_beside", OpenSettings => "open_settings", ShowShortcuts => "show_shortcuts", Close => "close", Quit => "quit",
+        ToggleBeside => "toggle_beside", OpenContacts => "open_contacts", OpenSettings => "open_settings", ShowShortcuts => "show_shortcuts", Close => "close", Quit => "quit",
     }
 }
 
@@ -42,7 +42,7 @@ actions! {
     /// Actions on the mail being written.
     ComposeAction {
         Send => "send", SaveDraft => "save_draft", Attach => "attach", ToggleHtml => "toggle_html",
-        ToggleFormat => "toggle_format",
+        ToggleFormat => "toggle_format", InsertImage => "insert_image", ShowCopies => "show_copies",
     }
 }
 
@@ -53,9 +53,19 @@ actions! {
         Open => "open_mail", OpenInTab => "open_in_tab", ToggleThread => "toggle_thread",
         ScrollDown => "scroll_mail_down", ScrollUp => "scroll_mail_up",
         Reply => "reply", ReplyAll => "reply_all", Forward => "forward",
-        Delete => "delete_mail", Archive => "archive", Move => "move_mail",
+        Delete => "delete_mail", Archive => "archive", Move => "move_mail", Tag => "tag_mail", NotSpam => "not_spam", Spam => "spam", NewFolder => "new_folder", FolderMenu => "folder_menu",
+        Select => "select_mail", SelectAll => "select_all_mails", Undo => "undo_mail",
         ToggleRead => "toggle_read", ToggleStar => "toggle_star",
         SaveAsFile => "save_as_file", SaveAttachments => "save_attachments", LoadImages => "load_images",
+    }
+}
+
+actions! {
+    /// Actions on the contacts.
+    ContactAction {
+        Next => "next_contact", Previous => "previous_contact", First => "first_contact", Last => "last_contact",
+        Find => "find_contact", Write => "write_to_contact", New => "new_contact", Edit => "edit_contact",
+        Delete => "delete_contact", Server => "contact_server",
     }
 }
 
@@ -86,7 +96,7 @@ actions! {
         InsertLink => "insert_link", InsertDate => "insert_date", InsertInactiveDate => "insert_inactive_date",
         InsertFootnote => "insert_footnote",
         Bold => "bold", Italic => "italic", Underline => "underline", Strikethrough => "strikethrough",
-        Quote => "quote", Comment => "comment",
+        Quote => "quote", BulletList => "bullet_list", Comment => "comment",
         PromoteSubtree => "promote_subtree", DemoteSubtree => "demote_subtree",
         MoveLineUp => "move_line_up", MoveLineDown => "move_line_down",
     }

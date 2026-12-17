@@ -1,8 +1,10 @@
 //! The lines of the list of the mails: a conversation is one line, unfolded on demand.
 
-use crate::mail::Envelope;
+use crate::mail::{Envelope, Folder, FolderKind, MailId};
 use crate::threads::{flat, group};
+use crate::wire::Action;
 use std::collections::HashSet;
+use std::ops::RangeInclusive;
 
 /// A line of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +43,64 @@ pub fn key_of(mails: &[Envelope], row: usize, rows: &[Row]) -> Option<String> {
     (thread.0.len() > 1).then(|| key(&mails[thread.0[0]]))
 }
 
+/// The places of the mails `lines` stand for: a folded conversation, all of its own.
+pub fn behind(mails: &[Envelope], rows: &[Row], lines: RangeInclusive<usize>) -> Vec<usize> {
+    let threads = std::cell::LazyCell::new(|| group(mails));
+    lines.filter_map(|i| Some((i, rows.get(i)?))).flat_map(|(i, r)| {
+        let folded = r.count > 1 && rows.get(i + 1).is_none_or(|next| next.count > 0);
+        let thread = if folded { threads.iter().find(|t| t.0.contains(&r.mail)) } else { None };
+        thread.map_or_else(|| vec![r.mail], |t| t.0.clone())
+    }).collect()
+}
+
+/// `mails` as `action` will leave them, shown before the server has done it.
+pub fn apply(mails: &mut Vec<Envelope>, ids: &HashSet<MailId>, action: &Action) {
+    if action.takes_away() { return mails.retain(|e| !ids.contains(&e.id)); }
+    for e in mails.iter_mut().filter(|e| ids.contains(&e.id)) {
+        match action {
+            Action::Seen(on) => e.flags.seen = *on,
+            Action::Star(on) => e.flags.starred = *on,
+            Action::Tag(name, on) => { e.tags.retain(|t| t != name); if *on { e.tags.push(name.clone()); } }
+            _ => {}
+        }
+    }
+}
+
+/// The tags of the accounts of `mails`, each with whether all of them have it.
+pub fn tag_choices(folders: &[Folder], mails: &[Envelope]) -> Vec<(String, bool)> {
+    let of_mails = folders.iter().filter(|f| mails.iter().any(|e| e.id.account == f.account));
+    let mut names: Vec<&str> = of_mails.filter_map(Folder::tag).collect();
+    names.sort_by_key(|n| crate::names::fold(n));
+    names.dedup();
+    names.into_iter().map(|n| (n.to_string(), mails.iter().all(|e| e.tags.iter().any(|t| t == n)))).collect()
+}
+
+/// Whether all these mails are in the spam.
+pub fn in_junk(folders: &[Folder], mails: &[Envelope]) -> bool {
+    !mails.is_empty() && mails.iter().all(|e| folders.iter().any(|f| f.kind == FolderKind::Junk && f.account == e.id.account && f.name == e.id.folder))
+}
+
+/// What dropping `mails` on the folder `to` does, and to which of them; none when they
+/// are all there, or when one is of another account.
+pub fn dropped(folders: &[Folder], to: &Folder, mails: &[Envelope]) -> Option<(Vec<MailId>, Action)> {
+    if mails.iter().any(|e| e.id.account != to.account) { return None; }
+    let ids: Vec<MailId> = mails.iter().filter(|e| e.id.folder != to.name).map(|e| e.id.clone()).collect();
+    let action = match to.kind {
+        FolderKind::Trash => Action::Delete,
+        FolderKind::Archive => Action::Archive,
+        FolderKind::Inbox if in_junk(folders, mails) => Action::NotSpam,
+        _ => Action::Move(to.name.clone()),
+    };
+    (!ids.is_empty()).then_some((ids, action))
+}
+
+/// Where the cursor at `at` goes when the mails `gone` leave: to the next one, else the one before.
+pub fn after(mails: &[Envelope], rows: &[Row], at: usize, gone: &HashSet<MailId>) -> Option<MailId> {
+    let there = |r: &&Row| !gone.contains(&mails[r.mail].id);
+    let at = at.min(rows.len());
+    rows[at..].iter().find(there).or_else(|| rows[..at].iter().rev().find(there)).map(|r| mails[r.mail].id.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,5 +122,42 @@ mod tests {
         assert_eq!(key_of(&mails, 1, &unfolded), key_of(&mails, 0, &unfolded));
         assert_eq!(rows(&mails, false, &open).iter().map(|r| r.mail).collect::<Vec<_>>(), [2, 1, 0]);
         assert_eq!(key_of(&[], 0, &[]), None);
+        // Folded, a line stands for its conversation
+        assert_eq!((behind(&mails, &folded, 0..=0), behind(&mails, &folded, 0..=9)), (vec![0, 2], vec![0, 2, 1]));
+        assert_eq!(behind(&mails, &unfolded, 0..=0), [2]);
+    }
+
+    #[test]
+    fn dropped_on_a_folder() {
+        let folder = |account: &str, name: &str| Folder { account: account.into(), name: name.into(), label: name.into(), kind: FolderKind::guess(name, &[]), unread: 0 };
+        let account = envelope(1).id.account;
+        let folders = ["INBOX", "Trash", "Archive", "Spam", "Bills"].map(|n| folder(&account, n));
+        let at = |uid: u32, name: &str| { let mut e = envelope(uid); e.id.folder = name.into(); e };
+        let on = |i: usize, mails: &[Envelope]| dropped(&folders, &folders[i], mails).map(|(ids, a)| (ids.len(), a));
+        let inbox = [at(1, "INBOX"), at(2, "INBOX")];
+        assert_eq!((on(0, &inbox), on(1, &inbox), on(2, &inbox), on(4, &inbox)), (None, Some((2, Action::Delete)), Some((2, Action::Archive)), Some((2, Action::Move("Bills".into())))));
+        // Those already there stay there
+        assert_eq!(on(4, &[at(1, "INBOX"), at(2, "Bills")]), Some((1, Action::Move("Bills".into()))));
+        assert_eq!((on(0, &[at(1, "Spam")]), on(0, &[at(1, "Bills")])), (Some((1, Action::NotSpam)), Some((1, Action::Move("INBOX".into())))));
+        assert_eq!((dropped(&folders, &folder("other", "Bills"), &inbox), on(4, &[])), (None, None));
+        assert!(in_junk(&folders, &[at(1, "Spam")]) && !in_junk(&folders, &[at(1, "Spam"), at(2, "INBOX")]) && !in_junk(&folders, &[]));
+    }
+
+    #[test]
+    fn shown_before_it_is_done() {
+        let mut mails: Vec<Envelope> = (1..=3).map(|n| Envelope { date: 10 - i64::from(n), ..envelope(n) }).collect();
+        let ids = |uids: &[u32]| uids.iter().map(|u| envelope(*u).id).collect::<HashSet<_>>();
+        let lines = rows(&mails, false, &HashSet::new());
+        let next = |at, gone: &[u32]| after(&mails, &lines, at, &ids(gone)).map(|i| i.uid);
+        assert_eq!((next(0, &[1]), next(2, &[3]), next(0, &[1, 2]), next(1, &[1, 2, 3]), next(9, &[])), (Some(2), Some(2), Some(3), None, Some(3)));
+        for a in [Action::Seen(true), Action::Star(true), Action::Tag("x".into(), true), Action::Tag("x".into(), true)] { apply(&mut mails, &ids(&[1]), &a); }
+        assert!(mails[0].flags.seen && mails[0].flags.starred && mails[0].tags == ["x"] && mails[1].tags.is_empty());
+        let folder = |account: &str, name: &str| Folder { account: account.into(), name: name.into(), label: name.into(), kind: crate::mail::FolderKind::guess(name, &[]), unread: 0 };
+        let folders = [folder("work", "x"), folder("work", "Été"), folder("work", "Trash"), folder("home", "z")];
+        assert_eq!(tag_choices(&folders, &mails[..1]), [("Été".to_string(), false), ("x".to_string(), true)]);
+        assert_eq!(tag_choices(&folders, &mails)[1], ("x".to_string(), false));
+        apply(&mut mails, &ids(&[1]), &Action::Tag("x".into(), false));
+        apply(&mut mails, &ids(&[2]), &Action::Archive);
+        assert!(mails.len() == 2 && mails[0].tags.is_empty());
     }
 }

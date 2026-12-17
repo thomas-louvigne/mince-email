@@ -28,6 +28,9 @@ pub struct Tables {
     /// The mail being written, on top of the editor's.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub compose: Bindings,
+    /// The tab of the contacts.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub contacts: Bindings,
     /// The editor (in the vi profile: its insert mode).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub editor: Bindings,
@@ -38,17 +41,18 @@ pub struct Tables {
 
 /// One of the tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Place { App, Mail, Compose, Editor, Vi }
+pub enum Place { App, Mail, Contacts, Compose, Editor, Vi }
 
 impl Place {
-    pub const ALL: [Place; 5] = [Place::App, Place::Mail, Place::Compose, Place::Editor, Place::Vi];
+    pub const ALL: [Place; 6] = [Place::App, Place::Mail, Place::Contacts, Place::Compose, Place::Editor, Place::Vi];
 
     /// The places whose shortcuts work together, the first ones first: on the
-    /// mails, while writing, and while writing in vi's normal mode.
-    pub const TOGETHER: [&'static [Place]; 3] = [
+    /// mails, while writing, while writing in vi's normal mode, and on the contacts.
+    pub const TOGETHER: [&'static [Place]; 4] = [
         &[Place::Mail, Place::App],
         &[Place::Editor, Place::Compose, Place::App],
         &[Place::Vi, Place::Compose, Place::App],
+        &[Place::Contacts, Place::App],
     ];
 
     /// The ids of the actions of this table.
@@ -56,6 +60,7 @@ impl Place {
         match self {
             Place::App => AppAction::ALL.iter().map(|a| a.id()).collect(),
             Place::Mail => MailAction::ALL.iter().map(|a| a.id()).collect(),
+            Place::Contacts => ContactAction::ALL.iter().map(|a| a.id()).collect(),
             Place::Compose => ComposeAction::ALL.iter().map(|a| a.id()).collect(),
             Place::Editor => EditorAction::ALL.iter().map(|a| a.id()).collect(),
             Place::Vi => ViAction::ALL.iter().map(|a| a.id()).collect(),
@@ -66,6 +71,7 @@ impl Place {
 impl Tables {
     pub fn table(&self, place: Place) -> &Bindings {
         match place {
+            Place::Contacts => &self.contacts,
             Place::App => &self.app, Place::Mail => &self.mail, Place::Compose => &self.compose,
             Place::Editor => &self.editor, Place::Vi => &self.vi,
         }
@@ -73,6 +79,7 @@ impl Tables {
 
     pub fn table_mut(&mut self, place: Place) -> &mut Bindings {
         match place {
+            Place::Contacts => &mut self.contacts,
             Place::App => &mut self.app, Place::Mail => &mut self.mail, Place::Compose => &mut self.compose,
             Place::Editor => &mut self.editor, Place::Vi => &mut self.vi,
         }

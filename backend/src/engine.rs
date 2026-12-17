@@ -13,12 +13,17 @@ use mince_core::compose::{Draft, Quoted, Start};
 use mince_core::mail::{Envelope, FolderKind, Mail, MailId};
 use mince_core::keybindings::{Keybindings, PRESETS};
 use mince_core::options::{Own, THEMES};
-use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Source, Suggestion};
+use mince_core::query::Query;
+use mince_core::wire::{ConfigFile, Failure, Opened, Saved, Source, Suggestion};
 use mince_core::{Format, Settings};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{mpsc::Sender, Arc, Mutex, PoisonError, RwLock};
 
+mod acts;
+mod contacts;
+mod folders;
+mod outbox;
 mod watch;
 
 /// What the interfaces are told while the accounts are synchronised.
@@ -31,6 +36,8 @@ pub enum Event {
     /// New mails in an inbox.
     New(Vec<Envelope>),
     Failed(String, Error),
+    /// The contacts may have changed.
+    Contacts,
 }
 
 /// The name of the profile and of the theme made when a built-in one is changed.
@@ -54,8 +61,14 @@ pub struct Engine {
     events: Mutex<Sender<Event>>,
     /// The synchronisations of an account, one at a time.
     syncing: Mutex<()>,
+    /// The same for the contacts.
+    contacts: Mutex<()>,
     /// The accounts followed in the background.
     watched: Mutex<HashSet<String>>,
+    /// What undoes the last actions.
+    history: acts::History,
+    /// The mails about to leave.
+    outbox: outbox::Outbox,
 }
 
 impl Engine {
@@ -65,7 +78,7 @@ impl Engine {
         let (settings, accounts) = (files.settings().0, files.accounts()?);
         Ok(Arc::new(Self {
             paths, files, store, secrets, network, settings: RwLock::new(settings), accounts: RwLock::new(accounts),
-            events: Mutex::new(events), syncing: Mutex::new(()), watched: Mutex::default(),
+            events: Mutex::new(events), syncing: Mutex::new(()), contacts: Mutex::new(()), watched: Mutex::default(), history: Default::default(), outbox: Default::default(),
         }))
     }
 
@@ -194,7 +207,7 @@ impl Engine {
             Source::Inboxes => self.store.inboxes(LIMIT),
             Source::Starred => self.store.starred(LIMIT),
             Source::Folder { account, name } => self.store.list(account, name, LIMIT),
-            Source::Search(query) => self.store.search(query, LIMIT),
+            Source::Search(query) => self.store.search(&Query::parse(query), LIMIT),
         }
     }
 
@@ -222,44 +235,7 @@ impl Engine {
 
     pub fn conversation(&self, e: &Envelope) -> Result<Vec<Envelope>> { self.store.conversation(e) }
 
-    // What is done to them
-
-    /// `action` done on the server, then here: after a failure, both are as before.
-    pub fn act(&self, id: &MailId, action: Action) -> Result<()> {
-        let (e, _) = self.source(id)?;
-        let mut server = self.connect(&id.account)?;
-        let mut flag = |f: Flag, on: bool| -> Result<()> {
-            server.set_flag(&id.folder, id.uid, f, on)?;
-            let mut flags = e.flags;
-            f.set(&mut flags, on);
-            self.store.set_flags(id, flags)
-        };
-        match action {
-            Action::Seen(on) => flag(Flag::Seen, on)?,
-            Action::Star(on) => flag(Flag::Starred, on)?,
-            Action::Delete => match self.store.folder_of(&id.account, FolderKind::Trash)? {
-                Some(trash) if trash != id.folder => self.move_mail(&mut *server, id, &trash)?,
-                Some(_) => { server.delete(&id.folder, id.uid)?; self.store.remove(id)?; }
-                // Never for good when the trash is not known
-                None => return Err(Error::Config("error_no_trash")),
-            },
-            Action::Archive => {
-                let archive = self.store.folder_of(&id.account, FolderKind::Archive)?.ok_or(Error::Config("error_no_archive"))?;
-                self.move_mail(&mut *server, id, &archive)?;
-            }
-            Action::Move(to) => self.move_mail(&mut *server, id, &to)?,
-        }
-        self.tell(Event::Changed);
-        Ok(())
-    }
-
-    fn move_mail(&self, server: &mut dyn Server, id: &MailId, to: &str) -> Result<()> {
-        if to == id.folder { return Ok(()); }
-        server.move_to(&id.folder, id.uid, to)?;
-        self.store.remove(id)?;
-        // It is in its new folder at once, under its new number
-        sync::folder(server, &self.store, &id.account, to, &|| ()).map(|_| ())
-    }
+    // Their files
 
     /// The mail and its attachments kept in the synced folder.
     pub fn keep(&self, id: &MailId, format: Format) -> Result<PathBuf> {
@@ -311,19 +287,31 @@ impl Engine {
 
     pub fn delete_draft(&self, file: &str) -> Result<()> { self.synced().delete_draft(file) }
 
-    /// `draft` sent; its file removed once it is. What could not be done after it
-    /// left (the copy in the sent folder…) is told by an event: sending it again
-    /// would be worse.
-    pub fn send(&self, file: Option<&str>, draft: &Draft) -> Result<()> {
+    /// `draft` sent, after the time the settings leave to take it back: false when it
+    /// was. Its file is removed once it has left. What could not be done after that
+    /// (the copy in the sent folder…) is told by an event: sending it again would be worse.
+    pub fn send(&self, file: Option<&str>, draft: &Draft) -> Result<bool> {
         let account = self.account(&draft.account)?;
         let message = smtp::message(draft, &account)?;
-        self.network.send(&account, &self.secrets.get(&account.name)?, &message)?;
+        let ticket = self.outbox.enter();
+        self.remember(acts::Step::Sending(ticket));
+        if !self.outbox.wait(ticket, std::time::Duration::from_secs(self.settings().undo_send_seconds.into())) { return Ok(false); }
+        let sent = self.deliver(file, draft, &account, &message);
+        self.outbox.left(sent.is_ok());
+        sent.map(|()| true)
+    }
+
+    /// The mails about to leave sent now, before the program ends; false when one could not.
+    pub fn finish_sending(&self) -> bool { self.outbox.flush() }
+
+    fn deliver(&self, file: Option<&str>, draft: &Draft, account: &Account, message: &lettre::Message) -> Result<()> {
+        self.network.send(account, &self.secrets.get(&account.name)?, message)?;
         let raw = message.formatted();
         let id = parse::envelope(MailId::default(), Default::default(), &raw).message_id;
         let after = [
             self.synced().keep_sent(draft, &id),
             file.map_or(Ok(()), |f| self.delete_draft(f)),
-            self.file_sent(&account, draft, &raw),
+            self.file_sent(account, draft, &raw),
         ];
         for e in after.into_iter().filter_map(std::result::Result::err) { self.tell(Event::Failed(account.name.clone(), e)); }
         self.tell(Event::Changed);
@@ -340,8 +328,8 @@ impl Engine {
         let Some(answered) = draft.references.last() else { return Ok(()) };
         let probe = Envelope { id: MailId { account: account.name.clone(), ..MailId::default() }, message_id: answered.clone(), ..Envelope::default() };
         if let Some(e) = self.store.conversation(&probe)?.into_iter().find(|e| e.message_id == *answered && !e.flags.answered) {
-            server.set_flag(&e.id.folder, e.id.uid, Flag::Answered, true)?;
-            self.store.set_flags(&e.id, mince_core::mail::Flags { answered: true, ..e.flags })?;
+            server.set_flag(&e.id.folder, &[e.id.uid], Flag::Answered, true)?;
+            self.store.mark(&e.id, Flag::Answered, true)?;
         }
         Ok(())
     }

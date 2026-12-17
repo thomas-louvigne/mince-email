@@ -5,7 +5,7 @@ use crate::edit::{self, Stamp};
 use crate::keybindings::EditorAction;
 use crate::motion::{self, FormatGuard};
 use crate::org::{line_end, line_start};
-use crate::{folding, search::find_all, table, Format, SearchOptions};
+use crate::{folding, links, search::find_all, table, Format, SearchOptions};
 
 mod actions;
 mod clusters;
@@ -382,6 +382,18 @@ impl Editor {
     pub fn put(&mut self, a: usize, b: usize, with: &str) {
         let end = a + with.chars().count();
         self.replace(a, b, with, end, Change::Other);
+    }
+
+    /// The image of the file `path` shown where the cursor is.
+    pub fn put_image(&mut self, path: &str) {
+        let (a, b) = self.region().unwrap_or((self.cursor, self.cursor));
+        self.put(a, b, &links::write(self.format, path, "", true));
+    }
+
+    /// The image of the file `path` no longer shown.
+    pub fn drop_image(&mut self, path: &str) {
+        let link: Vec<char> = links::write(self.format, path, "", true).chars().collect();
+        while let Some(a) = self.text.windows(link.len()).position(|w| *w == link[..]) { self.put(a, a + link.len(), ""); }
     }
 
     /// The line of the cursor (from 0).

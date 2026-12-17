@@ -5,9 +5,9 @@ use crate::popup::{AskFor, Command, Popup};
 use crate::state::{Ctx, Focus};
 use crate::{compose, editor, frames, reader};
 use leptos::prelude::*;
-use mince_core::keybindings::{AppAction, ComposeAction, EditorAction, MailAction, Place, ViAction};
+use mince_core::keybindings::{AppAction, ComposeAction, ContactAction, EditorAction, MailAction, Place, ViAction};
 use mince_core::list::key_of;
-use mince_core::mail::{Flags, FolderKind};
+use mince_core::mail::FolderKind;
 use mince_core::wire::{Action, Source};
 use mince_core::Settings;
 use serde_json::json;
@@ -17,6 +17,7 @@ pub fn run(ctx: Ctx, place: Place, id: &str, token: &str) -> bool {
     match place {
         Place::App => if let Some(a) = AppAction::from_id(id) { app(ctx, a) },
         Place::Mail => if let Some(a) = MailAction::from_id(id) { mail(ctx, a) },
+        Place::Contacts => if let Some(a) = ContactAction::from_id(id) { ctx.contact(a) },
         Place::Compose => if let Some(a) = ComposeAction::from_id(id) { compose(ctx, a) },
         Place::Editor => if let Some(a) = EditorAction::from_id(id) { return editor::act(ctx, a, token); },
         Place::Vi => if let Some(a) = ViAction::from_id(id) { editor::change(ctx, |e| e.vi_command(a)); },
@@ -28,7 +29,11 @@ pub fn run(ctx: Ctx, place: Place, id: &str, token: &str) -> bool {
 pub fn lacks_account(ctx: Ctx, action: AppAction) -> bool { action.needs_account() && ctx.setup.with(|s| s.accounts.is_empty()) }
 
 pub fn app(ctx: Ctx, action: AppAction) {
+    let in_contacts = untrack(|| ctx.in_contacts());
+    if action == AppAction::Sync && in_contacts { return ctx.sync_contacts(); }
     if untrack(|| lacks_account(ctx, action)) { return ctx.fail_with("error_no_account", ""); }
+    // What they show is in the mailbox
+    if in_contacts && matches!(action, AppAction::Search | AppAction::NextAccount) { ctx.go_tab(0); }
     match action {
         AppAction::Compose => ctx.new_mail(),
         AppAction::Search => ctx.popup.set(Some(Popup::Ask(AskFor::Search, String::new()))),
@@ -39,6 +44,7 @@ pub fn app(ctx: Ctx, action: AppAction) {
         AppAction::NextRegion => region(ctx, true),
         AppAction::PreviousRegion => region(ctx, false),
         AppAction::ToggleBeside => ctx.run(ctx.set_settings(ctx.setup.with_untracked(|s| Settings { beside: !s.settings.beside, ..s.settings.clone() }))),
+        AppAction::OpenContacts => ctx.open_contacts(),
         AppAction::OpenSettings => ctx.open_settings(false),
         AppAction::NextTab => ctx.go_tab(ctx.tabs.with_untracked(|t| t.beside(true))),
         AppAction::PreviousTab => ctx.go_tab(ctx.tabs.with_untracked(|t| t.beside(false))),
@@ -54,6 +60,8 @@ pub fn compose(ctx: Ctx, action: ComposeAction) {
         ComposeAction::Attach => ctx.run(ctx.attach()),
         ComposeAction::ToggleHtml => ctx.writing.update(|w| if let Some(w) = w { w.draft.html = !w.draft.html; }),
         ComposeAction::ToggleFormat => ctx.switch_format(),
+        ComposeAction::InsertImage => ctx.run(ctx.insert_image()),
+        ComposeAction::ShowCopies => ctx.show_copies(),
     }
 }
 
@@ -71,14 +79,22 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::Delete if ctx.source.get_untracked() == Source::Drafts && ctx.focus.get_untracked() == Focus::Mails => {
             if let Some(d) = ctx.drafts.with_untracked(|d| d.get(ctx.row_at.get_untracked()).cloned()) { ctx.popup.set(Some(Popup::Confirm(ctx.t("draft_delete"), Command::DeleteDraft(d.file)))); }
         }
-        MailAction::Delete => delete(ctx),
+        MailAction::Delete => ctx.delete(),
         MailAction::Reply => answer(ctx, "reply", false),
         MailAction::ReplyAll => answer(ctx, "reply", true),
         MailAction::Forward => answer(ctx, "forward", false),
-        MailAction::Archive => on_current(ctx, |_| Action::Archive),
-        MailAction::ToggleRead => on_current(ctx, |f| Action::Seen(!f.seen)),
-        MailAction::ToggleStar => on_current(ctx, |f| Action::Star(!f.starred)),
-        MailAction::Move => if let Some(e) = ctx.current() { ctx.popup.set(Some(Popup::Move(e.id))); },
+        MailAction::Archive => ctx.do_to_targets(|_| Action::Archive),
+        MailAction::ToggleRead => ctx.do_to_targets(|m| Action::Seen(m.iter().any(|e| !e.flags.seen))),
+        MailAction::ToggleStar => ctx.do_to_targets(|m| Action::Star(!m.iter().any(|e| e.flags.starred))),
+        MailAction::Move => ctx.choose_folder(),
+        MailAction::Tag => ctx.choose_tag(),
+        MailAction::NewFolder => ctx.popup.set(Some(Popup::Ask(AskFor::Folder(ctx.account(), None), String::new()))),
+        MailAction::NotSpam => ctx.not_spam(),
+        MailAction::Spam => ctx.do_to_targets(|_| Action::Spam),
+        MailAction::FolderMenu => ctx.menu_of_source(),
+        MailAction::Select => { ctx.pick(ctx.row_at.get_untracked(), false); step(ctx, 1); }
+        MailAction::SelectAll => ctx.pick_all(),
+        MailAction::Undo => ctx.undo(),
         MailAction::SaveAsFile => if let Some(e) = ctx.current() { save(ctx, "keep", json!({ "id": e.id })); },
         MailAction::SaveAttachments => if let Some(e) = ctx.current() { save(ctx, "save_attachments", json!({ "id": e.id, "index": null })); },
         MailAction::LoadImages => if let Some(id) = ctx.opened.with_untracked(|o| o.as_ref().map(|o| o.mail.envelope.id.clone())) { ctx.run(ctx.read(id, true)); },
@@ -94,20 +110,9 @@ pub fn save(ctx: Ctx, cmd: &'static str, args: serde_json::Value) {
     });
 }
 
-fn on_current(ctx: Ctx, action: impl Fn(Flags) -> Action) {
-    if let Some(e) = ctx.current() { ctx.run(ctx.act(e.id, action(e.flags))); }
-}
-
 fn answer(ctx: Ctx, cmd: &'static str, all: bool) {
     let Some(e) = ctx.current() else { return };
     ctx.run(async move { let draft = ask(cmd, json!({ "id": e.id, "all": all })).await?; ctx.compose(draft, None).await });
-}
-
-/// The current mail deleted: asked first when it is for good.
-fn delete(ctx: Ctx) {
-    let Some(e) = ctx.current() else { return };
-    let in_trash = ctx.folders.with_untracked(|f| f.iter().any(|f| f.account == e.id.account && f.name == e.id.folder && f.kind == FolderKind::Trash));
-    if in_trash { ctx.popup.set(Some(Popup::Confirm(ctx.t("delete_for_good"), Command::Act(e.id, Action::Delete)))); } else { ctx.run(ctx.act(e.id, Action::Delete)); }
 }
 
 /// The cursor moved by `n` in the part with the keyboard.

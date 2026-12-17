@@ -9,7 +9,7 @@ export default async function steps(b) {
     await b.key('ArrowDown');
     await b.key('Enter');
     await b.check('a mail opens', "document.querySelector('.reader h1')?.textContent === 'All'");
-    await b.check('it is marked read', "wasAsked('act', a => a.action.Seen)");
+    await b.check('it is marked read', "wasAsked('mark_read')");
     await b.check('nothing of it runs', "(() => { const m = document.querySelector('.mail').shadowRoot; return m.textContent.includes('Hello') && !m.querySelector('script, iframe, [onclick]') })()");
     await b.check('its remote images are blocked', "!document.querySelector('.mail').shadowRoot.innerHTML.includes('tracker') && !!document.querySelector('.notice')");
     await b.shot('read');
@@ -41,7 +41,10 @@ export default async function steps(b) {
     await b.shot('commands');
     await b.key('Enter');
     await b.check('a command run by its name', "document.querySelector('.attached')?.textContent.includes('note.txt')");
-    await b.js('window.refuse = true');
+    await b.js('window.takeBack = true');
+    await b.key('ctrl+Enter');
+    await b.check('a mail taken back is written again', "!!document.querySelector('.compose') && document.querySelector('.status').textContent.includes('was not sent')");
+    await b.js('window.takeBack = false; window.refuse = true');
     await b.key('ctrl+Enter');
     await b.check('a mail that can not leave comes back', "!!document.querySelector('.compose') && !!document.querySelector('.status.error')");
     await b.js('window.refuse = false');
@@ -107,6 +110,45 @@ export default async function steps(b) {
     await b.check('one account alone', "document.querySelectorAll('.mails .line').length === 4 && document.querySelectorAll('.track').length === 1");
     await b.click('.pills button');
 
+    // Several mails at once
+    const LINES = "document.querySelectorAll('.mails .line').length";
+    await b.key('Home');
+    await b.js("window.lines = document.querySelectorAll('.mails .line').length");
+    await b.click('.line:nth-of-type(5) .pick');
+    await b.js("document.querySelectorAll('.line')[6].querySelector('.what').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))");
+    await b.check('three lines selected', "document.querySelectorAll('.line.picked').length === 3 && document.querySelector('.selection strong').textContent.startsWith('3 ')");
+    await b.shot('selection');
+    await b.key('l');
+    await b.type('Catalogue');
+    await b.shot('tag-choice');
+    await b.key('Enter');
+    await b.check('a tag put on all of them', "wasAsked('act', a => a.action.Tag?.[0] === 'Catalogue' && a.action.Tag[1] && a.ids.length === 3) && document.querySelectorAll('.line.picked .tag').length >= 3");
+    await b.key('a');
+    await b.check('gone from the list at once', `${LINES} === window.lines - 3 && !document.querySelector('.selection')`);
+    await b.shot('undo');
+    await b.click('.toast button');
+    await b.check('back by the button of the toast', `wasAsked('undo') && ${LINES} === window.lines`);
+    await b.key('x');
+    await b.key('x');
+    await b.check('selected by the keyboard', "document.querySelectorAll('.line.picked').length === 2");
+    await b.key('Escape');
+    await b.check('no longer', "!document.querySelector('.line.picked') && !document.querySelector('.selection')");
+    await b.js("document.querySelectorAll('.line')[5].querySelector('.what').click()");
+    await b.check('the tags of a mail', "document.querySelectorAll('.reader .tag').length > 0");
+    await b.shot('tags');
+    await b.js("window.was = document.querySelector('.reader h1').textContent");
+    await b.key('a');
+    await b.check('the next mail takes its place', "document.querySelector('.reader h1') && document.querySelector('.reader h1').textContent !== window.was");
+    await b.key('ctrl+z');
+    await b.check('undone by the keyboard', `${LINES} === window.lines`);
+    await b.key('ctrl+shift+f');
+    await b.shot('search');
+    await b.key('Escape');
+
+    await sorting(b);
+    await writing(b);
+    await contacts(b);
+
     // A mail in a tab of its own
     await b.js("[...document.querySelectorAll('.line')].slice(1, 3).forEach(l => l.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))");
     await b.check('Ctrl and a click open tabs behind', "document.querySelectorAll('.tab').length === 3 && !!document.querySelector('.mails')");
@@ -155,7 +197,7 @@ export default async function steps(b) {
 
     // Quit by its button
     await b.js('window.asked = []');
-    await b.click('.frame_actions .end + .tool');
+    await b.click('.tabbar > .tool');
     await b.check('the button quits', "wasAsked('quit')");
 
     // Without an account
@@ -178,4 +220,166 @@ export default async function steps(b) {
     await b.key('Enter');
     await b.check('an account added is told', "document.querySelector('.toast.done')?.textContent.includes('me@found.org') && !document.querySelector('.settings form')");
     await b.shot('account-added');
+}
+
+/** The tab of the contacts, from the first connection. */
+async function contacts(b) {
+    const NAME = "document.querySelector('.card-shown h1')?.textContent";
+    const fill = async (n, text, form = '.card-shown') => { await b.click(`${form} label:nth-of-type(${n}) input`); await b.key('ctrl+a'); await b.type(text); };
+    await b.js('window.noContacts = true');
+    const SERVER = '.contacts-server';
+    await b.key('F9');
+    await b.check('the login of the mails tried', "wasAsked('find_contacts') && !!document.querySelector('.toast.error')");
+    await b.key('c');
+    await b.check('the form of the server', "document.activeElement.matches('.contacts-server input') && document.querySelector('.contacts-server .help').textContent.includes('sync.infomaniak.com')");
+    await fill(1, 'sync.infomaniak.com', SERVER);
+    await fill(2, 'AB12345', SERVER);
+    await fill(3, 'wrong', SERVER);
+    await b.shot('contacts-server');
+    await b.key('Enter');
+    await b.check('a wrong password is told there', "!!document.querySelector('.toast.error') && !!document.querySelector('.contacts-server form, form.contacts-server')");
+    await fill(3, 'secret', SERVER);
+    await b.key('Enter');
+    await b.check('connected, under the accounts', "document.querySelector('.contacts-server').textContent.includes('sync.infomaniak.com') && !!document.querySelector('.toast.done')");
+    await b.shot('accounts');
+    await b.key('F9');
+    await b.check('the contacts are there', `document.querySelectorAll('.cards-list li').length === 4 && ${NAME} === 'Anaïs Gautier'`);
+    await b.check('the list has the keyboard', "document.activeElement.matches('.cards-list ul')");
+    await b.shot('contacts');
+    await b.key('ArrowDown');
+    await b.check('the next contact', `${NAME} === 'Inès Marchal'`);
+    await b.key('/');
+    await b.type('velos jon');
+    await b.check('looked for', `document.querySelectorAll('.cards-list li').length === 1 && ${NAME} === 'Jonas Petit'`);
+    await b.key('Escape');
+    await b.check('all of them again', "document.querySelectorAll('.cards-list li').length === 4");
+    await b.key('n');
+    await b.type('Zoé');
+    await fill(4, 'zoe@example.org');
+    await b.shot('contacts-form');
+    await b.key('Enter');
+    await b.check('a contact made', `${NAME} === 'Zoé' && wasAsked('save_contact', a => a.id === null && a.book === 'b1' && a.typed.emails === 'zoe@example.org')`);
+    await b.key('e');
+    await fill(2, 'Blanc');
+    await b.key('Enter');
+    await b.check('then changed', `${NAME} === 'Zoé Blanc' && document.querySelectorAll('.cards-list li').length === 5`);
+    await b.key('Delete');
+    await b.click('dialog .danger');
+    await b.check('then deleted', "wasAsked('delete_contact') && document.querySelectorAll('.cards-list li').length === 4");
+    await b.key('Home');
+    await b.key('Enter');
+    await b.shot('contacts-write');
+    await b.check('a mail to a contact', "document.querySelector('.compose input')?.value === 'Anaïs Gautier <anais@example.org>'");
+    await b.key('ctrl+w');
+    await b.key('F9');
+    await b.key('Escape');
+    // The settings, where the server was set
+    await b.click('.tab:first-child [role=tab]');
+    await b.click('.tab:nth-child(2) .tool');
+    await b.check('the tab closed', "!document.querySelector('.contacts') && !!document.querySelector('.mails')");
+}
+
+/** Mails dragged to a folder, out of the spam, and folders in others. */
+async function sorting(b) {
+    const folder = (account, name) => `[data-account="${account}"][data-folder="${name}"]`;
+    const asked = (action, count) => `wasAsked('act', a => JSON.stringify(a.action) === '${JSON.stringify(action)}' && a.ids.length === ${count})`;
+    await b.js("window.asked = []; window.lines = document.querySelectorAll('.mails .line').length");
+    await b.check('a folder under the one it is in', `document.querySelector('${folder('Atelier', 'Catalogue/Images')} span').textContent === 'Images'`);
+    await b.js("document.querySelectorAll('.line').forEach((l, i) => l.dataset.who = l.querySelector('b').textContent)");
+    await b.drag('[data-who="Studio Kerven"]', folder('Atelier', 'Factures'), true);
+    await b.check('the folder under the mouse is shown', `document.querySelector('.entry.under')?.dataset.folder === 'Factures' && document.querySelector('.held').textContent.includes('Maquette') && document.querySelector('${folder('Perso', 'Archives')}').classList.contains('refused')`);
+    await b.check('nothing is selected meanwhile', "!document.querySelector('.reader').dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true })) && getSelection().isCollapsed");
+    await b.shot('drag');
+    await b.key('Escape');
+    await b.check('let go by Escape', "!document.querySelector('.held') && !wasAsked('act')");
+    await b.drag('[data-who="Studio Kerven"]', '[data-who="Studio Kerven"] .date');
+    await b.drag('[data-who="Studio Kerven"]', folder('Atelier', 'Factures'));
+    await b.check('dropped on a folder', `${asked({ Move: 'Factures' }, 1)} && !wasAsked('read') && document.querySelectorAll('.mails .line').length === window.lines - 1`);
+    await b.key('ctrl+z');
+    await b.click(folder('Perso', 'Indésirables'));
+    await b.click('.line .what');
+    await b.check('a spam says so', "!!document.querySelector('.reader .notice')");
+    await b.shot('spam');
+    await b.click('.notice button');
+    await b.check('not a spam', `${asked('NotSpam', 1)} && document.querySelectorAll('.mails .line').length === 0`);
+    await b.key('ctrl+z');
+
+    await b.click('.account:nth-of-type(2) h3 .tool');
+    await b.type('Devis');
+    await b.key('Enter');
+    await b.check('a new folder may go in another', "document.querySelector('dialog h2')?.textContent.includes('Devis') && document.querySelectorAll('dialog li').length === 4");
+    await b.key('ArrowDown');
+    await b.check('the choice of no folder stands out', "(c => c('li.alone') !== c('li:not(.alone):not([aria-selected=true])'))(css => getComputedStyle(document.querySelector('dialog ' + css)).color)");
+    await b.shot('folder-place');
+    await b.key('Enter');
+    await b.check('made there', "wasAsked('create_folder', a => a.account === 'Atelier' && a.name === 'Catalogue/Devis')");
+    await menus(b, folder, asked);
+    await b.js("document.querySelector('.entries > .entry').click()");
+    await b.check('back to every inbox', "document.querySelectorAll('.mails .line').length === window.lines");
+}
+
+/** The bar over the text, the copies, the mark of Emacs. */
+async function writing(b) {
+    const TEXT = "document.querySelector('.edit-layer').value";
+    const button = n => `.formatting button:nth-child(${n})`;
+    await b.js("window.keys = structuredClone(ANSWERS.setup.keybindings); ANSWERS.setup.keybindings.base = 'emacs'; ANSWERS.setup.keybindings.tables.editor = { set_mark: ['ctrl+space'], forward_char: ['ctrl+f'], bold: ['ctrl+b'] }; ANSWERS.reloaded = true; window.dispatchEvent(new Event('focus'))");
+    await b.sleep(200);
+    await b.js("document.querySelector('.buttons .main').click()");
+    await b.check('only the recipients at first', "document.querySelectorAll('.compose .field input').length === 2 && document.activeElement.matches('.recipients input')");
+    await b.shot('compose');
+    await b.click('.recipients button');
+    await b.check('the copies on demand', "document.querySelectorAll('.compose .field input').length === 4 && document.activeElement.matches('.copies input')");
+    await b.type('bob@example.org');
+    await b.click('.edit-layer');
+    await b.type('one two');
+    await b.key('Home');
+    await b.key('ctrl+space');
+    for (let i = 0; i < 3; i++) await b.key('ctrl+f');
+    await b.check('the mark selects', "document.querySelector('.hl-layer .region')?.textContent === 'one'");
+    await b.click(button(1));
+    await b.check('bold by its button', `${TEXT}.startsWith('**one** two') || ${TEXT}.startsWith('*one* two')`);
+    await b.js("ANSWERS.image = true; document.querySelector('.edit-layer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true }))");
+    await b.key('End');
+    await b.check('and when the key has no name', "document.querySelector('.hl-layer .region')?.textContent.length > 0");
+    await b.key('End');
+    await b.click(button(8));
+    await b.check('an image in the text', `${TEXT}.includes('/tmp/pic.png') && document.querySelector('.attached').textContent.includes('pic.png')`);
+    await b.shot('formatting');
+    await b.click('.attached button');
+    await b.check('then taken away', `!${TEXT}.includes('pic.png') && !document.querySelector('.attached li')`);
+    await b.click('.line .what');
+    await b.check('a mail opened puts it in the drafts', "!document.querySelector('.compose') && !!document.querySelector('.reader') && wasAsked('save_draft', a => a.draft.cc === 'bob@example.org')");
+    await b.js("ANSWERS.image = false; ANSWERS.setup.keybindings = window.keys; ANSWERS.reloaded = true; window.dispatchEvent(new Event('focus'))");
+    await b.sleep(200);
+}
+
+/** The menus of the right button. */
+async function menus(b, folder, asked) {
+    const line = n => b.click(`.menu button:nth-child(${n})`);
+    await b.right(folder('Atelier', 'Factures'));
+    await b.check('the menu of a tag', "document.querySelectorAll('.menu button').length === 4 && document.activeElement.matches('.menu button')");
+    await b.shot('menu-folder');
+    await line(3);
+    await b.check('its name to change', "document.querySelector('dialog input')?.value === 'Factures' && document.activeElement.matches('dialog input')");
+    await b.key('ctrl+a');
+    await b.type('Achats');
+    await b.key('Enter');
+    await b.check('renamed', `!!document.querySelector('${folder('Atelier', 'Achats')}')`);
+    await b.right(folder('Atelier', 'Achats'));
+    await line(4);
+    await b.click('dialog .danger');
+    await b.check('deleted', `wasAsked('delete_folder', a => a.name === 'Achats') && !document.querySelector('${folder('Atelier', 'Achats')}')`);
+    await b.right('.account:nth-of-type(2) h3 span');
+    await b.check('the menu of an account', "document.querySelectorAll('.menu button').length === 1");
+    await b.key('Escape');
+    await b.js("document.querySelector('.entries > .entry').click()");
+    await b.check('the list again', "document.querySelectorAll('.mails .line').length === window.lines");
+    await b.right('.mails .line:nth-of-type(2)');
+    await b.shot('menu-mail');
+    await b.check('the menu of a mail', "document.querySelectorAll('.menu button').length === 4");
+    await b.key('ArrowDown');
+    await b.key('ArrowDown');
+    await b.key('Enter');
+    await b.check('a spam', asked('Spam', 1));
+    await b.key('ctrl+z');
 }

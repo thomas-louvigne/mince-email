@@ -1,4 +1,4 @@
-//! The tabs: the mailbox, the mails opened aside, the settings.
+//! The tabs: the mailbox, the mails opened aside, the settings, the contacts.
 
 use crate::api::ask;
 use crate::compose::focus_soon;
@@ -7,7 +7,7 @@ use crate::state::{Answer, Ctx, Focus};
 use leptos::prelude::*;
 use mince_core::mail::MailId;
 use mince_core::tabs::Kind;
-use mince_core::wire::{Action, Opened};
+use mince_core::wire::Opened;
 use serde_json::json;
 
 impl Ctx {
@@ -30,7 +30,7 @@ impl Ctx {
 
     /// The keyboard to the part that had it.
     pub fn refocus(self) {
-        focus_soon(if untrack(|| self.in_settings()) { ".tabs [aria-selected=true]" } else {
+        focus_soon(if untrack(|| self.in_settings()) { ".tabs [aria-selected=true]" } else if untrack(|| self.in_contacts()) { ".cards-list ul" } else {
             match self.focus.get_untracked() { Focus::Compose => ".edit-layer", Focus::Reader => ".reader", _ => ".mails" }
         });
     }
@@ -45,18 +45,22 @@ impl Ctx {
     /// The mail `id` in a tab behind, as browsers open links.
     pub async fn open_in_tab(self, id: MailId) -> Answer<()> {
         let mut opened: Opened = ask("read", json!({ "id": id, "images": false })).await?;
-        let mark = self.setup.with_untracked(|s| s.settings.mark_read) && !opened.mail.envelope.flags.seen;
-        opened.mail.envelope.flags.seen |= mark;
+        let mark = self.marked(&mut opened);
         self.tabs.update(|t| { t.add(Kind::Mail(opened.mail.envelope.subject.clone()), Some(opened)); });
-        if mark { self.act(id, Action::Seen(true)).await?; }
+        if mark { self.mark_read(id).await?; }
         Ok(())
     }
 
     /// The settings in their tab; `adding`: on the form of a new account.
     pub fn open_settings(self, adding: bool) {
         self.adding.set(adding);
-        let there = self.tabs.with_untracked(|t| t.kinds().position(|k| *k == Kind::Settings));
-        let at = there.or_else(|| self.tabs.try_update(|t| t.add(Kind::Settings, None))).unwrap_or(0);
+        self.open_tab(Kind::Settings);
+    }
+
+    /// The only tab of this `kind` put in front, made when there is none.
+    pub fn open_tab(self, kind: Kind) {
+        let there = self.tabs.with_untracked(|t| t.kinds().position(|k| *k == kind));
+        let at = there.or_else(|| self.tabs.try_update(|t| t.add(kind, None))).unwrap_or(0);
         if self.tabs.with_untracked(|t| t.at()) != at { self.go_tab(at); }
     }
 }
@@ -69,6 +73,7 @@ pub fn TabBar() -> impl IntoView {
             Kind::Mailbox => ("inboxes", ctx.t("tab_mailbox")),
             Kind::Mail(subject) => ("toggle_read", subject),
             Kind::Settings => ("open_settings", ctx.t("action_open_settings")),
+            Kind::Contacts => ("open_contacts", ctx.t("action_open_contacts")),
         };
         let (front, title) = (ctx.tabs.with(|t| t.at()) == at, name.clone());
         let close = move || ctx.run(ctx.close_tab(at));
@@ -80,7 +85,10 @@ pub fn TabBar() -> impl IntoView {
             </div>
         }
     };
-    move || ctx.tabs.with(|t| t.several()).then(|| view! {
-        <div class="tabbar" role="tablist" aria-label=ctx.t("tabs")>{ctx.tabs.with(|t| t.kinds().cloned().enumerate().collect::<Vec<_>>()).into_iter().map(tab).collect_view()}</div>
-    })
+    view! {
+        <div class="tabbar">
+            <div role="tablist" aria-label=move || ctx.t("tabs")>{move || ctx.tabs.with(|t| t.kinds().cloned().enumerate().collect::<Vec<_>>()).into_iter().map(tab).collect_view()}</div>
+            {crate::frames::tool(ctx, mince_core::keybindings::AppAction::Quit)}
+        </div>
+    }
 }

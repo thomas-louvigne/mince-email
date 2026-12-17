@@ -1,18 +1,22 @@
 //! What is drawn over the screen: the lists, the questions, the settings.
 
 use super::{block, cut, selected, BOLD, DIM, ERROR, HERE};
-use crate::tui::input;
-use crate::tui::popup::Popup;
+use crate::tui::input::{self, Input};
+use crate::tui::popup::{Ask, Popup};
 use crate::tui::settings::{Form, Over, Panel, Tab};
 use crate::tui::state::App;
 use mince_core::keybindings::display;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, List, Paragraph, Tabs, Wrap};
 use ratatui::Frame;
 
+/// The choice of no folder, among the folders.
+const ALONE: Style = Style::new().fg(Color::Yellow);
+
 /// Before a line typed.
-const PROMPT: Span<'static> = Span { style: DIM, content: std::borrow::Cow::Borrowed("› ") };
+pub const PROMPT: Span<'static> = Span { style: DIM, content: std::borrow::Cow::Borrowed("› ") };
 
 pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
     let Some(popup) = &app.popup else { return };
@@ -21,8 +25,13 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
             let inside = open(f, &c.title, 80, 24);
             let [filter, list] = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inside);
             input::draw(f, filter, PROMPT, &c.filter, true);
-            let lines = c.found().into_iter().map(|(label, _)| cut(label, list.width as usize));
+            let lines = c.found().into_iter().map(|(label, _)| Line::styled(cut(&label, list.width as usize), if c.alone.as_ref() == Some(&label) { ALONE } else { Style::new() }));
             f.render_stateful_widget(List::new(lines).highlight_style(HERE), list, &mut selected(c.at));
+        }
+        Popup::Ask { title, input, ask: Ask::Search } => {
+            let [line, help] = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(open(f, title, 80, 7));
+            input::draw(f, line, PROMPT, input, true);
+            f.render_widget(Paragraph::new(app.t("search_help")).style(DIM).wrap(Wrap { trim: true }), help);
         }
         Popup::Ask { title, input, .. } => { let inside = open(f, title, 70, 3); input::draw(f, inside, PROMPT, input, true); }
         Popup::Confirm { text, .. } => {
@@ -30,6 +39,7 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
             f.render_widget(Paragraph::new(vec![Line::raw(text.clone()), Line::raw(""), Line::styled(app.t("confirm_keys"), DIM)]).wrap(Wrap { trim: true }), inside);
         }
         Popup::Settings(p) => settings(f, app, p, screen),
+        Popup::Contacts => {}
     }
 }
 
@@ -62,6 +72,10 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
     match &p.over {
         None => {}
         Some(Over::Account(form)) => account(f, app, form),
+        Some(Over::Contacts(it)) => {
+            let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.shown(i))).collect();
+            form(f, app, &app.t("action_contact_server"), &fields, it.at, &app.t("contacts_help"));
+        }
         Some(Over::Value(id, input)) => { let inside = open(f, &app.t(&format!("option_{id}")), 70, 3); input::draw(f, inside, PROMPT, input, true); }
         Some(Over::Keys(_, id, keys)) => {
             let inside = open(f, &app.t(&format!("action_{id}")), 70, 5);
@@ -70,14 +84,20 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
     }
 }
 
-fn account(f: &mut Frame, app: &App, form: &Form) {
-    let inside = open(f, &app.t("settings_accounts"), 84, form.fields.len() as u16 + 4);
-    let names: Vec<String> = form.fields.iter().map(|(key, _)| app.t(key)).collect();
-    let wide = names.iter().map(|n| n.chars().count()).max().unwrap_or(0) + 2;
-    let rows = Layout::vertical(vec![Constraint::Length(1); names.len() + 2]).split(inside);
-    for (i, name) in names.iter().enumerate() {
-        let label = Span::styled(format!("{name:<wide$}"), if i == form.at { BOLD } else { DIM });
-        input::draw(f, rows[i], label, &form.shown(i), i == form.at);
+/// Lines to fill, with the cursor on `at`; what went wrong, else `help`, under them.
+pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], at: usize, help: &str) {
+    let said = if app.status.1 { Line::styled(app.status.0.clone(), ERROR) } else { Line::styled(help.to_string(), DIM) };
+    let help = said.width().div_ceil(76) as u16;
+    let inside = open(f, title, 84, fields.len() as u16 + 3 + help);
+    let wide = fields.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0) + 2;
+    let [lines, below] = Layout::vertical([Constraint::Length(fields.len() as u16 + 1), Constraint::Min(0)]).areas(inside);
+    for (i, ((name, input), row)) in fields.iter().zip(lines.rows()).enumerate() {
+        input::draw(f, row, Span::styled(format!("{name:<wide$}"), if i == at { BOLD } else { DIM }), input, i == at);
     }
-    f.render_widget(if app.status.1 { Line::styled(app.status.0.clone(), ERROR) } else { Line::styled(app.t("form_help"), DIM) }, rows[names.len() + 1]);
+    f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), below);
+}
+
+fn account(f: &mut Frame, app: &App, it: &Form) {
+    let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.shown(i))).collect();
+    form(f, app, &app.t("settings_accounts"), &fields, it.at, &app.t("form_help"));
 }

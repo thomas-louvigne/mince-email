@@ -1,0 +1,172 @@
+//! What is done to the mails: to the one of the cursor, or to those selected.
+//! The list shows it at once; the server follows.
+
+use crate::api::ask;
+use crate::compose::focus_soon;
+use crate::icons::icon;
+use crate::popup::{Command, Popup};
+use crate::state::{Ctx, Focus, Status};
+use leptos::prelude::*;
+use mince_core::keybindings::MailAction;
+use mince_core::list::{after, apply, behind, in_junk};
+use mince_core::mail::{Envelope, FolderKind, MailId};
+use mince_core::wire::{Action, Source};
+use serde_json::json;
+use std::collections::HashSet;
+use std::ops::RangeInclusive;
+
+/// How long the toast that can undo an action stays, in seconds.
+const STAY: u32 = 10;
+
+fn ids(mails: &[Envelope]) -> Vec<MailId> { mails.iter().map(|e| e.id.clone()).collect() }
+
+impl Ctx {
+    /// The mails an action is done to: those selected, else the conversation folded
+    /// on the line of the cursor, else the mail that has the keyboard.
+    pub fn targets(&self) -> Vec<Envelope> {
+        let picked = self.picked.get_untracked();
+        if self.focus.get_untracked() == Focus::Mails && !picked.is_empty() { return self.mails.with_untracked(|m| m.iter().filter(|e| picked.contains(&e.id)).cloned().collect()); }
+        let Some(e) = self.current() else { return vec![] };
+        let of_line = self.focus.get_untracked() != Focus::Thread && self.tabs.with_untracked(|t| t.at()) == 0 && self.selected().is_some_and(|s| s.id == e.id);
+        if of_line { let at = self.row_at.get_untracked(); self.of_lines(at..=at) } else { vec![e] }
+    }
+
+    /// The mails `lines` stand for.
+    fn of_lines(&self, lines: RangeInclusive<usize>) -> Vec<Envelope> {
+        self.mails.with_untracked(|m| self.rows.with_untracked(|r| behind(m, r, lines).into_iter().filter_map(|i| m.get(i).cloned()).collect()))
+    }
+
+    /// The mails the mouse takes by the line `row`: all those selected when it is one of them.
+    pub fn held_by(&self, row: usize) -> Vec<Envelope> {
+        let line = self.of_lines(row..=row);
+        self.picked.with_untracked(|p| if line.iter().any(|e| p.contains(&e.id)) { self.mails.with_untracked(|m| m.iter().filter(|e| p.contains(&e.id)).cloned().collect()) } else { line })
+    }
+
+    /// The mails out of the spam, the server told that they are not.
+    pub fn not_spam(self) {
+        let mails = self.targets();
+        if self.folders.with_untracked(|f| in_junk(f, &mails)) { self.act(ids(&mails), Action::NotSpam); } else { self.fail_with("error_not_in_spam", ""); }
+    }
+
+    /// Whether the mail is about to be gone, the server not having said so yet.
+    pub fn leaving(&self, id: &MailId) -> bool { self.pending.with_value(|p| p.iter().any(|(ids, a)| a.takes_away() && ids.contains(id))) }
+
+    /// `action` shown at once, then done.
+    pub fn act(self, ids: Vec<MailId>, action: Action) {
+        if ids.is_empty() { return; }
+        let set: HashSet<MailId> = ids.iter().cloned().collect();
+        let next = self.mails.with_untracked(|m| self.rows.with_untracked(|r| after(m, r, self.row_at.get_untracked(), &set)));
+        self.pending.update_value(|p| p.push((set.clone(), action.clone())));
+        self.mails.update(|m| apply(m, &set, &action));
+        if let Some(id) = &next { self.put_cursor(id); }
+        let read_here = self.opened.with_untracked(|o| o.as_ref().is_some_and(|o| set.contains(&o.mail.envelope.id)));
+        if action.takes_away() {
+            self.picked.update(HashSet::clear);
+            let tab = self.tabs.with_untracked(|t| t.at());
+            if read_here && tab > 0 { self.run(self.close_tab(tab)); } else if read_here { self.read_next(next); }
+            self.tabs.update(|t| t.forget(|o| !set.contains(&o.mail.envelope.id)));
+        } else if read_here {
+            self.opened.update(|o| if let Some(o) = o {
+                let mut one = vec![std::mem::take(&mut o.mail.envelope)];
+                apply(&mut one, &set, &action);
+                o.mail.envelope = one.remove(0);
+            });
+        }
+        self.run(async move {
+            let done = ask::<bool>("act", json!({ "ids": ids, "action": action })).await;
+            self.pending.update_value(|p| if let Some(at) = p.iter().position(|(s, a)| *s == set && *a == action) { p.remove(at); });
+            let shown = self.refresh().await;
+            let undoable = done?;
+            if let Some(key) = action.told(ids.len()) {
+                let text = self.with_values(&key, &[("count", &ids.len().to_string())]);
+                if undoable { self.say_undoable(text, STAY); } else { self.say(text); }
+            }
+            shown
+        });
+    }
+
+    /// In place of a mail that left, the next one; the keyboard stays where it was.
+    fn read_next(self, next: Option<MailId>) {
+        match next {
+            Some(id) => self.run(self.load(id, false)),
+            None => {
+                self.opened.set(None);
+                if self.focus.get_untracked() != Focus::Compose { self.focus.set(Focus::Mails); focus_soon(".mails"); }
+            }
+        }
+    }
+
+    /// Said with a button that undoes it, for `seconds`.
+    pub fn say_undoable(&self, text: String, seconds: u32) { self.status.set(Status { text, undo: Some(seconds), ..Status::default() }); }
+
+    pub fn undo(self) {
+        self.run(async move {
+            let key: Option<String> = ask("undo", json!({})).await?;
+            self.say(self.t(key.as_deref().unwrap_or("nothing_to_undo")));
+            self.refresh().await
+        });
+    }
+
+    pub fn do_to_targets(self, action: impl Fn(&[Envelope]) -> Action) {
+        let mails = self.targets();
+        self.act(ids(&mails), action(&mails));
+    }
+
+    /// The mails deleted: asked first when it is for good.
+    pub fn delete(self) {
+        let ids = ids(&self.targets());
+        let in_trash = self.folders.with_untracked(|f| f.iter().any(|f| f.kind == FolderKind::Trash && ids.iter().any(|id| f.account == id.account && f.name == id.folder)));
+        if in_trash { self.popup.set(Some(Popup::Confirm(self.t("delete_for_good"), Command::Act(ids, Action::Delete)))); } else { self.act(ids, Action::Delete); }
+    }
+
+    pub fn choose_folder(self) {
+        let ids = ids(&self.targets());
+        let Some(first) = ids.first() else { return };
+        if ids.iter().any(|i| i.account != first.account) { return self.fail_with("error_move_accounts", ""); }
+        self.popup.set(Some(Popup::Move(ids)));
+    }
+
+    pub fn choose_tag(self) {
+        let mails = self.targets();
+        if !mails.is_empty() { self.popup.set(Some(Popup::Tag(mails))); }
+    }
+
+    // The selection
+
+    /// The line `row` selected, or no longer; `on_to`: with those from the last one selected.
+    pub fn pick(self, row: usize, on_to: bool) {
+        if self.source.with_untracked(|s| *s == Source::Drafts) { return; }
+        let last = self.anchor.get_value().min(self.lines().saturating_sub(1));
+        let ids = ids(&self.of_lines(if on_to { last.min(row)..=last.max(row) } else { row..=row }));
+        self.picked.update(|p| if !on_to && ids.iter().all(|i| p.contains(i)) { p.retain(|i| !ids.contains(i)); } else { p.extend(ids); });
+        self.anchor.set_value(row);
+        self.row_at.set(row);
+        self.focus.set(Focus::Mails);
+    }
+
+    /// Every mail of the list selected, or none when they all are.
+    pub fn pick_all(self) {
+        let all: HashSet<MailId> = self.mails.with_untracked(|m| m.iter().map(|e| e.id.clone()).collect());
+        self.picked.update(|p| if *p == all { p.clear(); } else { *p = all; });
+        self.focus.set(Focus::Mails);
+    }
+}
+
+/// What can be done to the mails selected, over the list.
+#[component]
+pub fn Selection() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let button = move |a: MailAction| {
+        let name = move || ctx.t(&format!("action_{}", a.id()));
+        view! { <button class="tool" aria-label=name title=move || format!("{} ({})", name(), ctx.shortcut(a.id())) on:click=move |_| { ctx.focus.set(Focus::Mails); crate::actions::mail(ctx, a); }>{icon(a.id())}</button> }
+    };
+    view! {
+        <div class="selection" role="toolbar" aria-label=move || ctx.t("action_select_mail")>
+            <button class="tool" aria-label=move || ctx.t("select_none") title=move || ctx.t("select_none") on:click=move |_| ctx.picked.update(HashSet::clear)>{icon("close")}</button>
+            <strong>{move || ctx.with_values("selected_count", &[("count", &ctx.picked.with(HashSet::len).to_string())])}</strong>
+            <span class="end"></span>
+            <Show when=move || { let picked = ctx.picked.get(); ctx.folders.with(|f| in_junk(f, &ctx.mails.with(|m| m.iter().filter(|e| picked.contains(&e.id)).cloned().collect::<Vec<_>>()))) }>{button(MailAction::NotSpam)}</Show>
+            {[MailAction::Archive, MailAction::Move, MailAction::Tag, MailAction::ToggleStar, MailAction::ToggleRead, MailAction::Delete].map(button).collect_view()}
+        </div>
+    }
+}

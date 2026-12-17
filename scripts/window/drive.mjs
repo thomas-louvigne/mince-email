@@ -44,7 +44,7 @@ socket.onmessage = message => {
 };
 const chromeDo = (method, params = {}) => new Promise(done => { waiting.set(++last, done); socket.send(JSON.stringify({ id: last, method, params })); });
 
-const CODES = { '.': 190, Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageDown: 34, PageUp: 33, F6: 117, F7: 118, F8: 119 };
+const CODES = { '.': 190, Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, ' ': 32, space: 32, End: 35, PageDown: 34, PageUp: 33, F6: 117, F7: 118, F8: 119 };
 
 const browser = {
     sleep,
@@ -55,10 +55,10 @@ const browser = {
     /** A key written as a shortcut: `ctrl+shift+a`. */
     async key(shortcut) {
         const parts = shortcut.split('+');
-        const key = parts.pop();
+        const key = parts.pop().replace('space', ' ');
         const modifiers = parts.reduce((all, p) => all | { alt: 1, ctrl: 2, shift: 8 }[p], 0);
         const text = key === 'Enter' ? '\r' : key.length === 1 && !(modifiers & 3) ? key : undefined;
-        const event = { key, modifiers, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: CODES[key] ?? key.toUpperCase().charCodeAt(0) };
+        const event = { key, modifiers, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: CODES[key] ?? key.toUpperCase().charCodeAt(0) };
         await chromeDo('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', text, ...event });
         await chromeDo('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
         await sleep(20);
@@ -73,6 +73,22 @@ const browser = {
         if (!place) throw new Error(`nothing matches ${css}`);
         for (const type of ['mousePressed', 'mouseReleased']) await chromeDo('Input.dispatchMouseEvent', { type, x: place[0], y: place[1], button: 'left', clickCount: 1 });
         await sleep(150);
+    },
+    /** The right button on `css`. */
+    async right(css) {
+        const [x, y] = await this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); if (e.dataset.folder) e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await chromeDo('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
+        await sleep(100);
+    },
+    /** The mouse pressed on `from`, moved to `to`; let go unless `hold`. */
+    async drag(from, to, hold = false) {
+        const at = css => this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); if (e.dataset.folder) e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`);
+        const [[x, y], [toX, toY]] = [await at(from), await at(to)];
+        const mouse = (type, x, y) => chromeDo('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        await mouse('mousePressed', x, y);
+        for (const part of [.1, .5, 1]) await mouse('mouseMoved', x + (toX - x) * part, y + (toY - y) * part);
+        if (!hold) await mouse('mouseReleased', toX, toY);
+        await sleep(100);
     },
     async shot(name) {
         await sleep(150);

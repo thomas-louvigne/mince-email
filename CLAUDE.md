@@ -9,7 +9,7 @@ with a French translation of the docs and of the interface.
 
 - `core/`: pure functions, no I/O, shared by everything (it compiles to
   WebAssembly). **New logic goes here first**, with its unit tests.
-- `backend/`: IMAP, SMTP, the SQLite cache, the synced folder, the keyring. No interface.
+- `backend/`: IMAP, SMTP, CardDAV, the SQLite cache, the synced folder, the keyring. No interface.
 - `app/`: the program: Tauri commands (thin, over `backend`) and the terminal interface.
 - `ui/`: the window (Leptos).
 

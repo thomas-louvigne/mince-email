@@ -11,7 +11,8 @@ use mince_core::editor::Mode;
 use mince_core::highlight::Marks;
 use mince_core::keybindings::{display, Place};
 use mince_core::layout::Column;
-use mince_core::mail::{join_addresses, size_shown};
+use mince_core::folders::{nested, Nested};
+use mince_core::mail::{join_addresses, size_shown, Folder, FolderKind};
 use mince_core::Frame as Part;
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -20,6 +21,7 @@ use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, 
 use ratatui::Frame;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+mod contacts;
 mod over;
 
 /// Narrower, only the part with the keyboard is shown.
@@ -41,7 +43,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let [tabs, screen] = Layout::vertical([Constraint::Length(bar), Constraint::Min(0)]).areas(screen);
     app.tab_bar = tabs;
     if bar > 0 { f.render_widget(Tabs::new(app.tab_names()).select(app.tabs.at()).style(DIM).highlight_style(HERE), tabs); }
-    if app.in_settings() {} else if screen.width < NARROW { narrow(f, app, screen); } else { wide(f, app, screen); }
+    if app.in_settings() {} else if app.in_contacts() { contacts::draw(f, app, screen); } else if screen.width < NARROW { narrow(f, app, screen); } else { wide(f, app, screen); }
     status(f, app, bottom);
     over::draw(f, app, screen);
 }
@@ -95,7 +97,7 @@ fn height(app: &App, part: Part) -> u16 {
 }
 
 /// The actions the frames name with their shortcuts.
-const ACTIONS: [&str; 4] = ["compose", "sync", "open_settings", "quit"];
+const ACTIONS: [&str; 5] = ["compose", "sync", "open_contacts", "open_settings", "quit"];
 const SHORTCUTS: [&str; 8] = ["reply", "reply_all", "forward", "archive", "delete_mail", "search", "command_list", "show_shortcuts"];
 
 fn block<'a>(title: String, focused: bool) -> Block<'a> {
@@ -112,6 +114,7 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
         (Part::Mails, Source::Starred) => app.t("starred"),
         _ => app.t(part.label()),
     };
+    let title = if part == Part::Mails && !app.picked.is_empty() { format!("{title} · {}", app.texts.with("selected_count", &[("count", &app.picked.len().to_string())])) } else { title };
     let b = block(title, focused);
     let inside = b.inner(area);
     f.render_widget(b, area);
@@ -120,9 +123,12 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
     let here = if focused { HERE } else { BOLD };
     match part {
         Part::Folders => {
-            let lines: Vec<Line> = app.entries.iter().map(|e| entry(app, e, width)).collect();
-            app.folder_list.select(Some(app.entry_at));
-            f.render_stateful_widget(List::new(lines).highlight_style(here), inside, &mut app.folder_list);
+            let folders: Vec<Folder> = app.folders().cloned().collect();
+            let places = nested(&folders);
+            let lines: Vec<Line> = app.entries.iter().map(|e| entry(app, e, &places, width)).collect();
+            let under = app.held.as_ref().and_then(|h| h.over);
+            app.folder_list.select(Some(under.unwrap_or(app.entry_at)));
+            f.render_stateful_widget(List::new(lines).highlight_style(if under.is_some() { HERE } else { here }), inside, &mut app.folder_list);
         }
         Part::Mails => {
             let Some(items) = mails(app, width) else {
@@ -162,7 +168,7 @@ fn shortcut(app: &App, id: &str) -> Line<'static> {
     Line::from(vec![Span::styled(format!("{key} "), Style::new().fg(Color::Cyan)), Span::raw(app.t(&format!("action_{id}")))])
 }
 
-fn entry(app: &App, e: &Entry, width: usize) -> Line<'static> {
+fn entry(app: &App, e: &Entry, places: &[Nested], width: usize) -> Line<'static> {
     match e {
         Entry::Inboxes => Line::raw(format!("≡ {}", app.t("all_inboxes"))),
         Entry::Starred => Line::raw(format!("★ {}", app.t("starred"))),
@@ -171,8 +177,11 @@ fn entry(app: &App, e: &Entry, width: usize) -> Line<'static> {
             let color = LINES[line(&app.engine.accounts(), name)];
             Line::from(vec![Span::styled("◉ ", color), Span::styled(cut(&format!("{name}{}", if app.syncing.contains(name) { " ⟳" } else { "" }), width.saturating_sub(2)), BOLD.fg(color))])
         }
-        Entry::Folder(f) if f.unread > 0 => Line::styled(cut(&format!("  {} ({})", f.label, f.unread), width), BOLD),
-        Entry::Folder(f) => Line::raw(cut(&format!("  {}", f.label), width)),
+        Entry::Folder(f) => {
+            let (depth, name) = places.iter().find(|n| n.folder == *f).map_or((0, f.label.as_str()), |n| (n.depth, n.name.as_str()));
+            let name = format!("{}{name}", "  ".repeat(depth + 1));
+            if f.unread > 0 { Line::styled(cut(&format!("{name} ({})", f.unread), width), BOLD) } else { Line::raw(cut(&name, width)) }
+        }
     }
 }
 
@@ -192,10 +201,10 @@ impl Map {
     }
 
     /// The tracks beside the first line of a mail of `account`, and beside the second.
-    fn beside(&self, account: &str, unread: bool) -> [Vec<Span<'static>>; 2] {
+    fn beside(&self, account: &str, unread: bool, picked: bool) -> [Vec<Span<'static>>; 2] {
         let here = line(&self.accounts, account);
-        let track = |sign: fn(bool) -> &'static str, unread: bool| self.tracks.iter().map(|&t| Span::styled(if t == here { sign(unread) } else { "│" }, LINES[t])).chain([Span::raw(" ")]).collect();
-        [track(|unread| if unread { "●" } else { "○" }, unread), track(|_| "│", false)]
+        let track = |sign: &'static str| self.tracks.iter().map(|&t| Span::styled(if t == here { sign } else { "│" }, LINES[t])).chain([Span::raw(" ")]).collect();
+        [track(if picked { "✓" } else if unread { "●" } else { "○" }), track("│")]
     }
 }
 
@@ -221,8 +230,9 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
         let marks = [(r.starred, "★"), (e.flags.answered, "↩")].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect::<String>();
         let first = format!("{indent}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
         let subject = format!("{indent}{}{}", if e.has_attachments { "⎘ " } else { "" }, e.subject);
-        let second = Line::from(vec![Span::styled(subject, if r.unread { BOLD } else { Style::new() }), Span::styled(format!("  {}", e.extract), DIM)]);
-        item(first, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread))
+        let tags: String = e.tags.iter().map(|t| format!("  [{t}]")).collect();
+        let second = Line::from(vec![Span::styled(subject, if r.unread { BOLD } else { Style::new() }), Span::styled(tags, Style::new().fg(Color::Cyan)), Span::styled(format!("  {}", e.extract), DIM)]);
+        item(first, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread, app.picked.contains(&e.id)))
     }).collect())
 }
 
@@ -241,6 +251,11 @@ fn center(f: &mut Frame, app: &mut App, area: Rect) {
     let field = |key: &str, value: String| Line::from(vec![Span::styled(format!("{}: ", app.texts.get(key)), DIM), Span::raw(value)]);
     let mut lines = vec![field("field_from", e.from.to_string()), field("field_to", join_addresses(&e.to))];
     if !e.cc.is_empty() { lines.push(field("field_cc", join_addresses(&e.cc))); }
+    if !e.tags.is_empty() { lines.push(field("tags", e.tags.join(", "))); }
+    if app.entries.iter().any(|f| matches!(f, Entry::Folder(f) if f.kind == FolderKind::Junk && f.account == e.id.account && f.name == e.id.folder)) {
+        let key = app.kb.of("not_spam").first().map(|k| display(k)).unwrap_or_default();
+        lines.push(Line::styled(format!("{} {key}: {}", app.texts.get("in_spam"), app.texts.get("action_not_spam")), Style::new().fg(Color::Yellow)));
+    }
     lines.extend([field("field_date", dates::long(e.date)), Line::raw("")]);
     lines.extend(render(&clean(&r.mail.text), r.format, &Marks::default()));
     let text = Paragraph::new(lines).wrap(Wrap { trim: false });
@@ -255,8 +270,8 @@ fn center(f: &mut Frame, app: &mut App, area: Rect) {
 /// A text of a stranger without what could command the terminal.
 fn clean(text: &str) -> String { text.replace('\t', "    ").chars().filter(|c| *c == '\n' || !c.is_control()).collect() }
 
-/// The lines over the text of a mail written: its fields, its attachments, a rule.
-pub fn compose_head(c: &Compose) -> usize { FIELDS.len() + c.draft.attachments.len() + 1 }
+/// The lines over the text of a mail written: its fields, the bar, its attachments, a rule.
+pub fn compose_head(c: &Compose) -> usize { c.rows().len() + c.draft.attachments.len() + 2 }
 
 fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focus == Focus::Compose;
@@ -273,13 +288,14 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     let head_height = compose_head(c).min(inside.height as usize) as u16;
     let [head, text] = Layout::vertical([Constraint::Length(head_height), Constraint::Min(0)]).areas(inside);
     let has_keys = focused && !popup;
-    for (n, (key, input)) in FIELDS.iter().zip(&c.fields).enumerate().take(head.height as usize) {
-        input::draw(f, Rect { y: head.y + n as u16, height: 1, ..head }, Span::styled(format!("{}: ", texts.get(key)), DIM), input, has_keys && c.field == Some(n));
+    let rows = c.rows();
+    for (y, &n) in rows.iter().enumerate().take(head.height as usize) {
+        input::draw(f, Rect { y: head.y + y as u16, height: 1, ..head }, Span::styled(format!("{}: ", texts.get(FIELDS[n])), DIM), &c.fields[n], has_keys && c.field == Some(n));
     }
-    let mut lines: Vec<Line> = Vec::new();
+    let mut lines: Vec<Line> = vec![Line::styled(c.bar(texts).iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>().join(" "), Style::new().fg(Color::Cyan))];
     lines.extend(c.draft.attachments.iter().map(|a| Line::styled(format!("⎘ {a}"), Style::new().fg(Color::Cyan))));
     lines.push(Line::styled("─".repeat(head.width as usize), DIM));
-    let under = FIELDS.len().min(head.height as usize) as u16;
+    let under = rows.len().min(head.height as usize) as u16;
     f.render_widget(Paragraph::new(lines), Rect { y: head.y + under, height: head.height - under, ..head });
 
     let gutter = c.editor.gutter();
@@ -336,7 +352,7 @@ fn status(f: &mut Frame, app: &App, area: Rect) {
         else if !app.status.0.is_empty() { Line::styled(app.status.0.clone(), if app.status.1 { ERROR } else { Style::new() }) }
         else if !app.syncing.is_empty() { Line::styled(app.t("syncing"), DIM) }
         else {
-            let places = Place::TOGETHER[usize::from(app.writing_here())];
+            let places = Place::TOGETHER[if app.in_contacts() { 3 } else { usize::from(app.writing_here()) }];
             let hints = ["show_shortcuts", "command_list", "quit"].iter().filter(|id| places.iter().any(|p| app.kb.tables.table(*p).contains_key(**id)));
             Line::styled(hints.map(|id| format!("{} {}", app.kb.of(id).first().map(|k| display(k)).unwrap_or_default(), app.t(&format!("action_{id}")))).collect::<Vec<_>>().join("  ·  "), DIM)
         };
