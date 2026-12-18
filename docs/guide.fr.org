@@ -60,8 +60,12 @@ ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 | ~Ctrl+Maj+S~      | enregistrer ses pièces jointes (téléchargements) |
 | ~Ctrl+Maj+F~      | chercher dans les mails                       |
 
+Pendant la lecture, les flèches font défiler le mail ; les autres touches de /Mail suivant/ et
+/Mail précédent/ (~n~ ~p~ avec les raccourcis Emacs, ~j~ ~k~ avec ceux de Vi) ouvrent celui du
+dessous ou du dessus.
+
 En trois colonnes, le mail se lit à côté de la liste ; en deux, il prend sa place, et
-~Échap~ y revient.
+~Échap~ ou le bouton /Retour à la liste/ y revient.
 
 Les liens s'ouvrent dans le navigateur du système, ou dans un autre, installé, choisi
 dans les préférences.
@@ -72,6 +76,15 @@ préférence les affiche toujours. Le terminal montre les mails en texte.
 
 Supprimer met le mail à la corbeille ; supprimer depuis la corbeille est définitif, et
 demandé avant.
+
+Les mails qui se répondent font une seule ligne de la liste, avec le nombre de ceux du
+dossier. Le triangle devant le nom les montre en dessous, puis les replie. Le cadre /Conversation/ les montre tous, ceux des autres dossiers aussi.
+
+Deux préférences, désactivées au départ, font suivre à une conversation son premier mail. Ses
+tags sont mis sur les réponses, quand tu le tagues et quand il en arrive une. Les réponses
+sortent des indésirables quand tu le marques comme n'étant pas un spam, et celles qui y arrivent
+en sortent s'il n'est ni dans les indésirables ni à la corbeille : un spam qui se fait passer pour
+une réponse aussi.
 
 ** Trier
 
@@ -108,7 +121,8 @@ Glisse un tag sur un autre pour le ranger dedans, avec les tags qu'il contient ;
 du compte pour l'en sortir.
 
 Un clic droit sur un tag en crée un autre, le renomme, lui donne une couleur ou le supprime. La
-couleur se voit à côté du tag et sur ses mails ; un tag du même nom dans un autre compte l'a aussi. Supprimer un tag garde
+couleur se voit à côté du tag et sur ses mails ; un tag du même nom dans un autre compte l'a aussi.
+Les tags qu'il contient prennent la même couleur, et chacun peut ensuite avoir la sienne. Supprimer un tag garde
 ses mails : ceux qui ne sont nulle part ailleurs vont dans l'archive. Un clic droit sur un mail
 permet de répondre, de mettre des tags, de le marquer comme spam ou de le supprimer.
 
@@ -247,7 +261,7 @@ la touche simple : passe par ~Ctrl+K~, ou choisis d'autres raccourcis.
 
 ** Thèmes
 
-=metro=, =day=, =night=, =paper=, =fjord= et =contrast= sont fournis ; l'onglet
+=metro=, =day=, =night=, =paper=, =fjord=, =dracula= et =contrast= sont fournis ; l'onglet
 /Thème/ des préférences les montre tous. Changer une couleur dans les préférences crée =themes/custom.css=. Un thème donne les couleurs ; dans la fenêtre il
 peut aussi changer tout le reste. Le terminal garde ses propres couleurs. Les
 fichiers de [[file:../app/themes][app/themes]] sont de bons points de départ.

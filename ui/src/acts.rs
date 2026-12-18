@@ -5,7 +5,7 @@ use crate::api::ask;
 use crate::compose::focus_soon;
 use crate::icons::icon;
 use crate::popup::{Command, Popup};
-use crate::state::{Ctx, Focus, Status};
+use crate::state::{Answer, Ctx, Focus, Status};
 use leptos::prelude::*;
 use mince_core::keybindings::MailAction;
 use mince_core::list::{after, apply, behind, in_junk, in_trash, of_one_account};
@@ -98,6 +98,16 @@ impl Ctx {
 
     /// Said with a button that undoes it, for `seconds`.
     pub fn say_undoable(&self, text: String, seconds: u32) { self.status.set(Status { text, undo: Some(seconds), ..Status::default() }); }
+
+    pub async fn look_for_version(self) -> Answer<()> {
+        self.say(self.t("update_looking"));
+        let found: Option<mince_core::update::Update> = ask("new_version", json!({})).await?;
+        self.say(match found {
+            Some(u) => self.with_values("update_title", &[("version", &u.version)]),
+            None => self.with_values("update_none", &[("version", env!("CARGO_PKG_VERSION"))]),
+        });
+        Ok(())
+    }
 
     pub fn undo(self) {
         self.run(async move {

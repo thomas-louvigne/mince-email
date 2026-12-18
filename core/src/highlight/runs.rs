@@ -46,14 +46,27 @@ pub fn runs(text: &str, format: Format, marks: &Marks) -> Vec<Vec<Run>> {
         Format::Org => (Default::default(), block_lines(&all)),
     };
     let nodes = lines(&all, format, |n| code.contains_key(&n));
-    let edges = marks.edges();
-    let mut start = 0;
-    all.iter().zip(nodes).enumerate().map(|(n, (line, nodes))| {
+    marked(all.iter().zip(nodes).enumerate().map(|(n, (line, nodes))| {
         let mut pieces = vec![];
         match code.get(&n) {
             Some(class) => pieces.push(Run { class: class.to_string(), text: line.to_string() }),
             None => flatten(&nodes, blocks.get(&n).copied().unwrap_or_default(), &mut pieces),
         }
+        pieces
+    }), marks)
+}
+
+/// The same for a YAML file.
+pub fn yaml(text: &str, marks: &Marks) -> Vec<Vec<Run>> {
+    let all: Vec<&str> = text.split('\n').collect();
+    marked(super::yaml::lines(&all).iter().map(|nodes| { let mut pieces = vec![]; flatten(nodes, "", &mut pieces); pieces }), marks)
+}
+
+/// The pieces of each line cut where the marks change.
+fn marked(lines: impl Iterator<Item = Vec<Run>>, marks: &Marks) -> Vec<Vec<Run>> {
+    let edges = marks.edges();
+    let mut start = 0;
+    lines.map(|pieces| {
         let mut out = vec![];
         let mut at = start;
         for p in pieces { at = cut(p, at, &edges, marks, &mut out); }

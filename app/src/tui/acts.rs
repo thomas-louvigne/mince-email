@@ -66,6 +66,15 @@ impl App {
         self.status.0 += &format!("  ·  {}", self.texts.with("undo_with", &[("key", &undo)]));
     }
 
+    pub fn look_for_version(&mut self) {
+        self.say("update_looking");
+        self.job(|e| e.new_version(true), |app, found| match app.ok(found) {
+            Some(Some(u)) => app.say_with("update_title", &[("version", &u.version)]),
+            Some(None) => app.say_with("update_none", &[("version", env!("CARGO_PKG_VERSION"))]),
+            None => {}
+        });
+    }
+
     pub fn undo(&mut self) {
         self.job(|e| e.undo(), |app, undone| {
             if let Some(key) = app.ok(undone) { app.say(key.unwrap_or("nothing_to_undo")); }

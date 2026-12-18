@@ -17,6 +17,7 @@ pub(super) const APP: Pairs = &[
     ("open_contacts", &["ctrl+c b", "F9"]),
     ("open_settings", &["ctrl+c ,"]),
     ("show_shortcuts", &["F1", "ctrl+h b"]),
+    ("new_version", &["ctrl+c v", "shift+F5"]),
     ("close", &["ctrl+x k"]),
     ("quit", &["ctrl+x ctrl+c"]),
 ];
@@ -34,10 +35,10 @@ pub(super) const COMPOSE: Pairs = &[
 ];
 
 pub(super) const CONTACTS: Pairs = &[
-    ("next_contact", &["n", "ctrl+n", "ArrowDown"]),
-    ("previous_contact", &["p", "ctrl+p", "ArrowUp"]),
-    ("first_contact", &["shift+alt+<", "alt+<", "Home"]),
-    ("last_contact", &["shift+alt+>", "alt+>", "End"]),
+    ("next_contact", &["n", "ArrowDown"]),
+    ("previous_contact", &["p", "ArrowUp"]),
+    ("first_contact", &["alt+<", "Home"]),
+    ("last_contact", &["shift+alt+>", "End"]),
     ("find_contact", &["s", "ctrl+s"]),
     ("write_to_contact", &["Enter"]),
     ("new_contact", &["a"]),
@@ -47,15 +48,15 @@ pub(super) const CONTACTS: Pairs = &[
 ];
 
 pub(super) const MAIL: Pairs = &[
-    ("next_mail", &["n", "ctrl+n", "ArrowDown"]),
-    ("previous_mail", &["p", "ctrl+p", "ArrowUp"]),
-    ("first_mail", &["shift+alt+<", "alt+<", "Home"]),
-    ("last_mail", &["shift+alt+>", "alt+>", "End"]),
+    ("next_mail", &["n", "ArrowDown"]),
+    ("previous_mail", &["p", "ArrowUp"]),
+    ("first_mail", &["alt+<", "Home"]),
+    ("last_mail", &["shift+alt+>", "End"]),
     ("open_mail", &["Enter"]),
     ("open_in_tab", &["t", "ctrl+Enter"]),
     ("toggle_thread", &["Tab"]),
-    ("scroll_mail_down", &["space", "ctrl+v", "PageDown"]),
-    ("scroll_mail_up", &["Backspace", "alt+v", "PageUp"]),
+    ("scroll_mail_down", &["space", "PageDown"]),
+    ("scroll_mail_up", &["Backspace", "PageUp"]),
     ("reply", &["shift+r"]),
     ("reply_all", &["shift+w"]),
     ("forward", &["shift+f"]),

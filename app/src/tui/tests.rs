@@ -130,6 +130,33 @@ fn the_inbox_then_a_mail() {
 }
 
 #[test]
+fn the_mail_beside_while_reading() {
+    let mut b = bench();
+    b.app.kb.tables.mail.insert("next_mail".into(), vec!["n".into(), "ArrowDown".into()]);
+    b.app.kb.tables.mail.insert("previous_mail".into(), vec!["p".into(), "ArrowUp".into()]);
+    let subjects: Vec<String> = b.app.rows.iter().map(|r| b.app.mails[r.mail].subject.clone()).collect();
+    assert_eq!(subjects.len(), 2);
+    b.app.row_at = 0;
+    b.press("Enter");
+    // The arrows stay on the mail; before the first and after the last, there is none
+    for (key, at) in [("Down", 0), ("p", 0), ("n", 1), ("n", 1), ("Up", 1), ("p", 0)] {
+        b.press(key);
+        let read = &b.app.reading.as_ref().unwrap().mail.envelope;
+        assert_eq!((&read.subject, b.app.row_at, b.app.focus), (&subjects[at], at, Focus::Reader), "{key}");
+    }
+}
+
+#[test]
+fn a_new_version_looked_for() {
+    let mut b = bench();
+    for (version, told) in [("99.0.0", "Version 99.0.0 is available"), ("0.0.1", "You have the latest version")] {
+        b.fake.world().pages.insert(mince_core::update::MANIFEST.into(), format!("{{\"version\":\"{version}\"}}"));
+        b.press("shift+F5");
+        b.sees(&[told]);
+    }
+}
+
+#[test]
 fn a_mail_written_and_sent() {
     let mut b = bench();
     b.press("ctrl+n");
@@ -403,4 +430,15 @@ fn two_columns_take_turns() {
     b.press("Escape");
     assert!(b.app.reading.is_none());
     b.sees(&["Lunch", "INBOX"]);
+}
+
+#[test]
+fn in_two_columns_the_way_back_is_told() {
+    let mut b = bench();
+    b.press("Enter");
+    assert!(!b.screen().contains("Back to the list"));
+    b.press("F8");
+    b.sees(&["Back to the list"]);
+    b.press("Escape");
+    assert!(b.app.reading.is_none() && !b.screen().contains("Back to the list"));
 }

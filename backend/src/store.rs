@@ -5,6 +5,7 @@ use crate::server::Flag;
 use crate::{parse, Result};
 use mince_core::mail::{tag, Envelope, Flags, Folder, FolderKind, MailId};
 use mince_core::query::Query;
+use mince_core::threads::Links;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -252,10 +253,21 @@ impl Store {
         Ok(all)
     }
 
+    /// What every mail that answers others answers.
+    pub fn links(&self) -> Result<Links> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT message_id, json_extract(envelope, '$.references') FROM mails WHERE json_array_length(envelope, '$.references') > 0")?;
+        let all = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Links(all.into_iter().map(|(id, answered)| {
+            let answered: Vec<String> = serde_json::from_str(&answered).unwrap_or_default();
+            std::iter::once(id).chain(answered).filter(|id| !id.is_empty()).collect()
+        }).collect()))
+    }
+
     /// The other mails of the conversation of `e`, in any folder of its account.
     pub fn conversation(&self, e: &Envelope) -> Result<Vec<Envelope>> {
-        let ids: Vec<&String> = e.references.iter().chain([&e.message_id]).filter(|i| !i.is_empty()).collect();
-        let ids = serde_json::to_string(&ids).unwrap_or_default();
+        let links = self.links()?;
+        let ids = serde_json::to_string(&links.whole(e)).unwrap_or_default();
         self.envelopes("WHERE account = ?1 AND (message_id IN (SELECT value FROM json_each(?2)) OR EXISTS (SELECT 1 FROM json_each(mails.envelope, '$.references') r JOIN json_each(?2) i ON r.value = i.value))
             GROUP BY CASE message_id WHEN '' THEN id ELSE message_id END ORDER BY date", params![e.id.account, ids])
     }

@@ -56,6 +56,21 @@ fn a_folded_conversation_goes_as_one() {
 }
 
 #[test]
+fn the_triangle_unfolds_a_conversation() {
+    let mut b = bench();
+    let answer = String::from_utf8(message("<b@x>", "Re: Lunch", "Yes")).unwrap().replacen("Subject", "References: <a@x>\r\nSubject", 1);
+    b.fake.world().put("INBOX", answer.into_bytes());
+    b.app.engine.sync_all();
+    b.wait();
+    assert_eq!(b.screen().matches('▸').count(), 1);
+    b.click("▸");
+    assert!(b.app.reading.is_none() && b.app.rows.iter().any(|r| r.count == 0));
+    b.click("▾");
+    b.sees(&["▸"]);
+    assert!(b.app.rows.iter().all(|r| r.count > 0));
+}
+
+#[test]
 fn tags_put_and_taken_away() {
     let mut b = bench();
     b.on("Lunch");
@@ -253,4 +268,18 @@ fn a_tag_dragged_then_coloured() {
     b.press("Enter");
     b.press("Enter");
     assert!(b.app.settings.tag_colors.is_empty() && !b.screen().contains(" [Bills]"));
+}
+
+#[test]
+fn a_colour_goes_to_the_tags_inside() {
+    let mut b = bench();
+    for name in ["Clients", "Clients.Dupont"] { b.fake.world().folders.insert(name.into(), Default::default()); }
+    b.app.engine.sync_all();
+    b.app.refresh();
+    right(&mut b, "  Clients");
+    b.write("colour");
+    b.press("Enter");
+    b.write("orange");
+    b.press("Enter");
+    b.sees(&[" [Clients]", " [Dupont]"]);
 }

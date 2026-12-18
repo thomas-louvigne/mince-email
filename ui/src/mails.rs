@@ -76,9 +76,10 @@ pub fn Mails() -> impl IntoView {
         let here = tag_shown(ctx);
         lines.into_iter().map(|l| {
             let row = l.row;
-            let unfold = l.open.map(|open| view! {
-                <button class="count" tabindex="-1" aria-expanded=open.to_string() aria-label=ctx.t("action_toggle_thread") on:click=move |ev| { ev.stop_propagation(); actions::toggle_thread(ctx, row); }>{l.count}</button>
+            let unfold = |class: &'static str, shown: AnyView| l.open.map(|open| view! {
+                <button class=class tabindex="-1" aria-expanded=open.to_string() aria-label=ctx.t("action_toggle_thread") title=format!("{} ({})", ctx.t("action_toggle_thread"), ctx.shortcut("toggle_thread")) on:click=move |ev| { ev.stop_propagation(); actions::toggle_thread(ctx, row); }>{shown}</button>
             });
+            let (triangle, count) = (unfold("fold", icon("fold").into_any()), unfold("count", l.count.into_any()));
             let station = tracks.with(|t| t.iter().find(|(a, _)| *a == l.account).map(|(a, x)| format!("left: {x}px; {}", color(ctx, a)))).map(|style| view! {
                 // The station is also what selects its mail
                 <button class="pick" tabindex="-1" aria-label=ctx.t("action_select_mail") title=format!("{} ({})", ctx.t("action_select_mail"), ctx.shortcut("select_mail")) on:click=move |ev| { ev.stop_propagation(); ctx.pick(row, ev.shift_key()); focus_soon(".mails"); }></button>
@@ -92,7 +93,7 @@ pub fn Mails() -> impl IntoView {
                     on:contextmenu=move |ev| ctx.mail_menu(&ev, row)
                     on:click=move |ev| { if ctx.drag.moving.get_untracked() { /* The end of a drag */ } else if ev.shift_key() { ctx.pick(row, true); } else { ctx.row_at.set(row); if ev.ctrl_key() || ev.meta_key() { actions::open_row_in_tab(ctx); } else { actions::open(ctx); } } }>
                     {station}
-                    <span class="who"><b>{l.who}</b>{unfold}</span>
+                    <span class="who">{triangle}<b>{l.who}</b>{count}</span>
                     <span class="what"><strong>{l.subject}</strong><span>{tags}{l.extract}</span></span>
                     <span class="marks">{l.marks.into_iter().map(icon).collect_view()}</span><span class="date">{l.date}</span>
                 </div>

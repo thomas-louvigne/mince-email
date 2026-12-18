@@ -32,6 +32,8 @@ fn all(b: &Bench) -> MailId { inbox(b).into_iter().find(|e| e.subject == "All").
 
 mod acts;
 mod contacts;
+mod conversations;
+mod update;
 
 const QUOTED: Quoted = Quoted { intro: "{from}:", date: "" };
 
@@ -413,4 +415,19 @@ fn files_changed_by_hand() {
     b.events.try_iter().for_each(drop);
     assert_eq!(b.engine.reload(), Ok(true));
     assert!(std::iter::from_fn(|| b.events.recv_timeout(std::time::Duration::from_secs(5)).ok()).any(|e| e == Event::Syncing("home".into(), false)));
+}
+
+#[test]
+fn a_conversation_whose_middle_is_in_the_spam() {
+    let b = bench();
+    let answer = |id: &str, to: &str| String::from_utf8(message(id, "Re: Lunch", "x")).unwrap().replacen("Subject", &format!("References: {to}\r\nSubject"), 1).into_bytes();
+    b.fake.world().put("Spam", answer("<b@x>", "<a@x>"));
+    b.fake.world().put("INBOX", answer("<c@x>", "<b@x>"));
+    b.engine.sync_all();
+    let shown = || { let m = inbox(&b); mince_core::threads::group(&m).iter().map(|t| t.0.len()).max().unwrap() };
+    assert_eq!(shown(), 2);
+    // From either end, all three
+    for m in inbox(&b).iter().filter(|e| e.subject.ends_with("Lunch")) { assert_eq!(b.engine.open(&m.id, false).map(|_| b.engine.conversation(m).unwrap().len()), Ok(3)); }
+    b.engine.set_settings(Settings { conversations: false, ..b.engine.settings() }).unwrap();
+    assert!(inbox(&b).iter().all(|e| e.subject != "Re: Lunch" || e.references == ["b@x"]));
 }

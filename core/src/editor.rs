@@ -1,6 +1,7 @@
 //! The editor of the mails, in the terminal and the window: the text, its cursor
 //! and mark, and the editing actions of the shortcuts.
 
+use crate::highlight::{runs, yaml, Marks, Run};
 use crate::edit::{self, Stamp};
 use crate::keybindings::EditorAction;
 use crate::motion;
@@ -36,11 +37,13 @@ pub struct EditPrefs {
     pub electric_emphasis: bool,
     /// The number of each line in the margin.
     pub numbers: bool,
+    /// The text is a YAML file: coloured as one.
+    pub yaml: bool,
 }
 
 impl Default for EditPrefs {
     fn default() -> Self {
-        Self { match_case: false, tab_folds: true, emacs_mark: true, electric: true, electric_emphasis: true, numbers: false }
+        Self { match_case: false, tab_folds: true, emacs_mark: true, electric: true, electric_emphasis: true, numbers: false, yaml: false }
     }
 }
 
@@ -107,6 +110,9 @@ impl Editor {
     }
 
     pub fn text(&self) -> String { self.text.iter().collect() }
+
+    /// The text in coloured pieces, line by line.
+    pub fn runs(&self, marks: &Marks) -> Vec<Vec<Run>> { if self.prefs.yaml { yaml(&self.text(), marks) } else { runs(&self.text(), self.format, marks) } }
 
     pub fn format(&self) -> Format { self.format }
 

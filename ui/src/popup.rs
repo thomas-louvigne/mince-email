@@ -10,6 +10,7 @@ use mince_core::keybindings::Place;
 use mince_core::list::tag_choices;
 use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::names::fold;
+use mince_core::tags::paint;
 use mince_core::wire::{Action, Source};
 use serde_json::json;
 
@@ -64,7 +65,7 @@ impl Ctx {
             }),
             Command::Color(tag, color) => {
                 let mut s = self.setup.with_untracked(|s| s.settings.clone());
-                match color { Some(c) => s.tag_colors.insert(tag, c.into()), None => s.tag_colors.remove(&tag) };
+                self.folders.with_untracked(|f| paint(&mut s.tag_colors, &tag, color, f));
                 self.run(self.set_settings(s));
             }
             Command::Open(popup) => self.popup.set(Some(*popup)),

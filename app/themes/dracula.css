@@ -1,0 +1,26 @@
+/* Dracula (draculatheme.com): a theme gives these colours, and may restyle anything else. */
+:root {
+    color-scheme: dark;
+    /* The page */
+    --bg: #282a36;
+    /* The frames around it */
+    --bg2: #21222c;
+    /* Fields, the line under the pointer */
+    --bg3: #343746;
+    --border: #44475a;
+    --fg: #f8f8f2;
+    /* Secondary text: Dracula's #6272a4, lightened to be readable */
+    --fg-dim: #a9b3d6;
+    /* Fills of buttons and of the selection, under white text */
+    --accent: #6272a4;
+    /* Focus, what is selected */
+    --accent2: #ff79c6;
+    --link: #8be9fd;
+    --green: #50fa7b;
+    --yellow: #f1fa8c;
+    --orange: #ffb86c;
+    --red: #ff6e6e;
+    --purple: #bd93f9;
+    --cyan: #8be9fd;
+    --fg-strong: #ffffff;
+}

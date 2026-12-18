@@ -16,6 +16,7 @@ pub(super) const APP: Pairs = &[
     ("open_contacts", &["F9"]),
     ("open_settings", &["ctrl+,"]),
     ("show_shortcuts", &["F1"]),
+    ("new_version", &["shift+F5"]),
     ("close", &["ctrl+w"]),
     ("quit", &["ctrl+q"]),
 ];

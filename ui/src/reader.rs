@@ -92,8 +92,8 @@ pub fn Reader() -> impl IntoView {
     view! {
         <section class="reader" tabindex="-1" node_ref=view aria-label=move || mail(|m| m.envelope.subject.clone()) on:focusin=move |_| ctx.focus.set(Focus::Reader)>
             <div class="toolbar">
-                <Show when=move || ctx.tabs.with(|t| t.at() == 0) && ctx.setup.with(|s| !s.settings.beside)>
-                    <button class="tool" aria-label=move || ctx.t("back_to_list") title=move || ctx.t("back_to_list") on:click=move |_| crate::actions::close(ctx)>{icon("left")}</button>
+                <Show when=move || ctx.tabs.with(|t| t.at() > 0) || ctx.setup.with(|s| !s.settings.beside)>
+                    <button class="quiet back" aria-label=move || ctx.t("back_to_list") title=move || ctx.t("back_to_list") on:click=move |_| crate::actions::to_list(ctx)>{icon("left")}<span>{move || ctx.t("back_to_list")}</span></button>
                 </Show>
                 {button(MailAction::Reply, "main")}{button(MailAction::ReplyAll, "quiet")}{button(MailAction::Forward, "quiet")}
                 <span class="end"></span>

@@ -16,7 +16,13 @@ use serde_json::json;
 pub fn run(ctx: Ctx, place: Place, id: &str, token: &str) -> bool {
     match place {
         Place::App => if let Some(a) = AppAction::from_id(id) { app(ctx, a) },
-        Place::Mail => if let Some(a) = MailAction::from_id(id) { mail(ctx, a) },
+        Place::Mail => match MailAction::from_id(id) {
+            // The arrows go through the mail read, the other keys to the one beside
+            Some(MailAction::Next) if token == "ArrowDown" => step(ctx, 1),
+            Some(MailAction::Previous) if token == "ArrowUp" => step(ctx, -1),
+            Some(a) => mail(ctx, a),
+            None => {}
+        },
         Place::Contacts => if let Some(a) = ContactAction::from_id(id) { ctx.contact(a) },
         Place::Compose => if let Some(a) = ComposeAction::from_id(id) { compose(ctx, a) },
         Place::Editor => if let Some(a) = EditorAction::from_id(id) { return editor::act(ctx, a, token); },
@@ -48,6 +54,7 @@ pub fn app(ctx: Ctx, action: AppAction) {
         AppAction::OpenSettings => ctx.open_settings(false),
         AppAction::NextTab => ctx.go_tab(ctx.tabs.with_untracked(|t| t.beside(true))),
         AppAction::PreviousTab => ctx.go_tab(ctx.tabs.with_untracked(|t| t.beside(false))),
+        AppAction::NewVersion => ctx.run(ctx.look_for_version()),
         AppAction::Close => close(ctx),
         AppAction::Quit => ctx.run(ctx.quit()),
     }
@@ -70,8 +77,8 @@ pub fn compose(ctx: Ctx, action: ComposeAction) {
 
 pub fn mail(ctx: Ctx, action: MailAction) {
     match action {
-        MailAction::Next => step(ctx, 1),
-        MailAction::Previous => step(ctx, -1),
+        MailAction::Next => beside(ctx, 1),
+        MailAction::Previous => beside(ctx, -1),
         MailAction::First => step(ctx, isize::MIN),
         MailAction::Last => step(ctx, isize::MAX),
         MailAction::ScrollDown => reader::scroll(0.8),
@@ -127,6 +134,15 @@ fn step(ctx: Ctx, n: isize) {
     }
 }
 
+/// The mail of the next line of the list (`n` is 1) or of the one before (-1), read when one is.
+fn beside(ctx: Ctx, n: isize) {
+    if ctx.focus.get_untracked() != Focus::Reader { return step(ctx, n); }
+    let to = ctx.row_at.get_untracked().saturating_add_signed(n);
+    if ctx.source.get_untracked() == Source::Drafts || to == ctx.row_at.get_untracked() || to >= ctx.lines() { return; }
+    ctx.row_at.set(to);
+    open(ctx);
+}
+
 /// The mail of the line of the cursor in a tab; a draft is opened as usual.
 pub fn open_row_in_tab(ctx: Ctx) {
     if ctx.source.get_untracked() == Source::Drafts { open(ctx); } else if let Some(e) = ctx.selected() { ctx.run(ctx.open_in_tab(e.id)); }
@@ -158,6 +174,16 @@ fn next_account(ctx: Ctx) {
 }
 
 /// The mail written closed, else the tab, the mail read, else the results of a search.
+/// Back to the list of the mails; the tab of a mail stays open.
+pub fn to_list(ctx: Ctx) {
+    if ctx.tabs.with_untracked(|t| t.at()) > 0 { ctx.go_tab(0); }
+    // Beside the list, the mail read hides nothing
+    if ctx.setup.with_untracked(|s| !s.settings.beside) { ctx.opened.set(None); }
+    if untrack(|| ctx.writing_here()) { return; }
+    ctx.focus.set(Focus::Mails);
+    compose::focus_soon(".mails");
+}
+
 pub fn close(ctx: Ctx) {
     let tab = ctx.tabs.with_untracked(|t| t.at());
     if untrack(|| ctx.writing_here()) { ctx.run(ctx.close_compose()); }

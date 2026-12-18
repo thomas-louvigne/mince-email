@@ -48,10 +48,12 @@ impl Compose {
     }
 
     /// The file `which` of the configuration.
-    // shortcut: coloured as Markdown, whose `#` and `- ` are near enough to YAML; to change if themes are edited a lot
     fn of_file(which: ConfigFile, name: String, text: String, kb: &Keybindings, settings: &Settings) -> Self {
         let draft = Draft { subject: name, body: text, format: Format::Markdown, ..Draft::default() };
-        Self { config: Some(which), field: None, ..Self::new(draft, None, kb, settings) }
+        let mut c = Self { config: Some(which), field: None, ..Self::new(draft, None, kb, settings) };
+        // A theme is CSS, near enough to Markdown
+        c.editor.prefs.yaml = which != ConfigFile::Theme;
+        c
     }
 
     /// The editor set as the profile and the settings ask.

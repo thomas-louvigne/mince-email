@@ -79,6 +79,7 @@ pub fn TabBar() -> impl IntoView {
             Kind::File(name) => ("edit", name),
             Kind::Settings => ("open_settings", ctx.t("action_open_settings")),
             Kind::Contacts => ("open_contacts", ctx.t("action_open_contacts")),
+            Kind::Update => ("sync", ctx.t("tab_update")),
         };
         let (front, title) = (ctx.tabs.with(|t| t.at()) == at, name.clone());
         let close = move || ctx.run(ctx.close_tab(at));

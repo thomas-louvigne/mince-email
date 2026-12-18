@@ -59,8 +59,11 @@ the password has to be typed again there, in the account's settings.
 | ~Ctrl+Shift+S~   | save its attachments in your downloads   |
 | ~Ctrl+Shift+F~   | search the mails                         |
 
+While a mail is read, the arrows scroll it; the other keys of /Next mail/ and /Previous mail/
+(~n~ ~p~ with the Emacs shortcuts, ~j~ ~k~ with those of Vi) open the one below or above.
+
 In three columns, the mail is read beside the list; in two, it takes the place of the
-list, and ~Escape~ goes back to it.
+list, and ~Escape~ or the /Back to the list/ button goes back to it.
 
 Links open in the browser of the system, or in another one installed, chosen in the
 preferences.
@@ -70,6 +73,14 @@ read the mail: ~i~ shows those of the mail open, and a preference always shows
 them. The terminal shows the mails as text.
 
 Deleting moves the mail to the trash; deleting from the trash is final, and asked first.
+
+Mails that answer each other make one line of the list, with how many of them are in the
+folder. The triangle before the name shows them under it, then folds them again. The /Conversation/ frame shows all of them, those of the other folders too.
+
+Two preferences, off at first, make a conversation follow its first mail. Its tags are put on
+the answers, when you tag it and when one arrives. The answers leave the spam when you mark it
+as not spam, and those that arrive there do when it is neither in the spam nor in the trash:
+a spam that passes for an answer does too.
 
 ** Sorting
 
@@ -103,7 +114,8 @@ Drag a tag onto another to put it inside, with the tags it holds; onto the name 
 account to take it out.
 
 A right click on a tag makes another, renames it, gives it a colour or deletes it. The colour is
-shown beside the tag and on its mails; a tag of the same name in another account has it too. Deleting a tag keeps its mails:
+shown beside the tag and on its mails; a tag of the same name in another account has it too.
+The tags inside it take the same colour, and each can then be given its own. Deleting a tag keeps its mails:
 those that are nowhere else go to the archive. A right click on a mail replies, tags, marks as
 spam or deletes.
 
@@ -236,7 +248,7 @@ key: use ~Ctrl+K~, or choose other shortcuts.
 
 ** Themes
 
-=metro=, =day=, =night=, =paper=, =fjord= and =contrast= are built in; the /Theme/
+=metro=, =day=, =night=, =paper=, =fjord=, =dracula= and =contrast= are built in; the /Theme/
 settings show them all. Changing a colour in the
 settings makes =themes/custom.css=. A theme gives the colours; in the window it may
 restyle anything else. The terminal keeps its own colours. The files of

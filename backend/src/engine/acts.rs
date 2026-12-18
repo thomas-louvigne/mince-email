@@ -38,7 +38,7 @@ pub struct History {
 pub(super) struct Trace {
     pub back: Vec<Part>,
     /// The mails that have another place, so another number.
-    moved: Vec<(MailId, MailId)>,
+    pub moved: Vec<(MailId, MailId)>,
 }
 
 fn rename(parts: &mut [Part], moved: &[(MailId, MailId)]) {
@@ -60,7 +60,7 @@ impl Engine {
     /// after a failure, what was done before it can.
     pub fn act(&self, ids: &[MailId], action: &Action) -> Result<bool> {
         let mut trace = Trace::default();
-        let done = self.perform(ids, action, &mut trace);
+        let done = self.perform(&self.with_answers(ids, action)?, action, &mut trace);
         let undoable = !trace.back.is_empty();
         if undoable { self.remember(Step::Mails(trace.back)); }
         self.tell(Event::Changed);
@@ -111,7 +111,7 @@ impl Engine {
         if self.store.is_valid(account, folder, validity)? { Ok(()) } else { Err(Error::Config("error_folder_renumbered")) }
     }
 
-    fn perform(&self, ids: &[MailId], action: &Action, trace: &mut Trace) -> Result<()> {
+    pub(super) fn perform(&self, ids: &[MailId], action: &Action, trace: &mut Trace) -> Result<()> {
         let mut places: BTreeMap<String, BTreeMap<String, Vec<Envelope>>> = BTreeMap::new();
         for id in ids {
             if let Some(e) = self.store.envelope(id)? { places.entry(id.account.clone()).or_default().entry(id.folder.clone()).or_default().push(e); }

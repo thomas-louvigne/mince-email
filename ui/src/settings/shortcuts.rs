@@ -17,7 +17,13 @@ fn bind(ctx: Ctx, place: Place, id: &'static str, slot: usize, to: &str) {
     kb.set_slot(place, id, slot, to);
     if let Some(other) = kb.taken_by(id) { return ctx.fail_with("shortcut_taken", &ctx.t(&format!("action_{other}"))); }
     ctx.status.set(Default::default());
-    ctx.run(async move { ask::<()>("set_keybindings", json!({ "keybindings": kb })).await?; ctx.load_setup().await });
+    // Known at once: the next one changed, before the answer, is added to it
+    ctx.setup.update(|s| s.keybindings = kb.clone());
+    ctx.run(async move {
+        let kept = ask::<()>("set_keybindings", json!({ "keybindings": kb })).await;
+        ctx.load_setup().await?;
+        kept
+    });
 }
 
 /// The profile of shortcuts, with what each one is like.
@@ -52,34 +58,44 @@ pub fn Shortcuts() -> impl IntoView {
             Some(t) => { keys.push(t); pressed.set(Some(((id, slot), keys))); }
         }
     };
-    // Also told when the settings close: nothing is left of them then
-    let left = move |it: (&'static str, usize)| if pressed.try_with_untracked(|p| p.as_ref().is_some_and(|(i, _)| *i == it)) == Some(true) { pressed.set(None); };
+    // A click elsewhere keeps what was pressed: only Escape gives it up. Also told when the
+    // settings close: nothing is left of them then
+    let left = move |place: Place, id: &'static str, slot: usize| {
+        let Some(Some((_, keys))) = pressed.try_with_untracked(|p| p.clone().filter(|(i, _)| *i == (id, slot))) else { return };
+        pressed.set(None);
+        if !keys.is_empty() { bind(ctx, place, id, slot, &keys.join(" ")); }
+    };
+    let vi = Memo::new(move |_| ctx.setup.with(|s| s.keybindings.is_vi()));
+    let language = Memo::new(move |_| ctx.language());
+    // Not drawn again for a shortcut that changes: the next one may be being pressed
     let rows = move || {
-        let wanted = fold(&filter.get());
-        let vi = ctx.setup.with(|s| s.keybindings.is_vi());
+        language.track();
+        let (wanted, vi) = (fold(&filter.get()), vi.get());
+        untrack(|| {
         Place::ALL.into_iter().filter(|p| *p != Place::Vi || vi).flat_map(|p| p.actions().into_iter().map(move |id| (p, id))).filter_map(|(place, id)| {
             let name = format!("{} · {}", ctx.t(place_label(place)), ctx.t(&format!("action_{id}")));
-            let keys = ctx.setup.with(|s| s.keybindings.tables.table(place).get(id).into_iter().flatten().map(|k| display(k)).collect::<Vec<_>>());
-            if !fold(&name).contains(&wanted) && !fold(&keys.join(", ")).contains(&wanted) { return None; }
-            let slots = (0..keys.len().max(SLOTS)).map(|slot| {
-                let shown = keys.get(slot).cloned();
-                let set = shown.is_some();
-                let shown = shown.unwrap_or_else(|| ctx.t("shortcut_none"));
+            let keys = Memo::new(move |_| ctx.setup.with(|s| s.keybindings.tables.table(place).get(id).into_iter().flatten().map(|k| display(k)).collect::<Vec<_>>()));
+            if !fold(&name).contains(&wanted) && !fold(&keys.get().join(", ")).contains(&wanted) { return None; }
+            let count = Memo::new(move |_| keys.with(Vec::len).max(SLOTS));
+            let slots = move || (0..count.get()).map(|slot| {
+                let set = move || keys.with(|k| slot < k.len());
+                let shown = move || keys.with(|k| k.get(slot).cloned()).unwrap_or_else(|| ctx.t("shortcut_none"));
                 let waiting = move || pressed.with(|p| p.as_ref().is_some_and(|(i, _)| *i == (id, slot)));
-                let label = move || if waiting() { pressed.with(|p| p.as_ref().map(|(_, k)| format!("{} …", display(&k.join(" "))))).unwrap_or_default() } else { shown.clone() };
+                let label = move || if waiting() { pressed.with(|p| p.as_ref().map(|(_, k)| format!("{} …", display(&k.join(" "))))).unwrap_or_default() } else { shown() };
                 let change = format!("{} {name} ({})", ctx.t("change"), slot + 1);
                 let remove = format!("{} {name} ({})", ctx.t("remove"), slot + 1);
                 view! {
-                    <button class="key" class:waiting=waiting class:none=!set aria-label=change on:click=move |_| pressed.set(Some(((id, slot), vec![]))) on:keydown=move |ev| key(ev, place, id, slot) on:blur=move |_| left((id, slot))>{label}</button>
-                    <button class="tool" aria-label=remove disabled=!set on:click=move |_| bind(ctx, place, id, slot, "")>{icon("close")}</button>
+                    <button class="key" class:waiting=waiting class:none=move || !set() aria-label=change on:click=move |_| pressed.set(Some(((id, slot), vec![]))) on:keydown=move |ev| key(ev, place, id, slot) on:blur=move |_| left(place, id, slot)>{label}</button>
+                    <button class="tool" aria-label=remove disabled=move || !set() on:click=move |_| bind(ctx, place, id, slot, "")>{icon("close")}</button>
                 }
             }).collect_view();
             Some(view! { <div class="option"><span>{ctx.t(&format!("action_{id}"))}<small>{ctx.t(place_label(place))}</small></span>{slots}</div> })
         }).collect_view()
+        })
     };
     view! {
         <Profiles/>
-        <p class="help">{move || ctx.t(if pressed.with(Option::is_some) { "press_key" } else { "shortcuts_help_window" })}</p>
+        <p class="help">{move || ctx.t(if pressed.with(Option::is_some) { "press_key_window" } else { "shortcuts_help_window" })}</p>
         <input type="text" class="wide" placeholder=ctx.t("filter") aria-label=ctx.t("filter") on:input=move |ev| set_filter.set(event_target_value(&ev))/>
         {rows}
     }

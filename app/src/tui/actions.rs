@@ -30,7 +30,13 @@ impl App {
     fn run(&mut self, place: Place, id: &str, key: &KeyEvent) {
         match place {
             Place::App => if let Some(a) = AppAction::from_id(id) { self.app_action(a) },
-            Place::Mail => if let Some(a) = MailAction::from_id(id) { self.mail_action(a) },
+            Place::Mail => match MailAction::from_id(id) {
+                // The arrows go through the mail read, the other keys to the one beside
+                Some(MailAction::Next) if key.code == KeyCode::Down => self.step(1),
+                Some(MailAction::Previous) if key.code == KeyCode::Up => self.step(-1),
+                Some(a) => self.mail_action(a),
+                None => {}
+            },
             // They have their own keys, in their tab
             Place::Contacts => {}
             Place::Compose => if let Some(a) = ComposeAction::from_id(id) { self.compose_action(a) },
@@ -42,8 +48,8 @@ impl App {
     /// The keys that work whatever the shortcuts, on the frames.
     fn plain_key(&mut self, key: &KeyEvent) {
         match key.code {
-            KeyCode::Down => self.mail_action(MailAction::Next),
-            KeyCode::Up => self.mail_action(MailAction::Previous),
+            KeyCode::Down => self.step(1),
+            KeyCode::Up => self.step(-1),
             KeyCode::Enter => self.mail_action(MailAction::Open),
             KeyCode::Tab | KeyCode::Right => self.region(true),
             KeyCode::BackTab | KeyCode::Left => self.region(false),
@@ -75,6 +81,7 @@ impl App {
             AppAction::ToggleBeside => { let s = &self.settings; self.keep_settings(mince_core::Settings { beside: !s.beside, ..s.clone() }); }
             AppAction::OpenContacts => self.open_contacts(),
             AppAction::OpenSettings => self.open_settings(),
+            AppAction::NewVersion => self.look_for_version(),
             AppAction::Close => self.close(),
             AppAction::Quit => self.quit = self.put_away(),
         }
@@ -96,8 +103,8 @@ impl App {
 
     pub fn mail_action(&mut self, action: MailAction) {
         match action {
-            MailAction::Next => self.step(1),
-            MailAction::Previous => self.step(-1),
+            MailAction::Next => self.beside(1),
+            MailAction::Previous => self.beside(-1),
             MailAction::First => self.step(isize::MIN),
             MailAction::Last => self.step(isize::MAX),
             MailAction::ScrollDown => self.scroll(10),
@@ -130,6 +137,15 @@ impl App {
             // The terminal shows the text of the mail: it has no images
             MailAction::LoadImages => {}
         }
+    }
+
+    /// The mail of the next line of the list (`n` is 1) or of the one before (-1), read when one is.
+    fn beside(&mut self, n: isize) {
+        if self.focus != Focus::Reader { return self.step(n); }
+        let to = self.row_at.saturating_add_signed(n);
+        if self.source == Source::Drafts || to == self.row_at || to >= self.lines() { return; }
+        self.row_at = to;
+        if let Some(id) = self.selected().map(|e| e.id.clone()) { self.read(&id); }
     }
 
     /// The cursor of the frame with the keyboard moved by `n`.
@@ -254,6 +270,10 @@ impl App {
             }
             Focus::Mails => {
                 let at = row / 2 + self.mail_list.offset();
+                if row.is_multiple_of(2) && column == super::view::fold_at(self) && self.rows.get(at).is_some_and(|r| r.count > 1) && self.source != Source::Drafts {
+                    self.row_at = at;
+                    return self.toggle_thread();
+                }
                 // Opened once the button is up: it may be dragged
                 if at < self.lines() { self.row_at = at; self.grab(here); }
             }

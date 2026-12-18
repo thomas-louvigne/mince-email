@@ -7,7 +7,7 @@ use mince_core::folders::{parents, renamed};
 use mince_core::keybindings::MailAction;
 use mince_core::list::{behind, in_junk};
 use mince_core::mail::{Folder, MailId};
-use mince_core::tags::COLORS;
+use mince_core::tags::{paint, COLORS};
 
 impl App {
     /// Where the new folder goes, asked when it can be in another.
@@ -55,7 +55,7 @@ impl App {
 
     pub fn color_tag(&mut self, tag: String, color: Option<&str>) {
         let mut s = self.settings.clone();
-        match color { Some(c) => s.tag_colors.insert(tag, c.into()), None => s.tag_colors.remove(&tag) };
+        paint(&mut s.tag_colors, &tag, color, &self.folders().cloned().collect::<Vec<_>>());
         let kept = self.engine.set_settings(s);
         self.ok(kept);
         self.settings = self.engine.settings();

@@ -30,6 +30,11 @@ pub struct Settings {
     /// Minutes between two looks at the folders other than the inbox, which is watched.
     pub sync_minutes: u32,
     pub notifications: bool,
+    /// Look for a new version of the program at start.
+    pub check_updates: bool,
+    /// The new version the user does not want: not offered again.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub skipped_version: String,
     /// Seconds a mail sent waits before it leaves, so that it can be taken back; 0: none.
     pub undo_send_seconds: u32,
     /// Show the images mails load from the Internet: it tells their senders they are read.
@@ -38,6 +43,10 @@ pub struct Settings {
     pub browser: String,
     /// Mails grouped by conversation.
     pub conversations: bool,
+    /// The tags of the first mail of a conversation are put on its answers.
+    pub tag_conversations: bool,
+    /// The answers to a first mail that is not a spam are taken out of the spam.
+    pub unspam_conversations: bool,
     /// The mail read beside the list (three columns), else in its place (two).
     pub beside: bool,
     /// A mail is marked read when it is opened.
@@ -63,7 +72,7 @@ impl Default for Settings {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
             format: Format::Markdown, send_html: true, recent_days: 30, recent_format: Format::Org, folder: String::new(),
-            sync_minutes: 5, notifications: true, undo_send_seconds: 10, remote_images: false, browser: String::new(), conversations: true, beside: true, mark_read: true,
+            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, browser: String::new(), conversations: true, tag_conversations: false, unspam_conversations: false, beside: true, mark_read: true,
             line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(), tag_colors: Colors::new(),
         }
     }

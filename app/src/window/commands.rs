@@ -8,6 +8,7 @@ use mince_core::compose::Draft;
 use mince_core::contact::{CardServer, ContactId, Contacts, Typed};
 use mince_core::keybindings::Keybindings;
 use mince_core::mail::{Envelope, Folder, MailId};
+use mince_core::update::Update;
 use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source, Suggestion};
 use mince_core::Settings;
 use std::sync::Arc;
@@ -19,14 +20,14 @@ type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
-        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
+        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
 }
 
 /// The themes built in.
-const THEMES: [(&str, &str); 6] = [
+const THEMES: [(&str, &str); 7] = [
     ("metro", include_str!("../../themes/metro.css")),
     ("day", include_str!("../../themes/day.css")), ("night", include_str!("../../themes/night.css")), ("paper", include_str!("../../themes/paper.css")),
-    ("fjord", include_str!("../../themes/fjord.css")), ("contrast", include_str!("../../themes/contrast.css")),
+    ("fjord", include_str!("../../themes/fjord.css")), ("dracula", include_str!("../../themes/dracula.css")), ("contrast", include_str!("../../themes/contrast.css")),
 ];
 
 #[command(async)]
@@ -156,6 +157,9 @@ pub fn connect_contacts(engine: E, server: CardServer, password: String) -> Answ
 
 #[command(async)]
 pub fn sync_contacts(engine: E) -> Answer<()> { Ok(engine.sync_contacts()?) }
+
+#[command(async)]
+pub fn new_version(engine: E) -> Answer<Option<Update>> { Ok(engine.new_version(true)?) }
 
 #[command(async)]
 pub fn save_contact(engine: E, id: Option<ContactId>, book: String, typed: Typed) -> Answer<ContactId> { Ok(engine.save_contact(id.as_ref(), &book, &typed)?) }

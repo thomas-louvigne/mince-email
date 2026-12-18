@@ -29,7 +29,7 @@ actions! {
         Compose => "compose", Search => "search", CommandList => "command_list", Sync => "sync",
         NextAccount => "next_account", NextRegion => "next_region", PreviousRegion => "previous_region",
         NextTab => "next_tab", PreviousTab => "previous_tab",
-        ToggleBeside => "toggle_beside", OpenContacts => "open_contacts", OpenSettings => "open_settings", ShowShortcuts => "show_shortcuts", Close => "close", Quit => "quit",
+        ToggleBeside => "toggle_beside", OpenContacts => "open_contacts", OpenSettings => "open_settings", ShowShortcuts => "show_shortcuts", NewVersion => "new_version", Close => "close", Quit => "quit",
     }
 }
 

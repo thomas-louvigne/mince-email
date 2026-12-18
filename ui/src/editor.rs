@@ -6,7 +6,7 @@ use crate::state::Ctx;
 use crate::{keys, piece};
 use leptos::prelude::*;
 use mince_core::editor::{Editor, Mode, Vi};
-use mince_core::highlight::{runs, Marks};
+use mince_core::highlight::Marks;
 use mince_core::keybindings::EditorAction;
 use mince_core::wire::Setup;
 use web_sys::HtmlTextAreaElement;
@@ -91,7 +91,7 @@ pub fn act(ctx: Ctx, action: EditorAction, token: &str) -> bool {
 /// The text in colour, a block for each line not folded.
 fn drawn(e: &Editor) -> String {
     let marks = Marks { found: e.matches(), current: e.search.as_ref().and_then(|s| s.current), region: e.vi_selected().or(e.region().filter(|_| e.prefs.emacs_mark)), caret: Some(e.cursor) };
-    runs(&e.text(), e.format(), &marks).iter().zip(e.lines_shown()).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).map(|(n, (line, (_, folded)))| {
+    e.runs(&marks).iter().zip(e.lines_shown()).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).map(|(n, (line, (_, folded)))| {
         let line: String = line.iter().map(|r| piece(&r.class, &r.text)).collect();
         format!("<div class=\"ln{}\" data-n=\"{}\">{line}<br></div>", if folded { " folded" } else { "" }, n + 1)
     }).collect()

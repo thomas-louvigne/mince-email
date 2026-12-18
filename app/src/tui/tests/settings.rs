@@ -121,6 +121,8 @@ fn the_settings_changed_as_text_in_a_tab() {
     to(&mut b, 1, "Language");
     b.press("e");
     b.sees(&["settings.yaml", "keybindings: classic"]);
+    let at = b.place("keybindings: classic");
+    assert_eq!(b.terminal.backend().buffer()[at].fg, ratatui::style::Color::Cyan);
     let put = |b: &mut Bench, text: &str| { let e = &mut b.app.compose.as_mut().unwrap().editor; let all = e.text().len(); e.put(0, all, text); };
     // One that can't be read is not written, and stays open unless given up
     put(&mut b, "beside: [");

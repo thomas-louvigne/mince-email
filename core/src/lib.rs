@@ -37,6 +37,7 @@ pub mod tabs;
 pub mod theme;
 pub mod threads;
 pub mod todo;
+pub mod update;
 pub mod vcard;
 pub mod wire;
 #[cfg(test)]

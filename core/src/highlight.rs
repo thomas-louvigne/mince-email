@@ -9,8 +9,9 @@ use crate::Format;
 
 mod paragraph;
 mod runs;
+mod yaml;
 pub use paragraph::lines;
-pub use runs::{runs, Marks, Run};
+pub use runs::{runs, yaml, Marks, Run};
 
 /// A piece of a line: text, or a span of a class holding pieces.
 #[derive(Debug, Clone, PartialEq)]

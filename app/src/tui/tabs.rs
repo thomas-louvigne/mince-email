@@ -67,7 +67,7 @@ impl App {
     /// The names of the tabs, short enough to be several.
     pub fn tab_names(&self) -> Vec<String> {
         self.tabs.kinds().map(|k| match k {
-            Kind::Mailbox => self.t("tab_mailbox"), Kind::Settings => self.t("action_open_settings"), Kind::Contacts => self.t("action_open_contacts"), Kind::Mail(name) | Kind::File(name) => super::view::cut(name, 24),
+            Kind::Mailbox => self.t("tab_mailbox"), Kind::Settings => self.t("action_open_settings"), Kind::Contacts => self.t("action_open_contacts"), Kind::Update => self.t("tab_update"), Kind::Mail(name) | Kind::File(name) => super::view::cut(name, 24),
         }).collect()
     }
 

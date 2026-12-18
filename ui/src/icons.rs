@@ -41,6 +41,7 @@ fn path(name: &str) -> &'static str {
         "edit" => "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
         "quit" => "M12 4v8M7.5 6.5a7.5 7.5 0 1 0 9 0",
         "check" => "M5 12.5l4.5 4.5L19 7.5",
+        "fold" => "M8 5l9 7-9 7z",
         "left" => "M15 5l-7 7 7 7",
         "right" => "M9 5l7 7-7 7",
         "up" => "M5 15l7-7 7 7",

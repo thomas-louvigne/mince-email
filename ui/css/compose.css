@@ -38,11 +38,11 @@
 .h1 { color: var(--red); font-weight: 700; }
 .h2 { color: var(--link); font-weight: 700; }
 .h3 { color: var(--yellow); font-weight: 700; }
-.h4, .tbl { color: var(--cyan); }
-.h5, .md-code { color: var(--green); }
-.h6, .ts-date { color: var(--orange); }
+.h4, .tbl, .y-key { color: var(--cyan); }
+.h5, .md-code, .y-str { color: var(--green); }
+.h6, .ts-date, .y-num { color: var(--orange); }
 .mk, .h-stars, .ts-off, .kw, .ts, .md-quote, .blk-quote, .blk-comment { color: var(--fg-dim); }
-.tags, .fn, .ts-day { color: var(--purple); }
+.tags, .fn, .ts-day, .y-word { color: var(--purple); }
 .em-b, .fn-def { font-weight: 700; color: var(--fg-strong); }
 .em-i, .md-quote, .blk-quote { font-style: italic; }
 .em-u, .link-t, .link-d { text-decoration: underline; }

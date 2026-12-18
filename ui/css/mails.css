@@ -26,6 +26,11 @@
 .marks .icon { width: 15px; height: 20px; }
 .line .marks .icon:has([d^="M12 4l2.4"]) { color: var(--yellow); fill: currentColor; }
 .line .date { font-size: 12.5px; }
+/* The triangle of a conversation: to the right folded, down when its mails are under it */
+.fold { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 -4px 0 0; padding: 0; border: 0; color: var(--fg-dim); }
+.fold:hover { color: var(--fg); }
+.fold .icon { width: 13px; height: 13px; fill: currentColor; transition: transform .15s; }
+.fold[aria-expanded=true] .icon { transform: rotate(90deg); }
 .count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 17px; }
 .inside { padding-left: calc(var(--edge, 16px) + 16px); }
 

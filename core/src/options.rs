@@ -6,7 +6,7 @@ use crate::keybindings::PRESETS;
 use crate::{Format, Settings};
 
 /// The themes built in.
-pub const THEMES: &[&str] = &["metro", "day", "night", "paper", "fjord", "contrast"];
+pub const THEMES: &[&str] = &["metro", "day", "night", "paper", "fjord", "dracula", "contrast"];
 
 /// How the value of an option is chosen.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,12 +46,15 @@ pub fn all(s: &Settings, own: &Own) -> Vec<Opt> {
         ("undo_send_seconds", number(s.undo_send_seconds)),
         ("line_numbers", switch(s.line_numbers)),
         ("conversations", switch(s.conversations)),
+        ("tag_conversations", switch(s.tag_conversations)),
+        ("unspam_conversations", switch(s.unspam_conversations)),
         ("beside", switch(s.beside)),
         ("mark_read", switch(s.mark_read)),
         ("remote_images", switch(s.remote_images)),
         ("browser", (with(&[""], &own.browsers), s.browser.clone())),
         ("notifications", switch(s.notifications)),
         ("sync_minutes", number(s.sync_minutes)),
+        ("check_updates", switch(s.check_updates)),
         ("folder", (Kind::Text, s.folder.clone())),
         ("recent_days", number(s.recent_days)),
         ("recent_format", (formats(), s.recent_format.id().into())),
@@ -78,10 +81,13 @@ pub fn set(s: &mut Settings, id: &str, value: &str) -> bool {
         "send_html" => put(&mut s.send_html, value.parse().ok()),
         "line_numbers" => put(&mut s.line_numbers, value.parse().ok()),
         "conversations" => put(&mut s.conversations, value.parse().ok()),
+        "tag_conversations" => put(&mut s.tag_conversations, value.parse().ok()),
+        "unspam_conversations" => put(&mut s.unspam_conversations, value.parse().ok()),
         "beside" => put(&mut s.beside, value.parse().ok()),
         "mark_read" => put(&mut s.mark_read, value.parse().ok()),
         "remote_images" => put(&mut s.remote_images, value.parse().ok()),
         "notifications" => put(&mut s.notifications, value.parse().ok()),
+        "check_updates" => put(&mut s.check_updates, value.parse().ok()),
         _ => false,
     };
     s.fit();

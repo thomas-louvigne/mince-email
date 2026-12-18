@@ -3,7 +3,7 @@
 
 use super::compose::{Compose, FIELDS};
 use super::input;
-use super::highlight::render;
+use super::highlight::{coloured, render};
 use super::state::{App, Entry, Focus, Source};
 use crate::dates;
 use mince_core::account::{line, mailboxes, Account};
@@ -217,6 +217,9 @@ impl Map {
     }
 }
 
+/// The column of the triangle that unfolds a conversation, in the list.
+pub fn fold_at(app: &App) -> usize { Map::of(app).tracks.len() + 1 }
+
 /// The list, two lines for each mail; none when it is empty.
 fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
     if app.lines() == 0 { return None; }
@@ -232,12 +235,14 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
     if app.source == Source::Drafts {
         return Some(app.drafts.iter().map(|d| item(format!("✎ {}", d.draft.to), String::new(), Line::raw(format!("  {}", d.draft.subject)), false, Default::default())).collect());
     }
-    Some(app.rows.iter().map(|r| {
+    Some(app.rows.iter().enumerate().map(|(i, r)| {
         let e = &app.mails[r.mail];
+        let open = app.rows.get(i + 1).is_some_and(|next| next.count == 0);
         let indent = if r.count == 0 { "   " } else { "" };
+        let fold = match r.count { 0 | 1 => "", _ if open => "▾ ", _ => "▸ " };
         let count = if r.count > 1 { format!(" ({})", r.count) } else { String::new() };
         let marks = [(r.starred, "★"), (e.flags.answered, "↩")].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect::<String>();
-        let first = format!("{indent}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
+        let first = format!("{indent}{fold}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
         let subject = format!("{indent}{}{}", if e.has_attachments { "⎘ " } else { "" }, e.subject);
         let tags = e.tags.iter().map(|t| Span::styled(format!("  [{t}]"), tag_color(app, t).unwrap_or(Color::Cyan)));
         let second = Line::from_iter(std::iter::once(Span::styled(subject, if r.unread { BOLD } else { Style::new() })).chain(tags).chain([Span::styled(format!("  {}", e.extract), DIM)]));
@@ -255,7 +260,9 @@ fn center(f: &mut Frame, app: &mut App, area: Rect) {
         return;
     };
     let e = &r.mail.envelope;
-    let b = block(e.subject.clone(), focused);
+    let mut b = block(e.subject.clone(), focused);
+    // In the place of the list
+    if app.tabs.at() == 0 && !app.settings.beside { b = b.title_bottom(format!(" {}: {} ", display("Escape"), app.texts.get("back_to_list"))); }
     let inside = b.inner(area);
     f.render_widget(b, area);
     let field = |key: &str, value: String| Line::from(vec![Span::styled(format!("{}: ", app.texts.get(key)), DIM), Span::raw(value)]);
@@ -315,7 +322,7 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     c.editor.follow_cursor(c.height, width);
     let marks = Marks { found: c.editor.matches(), current: c.editor.search.as_ref().and_then(|s| s.current), region: c.editor.vi_selected().or(c.editor.region()), caret: None };
     let shown = c.editor.lines_shown();
-    let body: Vec<Line> = render(&c.editor.text(), c.draft.format, &marks).into_iter().zip(&shown).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).skip(c.editor.top).take(c.height)
+    let body: Vec<Line> = coloured(c.editor.runs(&marks)).into_iter().zip(&shown).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).skip(c.editor.top).take(c.height)
         .map(|(n, (line, (_, folded)))| {
             let mut line = shift(line, c.editor.left);
             if *folded { line.push_span(Span::styled(" …", DIM)); }

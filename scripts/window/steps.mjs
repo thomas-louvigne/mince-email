@@ -15,6 +15,18 @@ export default async function steps(b) {
     await b.shot('read');
     await b.click('.notice button');
     await b.check('they are asked for', "wasAsked('read', a => a.images)");
+    await b.js("Object.assign(ANSWERS.setup.keybindings.tables.mail, { next_mail: ['n', 'ArrowDown'], previous_mail: ['p', 'ArrowUp'] }); ANSWERS.reloaded = true; window.dispatchEvent(new Event('focus'))");
+    await b.sleep(200);
+    await b.key('p');
+    await b.check('the mail above is read', "document.querySelector('.reader h1')?.textContent === 'Lunch'");
+    await b.key('ArrowDown');
+    await b.sleep(200);
+    await b.check('the arrows stay on it', "document.querySelector('.reader h1')?.textContent === 'Lunch'");
+    await b.key('n');
+    await b.check('the mail below is read', "document.querySelector('.reader h1')?.textContent === 'All'");
+
+    await b.key('shift+F5');
+    await b.check('a new version is looked for', "wasAsked('new_version')");
 
     // Answer
     await b.key('ctrl+r');
@@ -75,6 +87,18 @@ export default async function steps(b) {
     await b.key('ctrl+k');
     await b.key('Enter');
     await b.check('one already taken is refused', "!!document.querySelector('.status.error')");
+    // No Enter: a click on the next one keeps it, and the next one takes its keys
+    await b.click('.option:nth-of-type(3) .key');
+    await b.key('F2');
+    await b.click('.option:nth-of-type(4) .key');
+    await b.sleep(200);
+    await b.key('F10');
+    await b.click('.panel .wide');
+    await b.check('kept by a click elsewhere', "wasAsked('set_keybindings', a => a.keybindings.tables.app.search[0] === 'F2') && wasAsked('set_keybindings', a => a.keybindings.tables.app.command_list[0] === 'F10') && !document.querySelector('.key.waiting')");
+    await b.click('.option:nth-of-type(3) .key');
+    await b.key('F4');
+    await b.key('Escape');
+    await b.check('given up by Escape', "!document.querySelector('.key.waiting') && document.querySelector('.option:nth-of-type(3) .key').textContent === 'F2'");
     await b.click('.key');
     await b.click('.tab.front .tool');
     await b.check('closed while it waited for a key', "!document.querySelector('.settings')");
@@ -105,8 +129,12 @@ export default async function steps(b) {
     await b.js("document.querySelector('.compose .tool.end')?.click()");
     await b.js("document.querySelector('.entries > .entry').click()");
     await b.check('every inbox in one list', "document.querySelectorAll('.mails .line').length === 10 && document.querySelectorAll('.track').length === 3");
-    await b.click('.line:first-of-type .count');
-    await b.check('a conversation unfolds', "document.querySelectorAll('.line.inside').length === 2");
+    await b.click('.line:first-of-type .fold');
+    await b.check('a conversation unfolds', "document.querySelectorAll('.line.inside').length === 2 && document.querySelectorAll('.fold[aria-expanded=true]').length === 1");
+    await b.shot('unfolded');
+    await b.click('.line:first-of-type .fold');
+    await b.check('then folds', "!document.querySelector('.line.inside')");
+    await b.click('.line:first-of-type .fold');
     await b.click('.line .what');
     await b.check('a mail opens with its conversation', "document.querySelectorAll('.stops .entry').length === 3");
     await b.shot('accounts');
@@ -168,6 +196,9 @@ export default async function steps(b) {
     await b.check('Ctrl and a click open tabs behind', "document.querySelectorAll('.tab').length === 3 && !!document.querySelector('.mails')");
     await b.key('ctrl+Tab');
     await b.check('a tab shows its mail alone', "!document.querySelector('.mails') && document.querySelector('.reader h1').textContent === document.querySelector('.tab.front span').textContent");
+    await b.click('.reader .back');
+    await b.check('back to the list, the tab still there', "!!document.querySelector('.mails') && document.querySelectorAll('.tab').length === 3 && document.activeElement.classList.contains('mails')");
+    await b.key('ctrl+Tab');
     await b.key('ctrl+r');
     await b.type('ikept');
     await b.click('.tab:first-child [role=tab]');
@@ -183,6 +214,10 @@ export default async function steps(b) {
     await b.key('F8');
     await b.check('the mail takes the place of the list', "!document.querySelector('.mails') && !!document.querySelector('.reader')");
     await b.shot('two-columns-mail');
+    await b.click('.reader .back');
+    await b.check('a button goes back to the list', "!document.querySelector('.reader') && document.activeElement.classList.contains('mails')");
+    await b.key('Enter');
+    await b.check('read again', "!document.querySelector('.mails') && !!document.querySelector('.reader')");
     await b.key('Escape');
     await b.check('then the list comes back', "!document.querySelector('.reader') && document.activeElement.classList.contains('mails')");
     await b.shot('two-columns-list');
@@ -197,6 +232,7 @@ export default async function steps(b) {
     await b.click('.file button');
     await b.check('their file opened', "wasAsked('edit_file', a => a.which === 'Keybindings') && document.querySelector('.tab.front').textContent.includes('keybindings.yaml') && !document.querySelector('.field')");
     await b.check('with the keyboard in its text', `document.activeElement.matches('.edit-layer') && ${TEXT}.startsWith('beside: true')`);
+    await b.check('its keys and values in colour', "[...document.querySelectorAll('.hl-layer .y-key')].map(e => e.textContent).join('') === 'beside' && document.querySelector('.hl-layer .y-word')?.textContent === 'true'");
     await b.type('i[');
     await b.shot('file');
     await b.click('.compose .tool.end');
@@ -214,7 +250,7 @@ export default async function steps(b) {
     await b.click('.card:nth-child(4)');
     await b.check('a theme chosen', "wasAsked('set_settings', a => a.settings.theme === 'paper')");
     await b.key('Escape');
-    for (const name of ['day', 'night', 'paper', 'fjord', 'contrast', 'metro']) {
+    for (const name of ['day', 'night', 'paper', 'fjord', 'dracula', 'contrast', 'metro']) {
         await b.js(`(async () => { ANSWERS.setup.theme = await (await fetch('/themes/${name}.css')).text(); ANSWERS.setup.settings.theme = '${name}'; ANSWERS.reloaded = true; window.dispatchEvent(new Event('focus')) })()`);
         await b.click('.line .what');
         await b.shot(`theme-${name}`);

@@ -1,5 +1,5 @@
-//! The tabs: the mailbox, always the first, then the mails opened aside and the
-//! settings. Each keeps what it shows (`T`) while another is in front.
+//! The tabs: the mailbox, always the first, then the mails opened aside, the
+//! settings and the rest. Each keeps what it shows (`T`) while another is in front.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
@@ -8,6 +8,8 @@ pub enum Kind {
     Mail(String),
     Settings,
     Contacts,
+    /// A new version of the program.
+    Update,
     /// A file of the configuration changed as text, by its name.
     File(String),
 }

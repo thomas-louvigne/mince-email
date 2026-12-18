@@ -37,9 +37,10 @@ pub fn Frames() -> impl IntoView {
 }
 
 /// The themes built in, to be seen before they are chosen.
-const CSS: [(&str, &str); 6] = [
+const CSS: [(&str, &str); 7] = [
     ("metro", include_str!("../../../app/themes/metro.css")), ("day", include_str!("../../../app/themes/day.css")), ("night", include_str!("../../../app/themes/night.css")),
     ("paper", include_str!("../../../app/themes/paper.css")), ("fjord", include_str!("../../../app/themes/fjord.css")), ("contrast", include_str!("../../../app/themes/contrast.css")),
+    ("dracula", include_str!("../../../app/themes/dracula.css")),
 ];
 
 /// The theme, chosen among pictures of the window; under them, its colours:

@@ -1,6 +1,6 @@
 //! The colours given to the tags, by their names: the same one in every account.
 
-use crate::folders::renamed;
+use crate::folders::{inside, renamed};
 use crate::mail::Folder;
 use std::collections::BTreeMap;
 
@@ -13,6 +13,13 @@ pub type Colors = BTreeMap<String, String>;
 pub fn color(colors: &Colors, tag: &str) -> Option<&'static str> {
     let wanted = colors.get(tag)?;
     COLORS.into_iter().find(|c| c == wanted)
+}
+
+/// The colour of `tag`, and of those it holds in `all`, made `color` (`None`: taken away).
+/// Each can be given another one after.
+pub fn paint(colors: &mut Colors, tag: &str, color: Option<&str>, all: &[Folder]) {
+    let held = all.iter().filter_map(|f| f.tag().filter(|t| inside(tag, t, f.sign).is_some()));
+    for t in held.chain([tag]) { match color { Some(c) => { colors.insert(t.into(), c.into()); } None => { colors.remove(t); } } }
 }
 
 /// The colours after the tag `was`, with those it holds, became `now` or was deleted. `sign`:
@@ -46,5 +53,19 @@ mod tests {
         follow(&mut c, "A", Some("N"), None, std::slice::from_ref(&other));
         assert_eq!((color(&c, "A"), color(&c, "N"), color(&c, "A/B")), (Some("red"), Some("red"), None));
         assert!(!follow(&mut c, "A", None, None, &[other]));
+    }
+
+    #[test]
+    fn a_colour_goes_to_the_tags_inside() {
+        let folder = |label: &str, sign| Folder { account: "a".into(), name: label.into(), label: label.into(), kind: FolderKind::guess(label, &[]), unread: 0, sign };
+        // `A.B` is inside `A` only where the dot parts the names
+        let all = ["A", "A/B", "A/B/C", "AB", "A.B"].map(|l| folder(l, Some('/')));
+        let mut c: Colors = [("A/B", "blue"), ("AB", "green")].map(|(t, c)| (t.into(), c.into())).into();
+        paint(&mut c, "A", Some("red"), &all);
+        assert_eq!(c.iter().map(|(t, c)| format!("{t} {c}")).collect::<Vec<_>>(), ["A red", "A/B red", "A/B/C red", "AB green"]);
+        paint(&mut c, "A/B", Some("cyan"), &all);
+        assert_eq!((color(&c, "A"), color(&c, "A/B/C")), (Some("red"), Some("cyan")));
+        paint(&mut c, "A", None, &all);
+        assert_eq!(c.keys().collect::<Vec<_>>(), ["AB"]);
     }
 }

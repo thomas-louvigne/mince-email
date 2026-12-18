@@ -25,8 +25,10 @@ use std::sync::{mpsc::Sender, Arc, Mutex, PoisonError, RwLock};
 mod accounts;
 mod acts;
 mod contacts;
+mod conversations;
 mod folders;
 mod outbox;
+mod update;
 mod watch;
 mod writing;
 
@@ -102,13 +104,16 @@ impl Engine {
 
     /// The mails of `source`, the latest first; the drafts are files, see `drafts`.
     pub fn mails(&self, source: &Source) -> Result<Vec<Envelope>> {
-        match source {
-            Source::None | Source::Drafts => Ok(vec![]),
-            Source::Inboxes => self.store.inboxes(LIMIT),
-            Source::Starred => self.store.starred(LIMIT),
-            Source::Folder { account, name } => self.store.list(account, name, LIMIT),
-            Source::Search(query) => self.store.search(&Query::parse(query), LIMIT),
-        }
+        let mut mails = match source {
+            Source::None | Source::Drafts => return Ok(vec![]),
+            Source::Inboxes => self.store.inboxes(LIMIT)?,
+            Source::Starred => self.store.starred(LIMIT)?,
+            Source::Folder { account, name } => self.store.list(account, name, LIMIT)?,
+            Source::Search(query) => self.store.search(&Query::parse(query), LIMIT)?,
+        };
+        // What ties them may be in another folder
+        if self.settings().conversations { self.store.links()?.join(&mut mails); }
+        Ok(mails)
     }
 
     fn source(&self, id: &MailId) -> Result<(Envelope, Vec<u8>)> { self.store.mail(id)?.ok_or(Error::NotFound) }
