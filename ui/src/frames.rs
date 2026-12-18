@@ -203,6 +203,7 @@ fn Folders() -> impl IntoView {
         let under = { let folder = folder.clone(); move || folder.as_ref().is_some_and(|(a, n)| ctx.is_under(a, n)) };
         let (menu, taken) = (folder.clone(), folder.clone());
         let refused = move || ctx.drag.moving.get() && folder.as_ref().is_none_or(|(a, n)| ctx.dropping(a, n).is_none());
+        let tag = color.is_some().then_some("tag");
         view! {
             <button class="entry" style=(depth > 0).then(|| format!("--depth: {depth}")) data-account=account data-folder=name class:under=under class:refused=refused disabled=source == Source::Starred && ctx.setup.with(|s| s.accounts.is_empty()) class:unread={unread > 0} aria-current=move || here().to_string()
                 on:contextmenu=move |ev| match &menu { Some((a, n)) => ctx.folder_menu(&ev, a, Some(n)), None => ev.prevent_default() }
@@ -211,7 +212,7 @@ fn Folders() -> impl IntoView {
                     // The end of a drag
                     if ctx.drag.moving.get_untracked() { return; }
                     if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); ctx.focus.set(Focus::Mails); }>
-                {icon.map(icons::icon)}{color.map(|c| view! { <i class="dot" style=c></i> })}<span>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
+                {icon.map(icons::icon)}<span class=tag style=color>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
             </button>
         }
     };

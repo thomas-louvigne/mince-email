@@ -32,6 +32,26 @@ maps a folder without reading it.
 - Passwords live in the system's keyring, never in a file nor in the logs.
 - Never commit unless asked; never push.
 
-## Checks
+## Two modes
 
-`scripts/check.sh` before saying something is done.
+Say which one in a word when starting. The user may impose one ("petite" or
+"grande amélioration"); in doubt, small, and go to large if the change turns out to be one.
+
+**Small improvement**: a look, a text, a local fix; a few files, no change of data.
+
+- Look for the exact thing (`class="dot"`, the name of a function), not for a common
+  word: `label` also brings every `aria-label`. The lines of `ui/` are long: read few of them.
+- Both interfaces are still changed, with the tests the change touches.
+- Check only what changed: `cargo test -p <crate> <module>` for the Rust code,
+  `scripts/check-window.sh` for the window (about 40 s), then look at one screenshot
+  in `target/window`.
+- No `check.sh`, even before a commit, no coverage, no release build unless asked.
+
+**Large improvement**: a new feature, several modules, or anything touching the
+storage, the sync, the sending, the passwords or the cleaning of HTML, even in one line.
+
+- Say the plan in a few lines first.
+- `scripts/check.sh` before saying it is done.
+
+In both: never several test suites at the same time: some tests wait for a
+limited time and fail on a busy computer.

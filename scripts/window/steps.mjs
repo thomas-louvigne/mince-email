@@ -343,7 +343,8 @@ async function sorting(b) {
     await b.check('the colours of a tag', "document.querySelectorAll('.menu button').length === 8 && document.querySelectorAll('.menu .dot').length === 7");
     await b.shot('tag-colours');
     await b.click('.menu button:nth-child(3)');
-    await b.check('a tag in its colour', `!!document.querySelector('${folder('Atelier', 'Catalogue/Factures')} .dot')?.getAttribute('style').includes('--orange') && ANSWERS.setup.settings.tag_colors['Catalogue/Factures'] === 'orange'`);
+    await b.check('a tag in its colour', `!!document.querySelector('${folder('Atelier', 'Catalogue/Factures')} .tag')?.getAttribute('style').includes('--orange') && ANSWERS.setup.settings.tag_colors['Catalogue/Factures'] === 'orange'`);
+    await b.shot('tag-coloured');
     await b.drag(folder('Atelier', 'Catalogue/Factures'), folder('Atelier', ''));
     await b.check('then in none', `!!document.querySelector('${folder('Atelier', 'Factures')}')`);
 

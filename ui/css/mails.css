@@ -55,13 +55,14 @@
 .selection { display: flex; align-items: center; gap: 2px; padding: 0 12px 10px; min-height: 44px; }
 .selection strong { margin-left: 4px; white-space: nowrap; }
 
-/* A tag is also a folder: no colour of its own, those are the accounts' */
+/* A tag is also a folder: neutral until the user gives it a colour */
 .tag { display: inline-flex; align-items: center; gap: .2em; padding: 0 .6em; border: 1px solid var(--border); border-radius: 6px; background: var(--bg3); color: var(--fg); font-style: normal; font-size: .92em; line-height: 1.5; }
 .line .tag { margin-right: 6px; line-height: 16px; }
 .tag[style] { border-color: var(--line); background: color-mix(in srgb, var(--line) 25%, var(--bg2)); }
 .dot { flex: none; width: .7em; height: .7em; border-radius: 50%; background: var(--line); }
-/* Beside the names, which stay in line */
-.entry .dot { align-self: center; margin-left: -1.4em; }
+/* Around the name, which stays in line with the others */
+.entry > span.tag { display: block; flex: 0 1 auto; margin: -1px 0 -1px calc(-.6em - 1px); }
+.entry > .tag + .badge { margin-left: auto; }
 .tags { display: flex; flex-wrap: wrap; gap: .4em; }
 .tags:not(:empty) { margin: -.6em 0 1.2em; }
 .tags .tag { padding: .1em .2em .1em .7em; }

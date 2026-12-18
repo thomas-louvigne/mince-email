@@ -186,9 +186,10 @@ fn entry(app: &App, e: &Entry, places: &[Nested], width: usize) -> Line<'static>
         Entry::Folder(f) => {
             let (depth, name) = places.iter().find(|n| n.folder == *f).map_or((0, f.label.as_str()), |n| (n.depth, n.name.as_str()));
             let color = f.tag().and_then(|t| tag_color(app, t));
-            let before = format!("{}{}", "  ".repeat(depth), if color.is_some() { "● " } else { "  " });
-            let name = if f.unread > 0 { format!("{name} ({})", f.unread) } else { name.to_string() };
-            shorten(Line::from(vec![Span::styled(before, color.unwrap_or_default()), Span::raw(name)]), width).style(if f.unread > 0 { BOLD } else { Style::new() })
+            // The sign of the tags in the list, around the name in line with the others
+            let name = match color { Some(c) => Span::styled(format!(" [{name}]"), c), None => Span::raw(format!("  {name}")) };
+            let unread = if f.unread > 0 { format!(" ({})", f.unread) } else { String::new() };
+            shorten(Line::from(vec![Span::raw("  ".repeat(depth)), name, Span::raw(unread)]), width).style(if f.unread > 0 { BOLD } else { Style::new() })
         }
     }
 }

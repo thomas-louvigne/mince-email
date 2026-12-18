@@ -11,7 +11,7 @@ only decoration; everything else stays quiet so that a long list is sorted quick
 - **Motion.** 150 ms on hover; the ring of an account turns while it is synchronised. Nothing moves with `prefers-reduced-motion`.
 - **Two columns.** The list takes the whole width, one line for each mail, and the mail takes its place.
 - **Selected mails.** Their stations become ticked boxes in the colour of their line; a bar of actions takes the place of the account buttons.
-- **Tags.** Neutral chips (`bg3`, `border`), never coloured: colours are the accounts'. In the list asking where a new one goes, “On its own” is in `yellow`: it is not a tag.
+- **Tags.** Neutral chips (`bg3`, `border`) until the user gives one a colour, which then surrounds its name everywhere, the folders included (`[name]` in the terminal). In the list asking where a new one goes, “On its own” is in `yellow`: it is not a tag.
 - **Terminal.** The same map with characters: `●` `○` `✓` `│`, in the terminal's own colours.
 
 The heights of the lines are in `ui/src/mails.rs`; the looks in `ui/css/mails.css`.
