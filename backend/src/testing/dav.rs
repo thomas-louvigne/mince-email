@@ -22,6 +22,7 @@ fn many(replies: &str) -> Answer { answer(207, format!("<?xml version=\"1.0\"?><
 pub fn ask(cards: &mut Cards, r: &Request) -> Answer {
     if (r.login, r.password) != ("me", "secret") { return answer(401, String::new()); }
     let Some(path) = r.url.strip_prefix("https://dav.org") else { return answer(404, String::new()) };
+    let path = BOOKS.iter().map(|b| b.0).find(|b| b.trim_end_matches('/') == path).unwrap_or(path);
     let header = |name: &str| r.headers.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
     let book = |b: &(&str, &str, &str)| reply(b.0, &format!("<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>{}</d:displayname><d:current-user-privilege-set>{}</d:current-user-privilege-set>", b.1, b.2));
     let etag = |n: u32| format!("\"{n}\"");

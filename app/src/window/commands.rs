@@ -3,7 +3,7 @@
 use super::texts;
 use crate::writing;
 use mince_backend::{Engine, Error};
-use mince_core::account::Account;
+use mince_core::account::{Account, Service};
 use mince_core::compose::Draft;
 use mince_core::contact::{CardServer, ContactId, Contacts, Typed};
 use mince_core::keybindings::Keybindings;
@@ -20,7 +20,7 @@ type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
-        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, remove_account, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
+        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, test_account, test_contacts, remove_account, save_signature, delete_signature, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
 }
 
 /// The themes built in.
@@ -36,7 +36,7 @@ pub fn setup(engine: E) -> Setup {
     let built_in = |name: &str| THEMES.iter().find(|(n, _)| *n == name).map(|(_, css)| css.to_string());
     Setup {
         theme: built_in(&settings.theme).or_else(|| engine.files.theme(&settings.theme)).unwrap_or_else(|| THEMES[0].1.into()),
-        texts: texts(&engine), keybindings: engine.files.keybindings(&settings.keybindings), accounts: engine.accounts(), own: engine.own(),
+        texts: texts(&engine), keybindings: engine.files.keybindings(&settings.keybindings), signatures: engine.signatures(), accounts: engine.accounts(), own: engine.own(),
         wrong: engine.files.settings().1, settings,
     }
 }
@@ -143,7 +143,19 @@ pub fn save_account(engine: E, was: Option<String>, account: Account, password: 
 }
 
 #[command(async)]
+pub fn test_account(engine: E, service: Service, was: Option<String>, account: Account, password: String) -> Answer<()> { Ok(engine.test_account(service, was.as_deref(), &account, &password)?) }
+
+#[command(async)]
+pub fn test_contacts(engine: E, server: CardServer, password: String) -> Answer<()> { Ok(engine.test_contacts(&server, &password)?) }
+
+#[command(async)]
 pub fn remove_account(engine: E, name: String) -> Answer<()> { Ok(engine.remove_account(&name)?) }
+
+#[command(async)]
+pub fn save_signature(engine: E, was: Option<String>, name: String, text: String) -> Answer<String> { Ok(engine.save_signature(was.as_deref(), &name, &text)?) }
+
+#[command(async)]
+pub fn delete_signature(engine: E, file: String) -> Answer<()> { Ok(engine.delete_signature(&file)?) }
 
 #[command(async)]
 pub fn sync(engine: E) { engine.sync_all(); }

@@ -158,13 +158,12 @@ fn without_an_account_little_can_be_done() {
 fn an_address_redirected_sends_too() {
     let mut b = bench();
     b.app.open_settings();
-    b.press("a");
+    b.press("s");
     b.write("me@old.org");
     b.keys(&["Enter"; 4]);
     b.write("secret");
     b.keys(&["Enter"; 8]);
-    b.sees(&["Its mails arrive in", "its own inbox"]);
-    b.press("space");
+    b.sees(&["Its mails arrive in", "work"]);
     b.press("Enter");
     assert_eq!(b.app.engine.accounts()[1].inbox_of, "work");
     b.sees(&["Account saved"]);
@@ -182,4 +181,76 @@ fn an_address_redirected_sends_too() {
     b.press("ctrl+n");
     b.keys(&["ctrl+shift+e"; 2]);
     assert_eq!(b.app.compose.as_ref().unwrap().draft.account, "work");
+}
+
+#[test]
+fn signatures_made_then_chosen() {
+    let mut b = bench();
+    b.press("ctrl+n");
+    b.app.compose_action(mince_core::keybindings::ComposeAction::ChooseSignature);
+    b.sees(&["No signature: add one"]);
+    b.app.put_away();
+    b.app.open_settings();
+    b.press("shift+Tab");
+    for (name, text) in [("Me", "Ann\\nLyon"), ("Work", "ACME")] {
+        b.press("a");
+        b.write(name);
+        b.press("Enter");
+        b.write(text);
+        b.press("Enter");
+    }
+    b.sees(&["Signature saved.", "By default · Ann", "ACME"]);
+    b.press("a");
+    b.write("Work");
+    b.press("Enter");
+    b.write("x");
+    b.press("Enter");
+    assert!(b.app.status.1);
+    b.press("Escape");
+    b.press("Escape");
+    b.press("ctrl+n");
+    let text = |b: &Bench| b.app.compose.as_ref().unwrap().editor.text();
+    assert_eq!(text(&b), "\n\n-- \nAnn\nLyon\n");
+    b.run("Choose the signature");
+    b.sees(&["✓ Me", "No signature"]);
+    b.write("Work");
+    b.press("Enter");
+    assert_eq!(text(&b), "\n\n-- \nACME\n");
+    b.app.put_away();
+    // Another one by default, then deleted
+    b.app.open_settings();
+    b.press("shift+Tab");
+    b.press("Down");
+    b.press("space");
+    assert_eq!(b.app.settings.signature, "Work.txt");
+    b.press("Delete");
+    b.sees(&["Delete the signature “Work”?"]);
+    b.press("y");
+    assert!(b.app.settings.signature.is_empty() && b.app.engine.signatures().len() == 1);
+}
+
+#[test]
+fn connections_tried_before_saving() {
+    let mut b = bench();
+    b.app.open_settings();
+    b.press("Enter");
+    for _ in 0..4 { b.press("Down"); }
+    b.write("wrong");
+    b.sees(&["•••••", "F3: test"]);
+    b.press("F2");
+    b.sees(&["wrong"]);
+    b.press("F3");
+    b.sees(&["✗ IMAP  The server refused", "✗ SMTP"]);
+    for _ in 0..5 { b.press("Backspace"); }
+    assert!(!b.screen().contains("IMAP  "));
+    // The password known is used when none is typed
+    b.press("F3");
+    b.sees(&["✓ IMAP  The connection works.", "✓ SMTP"]);
+    b.press("Escape");
+    b.press("Down");
+    b.press("Enter");
+    assert!(!b.screen().contains("✓ IMAP"));
+    b.write("http://dav.org");
+    b.press("F3");
+    b.sees(&["✗ CardDAV"]);
 }

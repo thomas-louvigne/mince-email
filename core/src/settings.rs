@@ -19,6 +19,9 @@ pub struct Settings {
     pub format: Format,
     /// Mails are sent as HTML (with their text), else as text alone.
     pub send_html: bool,
+    /// The file of `signatures/` put under the new mails of the accounts that have none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub signature: String,
     /// The mails of the last days are also files of the synced folder: how many
     /// days, 0 for none.
     pub recent_days: u32,
@@ -47,6 +50,8 @@ pub struct Settings {
     pub tag_conversations: bool,
     /// The answers to a first mail that is not a spam are taken out of the spam.
     pub unspam_conversations: bool,
+    /// Who writes to the user is put in the contacts.
+    pub collect_contacts: bool,
     /// The mail read beside the list (three columns), else in its place (two).
     pub beside: bool,
     /// A mail is marked read when it is opened.
@@ -71,8 +76,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
-            format: Format::Markdown, send_html: true, recent_days: 30, recent_format: Format::Org, folder: String::new(),
-            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, browser: String::new(), conversations: true, tag_conversations: false, unspam_conversations: false, beside: true, mark_read: true,
+            format: Format::Markdown, send_html: true, signature: String::new(), recent_days: 30, recent_format: Format::Org, folder: String::new(),
+            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, browser: String::new(), conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, beside: true, mark_read: true,
             line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(), tag_colors: Colors::new(),
         }
     }

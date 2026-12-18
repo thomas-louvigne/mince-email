@@ -52,7 +52,7 @@ impl Draft {
     pub fn new(start: Start) -> Self {
         Self {
             account: start.account.into(), format: start.format, html: start.html,
-            body: if start.signature.trim().is_empty() { String::new() } else { format!("\n\n-- \n{}\n", start.signature.trim_end()) },
+            body: if start.signature.trim().is_empty() { String::new() } else { format!("\n\n{}\n", crate::signature::block(start.signature)) },
             ..Self::default()
         }
     }

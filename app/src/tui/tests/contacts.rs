@@ -109,3 +109,30 @@ fn disconnected() {
     b.press("Enter");
     assert!(b.app.tabs.at() == 0 && b.app.mails.len() == 1);
 }
+
+#[test]
+fn proposed_as_a_recipient_is_typed() {
+    let mut b = connected();
+    b.press("Escape");
+    b.press("ctrl+n");
+    b.write("ann");
+    b.sees(&["Ann Lee <ann@x.org>", "Ann Lee <ann@work.org>"]);
+    b.press("Down");
+    b.press("Enter");
+    b.sees(&["To: Ann Lee <ann@work.org>,"]);
+    // Tab takes one too, and goes to the subject
+    b.write("bo");
+    b.press("Tab");
+    let to = |b: &Bench| b.app.compose.as_ref().unwrap().now().to;
+    assert_eq!((to(&b).as_str(), b.app.compose.as_ref().unwrap().field), ("Ann Lee <ann@work.org>, Bob <bob@x.org>, ", Some(3)));
+    b.press("shift+Tab");
+    b.write("lee");
+    b.sees(&["ann@x.org"]);
+    b.press("Escape");
+    assert!(!b.screen().contains("ann@x.org") && b.app.compose.as_ref().unwrap().field == Some(0));
+    b.press("Tab");
+    assert!(to(&b).ends_with(", lee") && b.app.compose.as_ref().unwrap().field == Some(3));
+    // Nothing is proposed for the subject
+    b.write("lee");
+    assert!(!b.screen().contains("ann@x.org"));
+}

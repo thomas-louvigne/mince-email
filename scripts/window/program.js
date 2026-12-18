@@ -14,6 +14,8 @@ const CARDS = [
     ['Inès', 'Marchal', '', ['ines@example.org'], [], ''], ['Jonas', 'Petit', 'Vélos solidaires', ['jonas@velos.example'], ['01 23 45 67 89'], ''], ['', '', 'Mairie', [], ['04 00 00 00 00'], ''],
 ];
 window.asked = [];
+// The tests of the program leave no time to take a mail back: the window shows it
+ANSWERS.setup.settings.undo_send_seconds = 10;
 const COMMANDS = {
     setup: () => ANSWERS.setup,
     folders: () => ANSWERS.folders,
@@ -37,7 +39,7 @@ const COMMANDS = {
     new_draft: () => ANSWERS.new_draft,
     attach: () => [ANSWERS.image ? '/tmp/pic.png' : '/tmp/note.txt'],
     save_draft: ({ draft }) => { drafts = [{ file: 'one.org', draft }]; return 'one.org'; },
-    send: () => { if (window.refuse) throw { key: 'error_network', detail: 'down' }; if (window.takeBack) return false; drafts = []; return true; },
+    send: () => { if (window.refuse) throw { key: 'error_network', detail: 'down' }; if (window.takeBack) return false; drafts = []; return window.slow ? new Promise(then => setTimeout(() => then(true), 2500)) : true; },
     set_settings: ({ settings }) => { ANSWERS.setup.settings = settings; },
     set_keybindings: ({ keybindings }) => { ANSWERS.setup.keybindings = keybindings; },
     set_theme: ({ css }) => { ANSWERS.setup.theme = css; },
@@ -64,6 +66,15 @@ const COMMANDS = {
         return saved.id;
     },
     delete_contact: ({ id }) => { cards.all = cards.all.filter(c => c.id.href !== id.href); },
+    save_signature: ({ was, name, text }) => {
+        const all = ANSWERS.setup.signatures ?? [], file = `${name}.txt`;
+        if (!all.length) ANSWERS.setup.settings.signature = file;
+        ANSWERS.setup.signatures = [...all.filter(s => s.file !== was), { file, text }];
+        return file;
+    },
+    delete_signature: ({ file }) => { ANSWERS.setup.signatures = ANSWERS.setup.signatures.filter(s => s.file !== file); },
+    test_account: ({ password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; },
+    test_contacts: ({ password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; },
     save_account: ({ account, password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; ANSWERS.setup.accounts.push(account); },
 };
 window.__TAURI__ = {
@@ -72,7 +83,7 @@ window.__TAURI__ = {
         invoke: async (cmd, args) => {
             window.asked.push([cmd, copy(args)]);
             await new Promise(done => setTimeout(done, 5));
-            return copy(COMMANDS[cmd]?.(args) ?? null);
+            return copy(await COMMANDS[cmd]?.(args) ?? null);
         },
     },
 };

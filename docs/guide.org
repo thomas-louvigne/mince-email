@@ -21,12 +21,15 @@ want an /application password/, made in the security settings of your account th
 
 A server without encryption is refused, unless it runs on this computer.
 
+/Test the connection/ tries IMAP, SMTP and CardDAV one by one, without saving anything; the eye
+shows the password. In the terminal: ~F3~ and ~F2~.
+
 Add as many accounts as you like. Each has a colour, that of its line beside the
 mails. /All inboxes/ shows them together; the buttons over the list, or
 ~Ctrl+PageDown~, show one alone.
 
-An address redirected to one of your accounts can send too: add it as an account, and
-choose that other account under /Its mails arrive in/. Its mails leave through its own SMTP
+An address redirected to one of your accounts can send too: /Add an address to send
+from/, in the accounts of the settings, and choose that other account under /Its mails arrive in/. Its mails leave through its own SMTP
 server, with its own password, which is tried before saving. A mail written to that address is
 answered from it, and the copies of the mails sent go to the account where its mails arrive.
 While writing, ~Ctrl+Shift+E~ changes the sender, as the list /From/ of the window does.
@@ -93,6 +96,9 @@ Mails can also be dragged to a folder, in the window and in the terminal: all th
 selected, or the one under the mouse. The folders that can not take them are dimmed, and
 ~Escape~ lets go. On the trash they are deleted, on the archive archived.
 
+In the spam folder, the button over the list deletes all of it; so does ~Shift+Delete~, or a
+right click on the folder. The mails go to the trash, and the message that says so undoes it.
+
 A mail of the spam folder goes back to the inbox with ~!~ or the button over its text,
 and is marked as not spam for the server (=$NotJunk=). Many servers learn from it, none
 has to: a sender that must always get through is allowed in the settings of your provider.
@@ -148,6 +154,9 @@ Only /To/ is shown at first: the button beside it, or ~Ctrl+Shift+B~, adds Cc an
 bar over the text makes it bold, italic, a list, a quote or a link, and puts in an image
 (~Ctrl+Alt+I~), which is sent inside the mail.
 
+The contacts whose name or address fits are proposed as you type a recipient: the arrows
+choose one, ~Enter~ or ~Tab~ takes it, ~Escape~ hides them.
+
 Opening a mail of the list puts the one being written in the drafts.
 
 A mail leaves ten seconds after you send it: until then, ~Ctrl+Z~ or the button of the
@@ -157,7 +166,12 @@ still waits; a mail that could not leave stays in the drafts.
 What you write is saved every ten seconds in the drafts. A mail that can not be
 sent comes back on the screen.
 
-A signature is a file of =signatures/= in the synced folder; its name goes in the account.
+The signatures are in the settings, in their own tab: as many as you want, one of them by
+default. It is put under each new mail, unless the account has its own. The list at the end of the
+bar over the text, or ~Ctrl+Alt+G~, changes it for this mail. They are files of =signatures/=, in
+the synced folder.
+
+~Tab~ in a recipient takes the contact proposed and goes to the next field, then to the text.
 
 * Contacts
 
@@ -184,7 +198,11 @@ contacts: it does not work. The password goes to the keyring of the system.
 | ~F5~         | bring the contacts up to date now                     |
 | ~c~          | the server; an empty address disconnects it           |
 
-Every address book of the server is shown. The contacts can be read without a network;
+A preference, off at first, adds who writes to you to the contacts of the server: first and last
+names, address, and the phone number of the signature when there is one. Those already there and the
+addresses of programs (=no-reply=…) are left out. A contact deleted comes back with its next mail.
+
+Every address book of the server is shown, even when the address given is that of one of them. The contacts can be read without a network;
 to change one, the server must answer. What other programs changed comes within five
 minutes; when a contact was changed elsewhere meanwhile, your change is refused rather
 than written over the other. Photos and the other fields that are not shown stay in the contact.

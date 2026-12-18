@@ -12,7 +12,11 @@
 .field input, .field select { flex: 1; min-width: 0; padding: .55em .3em; border: 0; background: var(--bg); }
 .field input:focus-visible, .field select:focus-visible { outline-offset: -2px; border-radius: 6px; }
 .recipients { display: flex; align-items: center; }
-.recipients .field { flex: 1; min-width: 0; }
+.recipients .with-names { flex: 1; min-width: 0; }
+.with-names { position: relative; }
+.names { position: absolute; z-index: 5; top: 100%; left: 7em; right: 1.2em; max-width: 36em; margin: 0; padding: .3em; list-style: none; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px #0004; }
+.names li { padding: .4em .6em; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.names li:is(:hover, [aria-selected=true]) { background: var(--bg3); }
 .recipients button { margin-right: 1.2em; padding: .3em .6em; color: var(--fg-dim); }
 .formatting { display: flex; flex-wrap: wrap; gap: .1em; margin: 0 .8em; padding: .35em 0; }
 .attached { display: flex; flex-wrap: wrap; gap: .4em; margin: 0; padding: 0 1.2em; list-style: none; }
@@ -51,3 +55,4 @@
 .region { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .found { background: color-mix(in srgb, var(--yellow) 45%, transparent); }
 .current { background: var(--yellow); color: var(--bg); }
+.formatting .signature { margin-left: auto; max-width: 14em; padding: .25em .5em; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); }

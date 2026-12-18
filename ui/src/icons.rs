@@ -40,6 +40,7 @@ fn path(name: &str) -> &'static str {
         "save_attachments" => "M12 4v11M7 10l5 5 5-5M5 20h14",
         "edit" => "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
         "quit" => "M12 4v8M7.5 6.5a7.5 7.5 0 1 0 9 0",
+        "eye" => "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
         "check" => "M5 12.5l4.5 4.5L19 7.5",
         "fold" => "M8 5l9 7-9 7z",
         "left" => "M15 5l-7 7 7 7",

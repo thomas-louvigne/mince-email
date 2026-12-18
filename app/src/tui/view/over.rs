@@ -71,10 +71,14 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
     f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), help);
     match &p.over {
         None => {}
-        Some(Over::Account(form)) => account(f, app, form),
+        Some(Over::Account(form)) => account(f, app, form, p),
         Some(Over::Contacts(it)) => {
-            let fields: Vec<_> = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.fields.shown(i))).collect();
-            form(f, app, &app.t("action_contact_server"), &fields, it.fields.at, &app.t("contacts_help"));
+            let fields: Vec<_> = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), if p.seen { it.fields.list[i].1.clone() } else { it.fields.shown(i) })).collect();
+            form(f, app, &app.t("action_contact_server"), &fields, it.fields.at, &app.t("contacts_help"), connections(app, p));
+        }
+        Some(Over::Signature(it)) => {
+            let fields: Vec<_> = it.fields.list.iter().map(|(key, value)| (app.t(key), value.clone())).collect();
+            form(f, app, &app.t("signature"), &fields, it.fields.at, &app.t("signature_help"), vec![]);
         }
         Some(Over::Value(id, input)) => { let inside = open(f, &app.t(&format!("option_{id}")), 70, 3); input::draw(f, inside, PROMPT, input, true); }
         Some(Over::Keys(_, id, _, keys)) => {
@@ -85,9 +89,10 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
 }
 
 /// Lines to fill, with the cursor on `at`; what went wrong, else `help`, under them.
-pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], at: usize, help: &str) {
+pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], at: usize, help: &str, more: Vec<Line>) {
     let said = if app.status.1 { Line::styled(app.status.0.clone(), ERROR) } else { Line::styled(help.to_string(), DIM) };
-    let help = said.width().div_ceil(76) as u16;
+    let said: Vec<Line> = std::iter::once(said).chain(more).collect();
+    let help = said.iter().map(|l| l.width().div_ceil(76) as u16).sum::<u16>();
     let inside = open(f, title, 84, fields.len() as u16 + 3 + help);
     let wide = fields.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0) + 2;
     let [lines, below] = Layout::vertical([Constraint::Length(fields.len() as u16 + 1), Constraint::Min(0)]).areas(inside);
@@ -97,7 +102,17 @@ pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], a
     f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), below);
 }
 
-fn account(f: &mut Frame, app: &App, it: &Form) {
-    let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, value))| (app.t(key), if *key == INBOX && value.value().is_empty() { Input::from(app.t("account_own_inbox").as_str()) } else { it.shown(i) })).collect();
-    form(f, app, &app.t("settings_accounts"), &fields, it.at, &app.t("form_help"));
+/// The keys of the forms of the servers, then what the servers tried said.
+fn connections(app: &App, p: &Panel) -> Vec<Line<'static>> {
+    let said = p.tried.iter().map(|(name, said)| match said {
+        None => Line::raw(format!("… {name}  {}", app.t("account_checking"))),
+        Some(Ok(())) => Line::styled(format!("✓ {name}  {}", app.t("connection_works")), Color::Green),
+        Some(Err(e)) => Line::styled(format!("✗ {name}  {e}"), Color::Red),
+    });
+    std::iter::once(Line::styled(app.t("connection_help"), DIM)).chain(said).collect()
+}
+
+fn account(f: &mut Frame, app: &App, it: &Form, p: &Panel) {
+    let fields: Vec<_> = it.fields.iter().enumerate().map(|(i, (key, value))| (app.t(key), if *key == INBOX && value.value().is_empty() { Input::from(app.t("account_own_inbox").as_str()) } else if p.seen { value.clone() } else { it.shown(i) })).collect();
+    form(f, app, &app.t("settings_accounts"), &fields, it.at, &app.t("form_help"), connections(app, p));
 }

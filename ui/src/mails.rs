@@ -8,7 +8,8 @@ use crate::state::{Ctx, Focus};
 use crate::{actions, frames};
 use leptos::prelude::*;
 use mince_core::account::mailboxes;
-use mince_core::list::Row;
+use mince_core::keybindings::MailAction;
+use mince_core::list::{is_junk, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::wire::Source;
 
@@ -94,8 +95,8 @@ pub fn Mails() -> impl IntoView {
                     on:click=move |ev| { if ctx.drag.moving.get_untracked() { /* The end of a drag */ } else if ev.shift_key() { ctx.pick(row, true); } else { ctx.row_at.set(row); if ev.ctrl_key() || ev.meta_key() { actions::open_row_in_tab(ctx); } else { actions::open(ctx); } } }>
                     {station}
                     <span class="who">{triangle}<b>{l.who}</b>{count}</span>
-                    <span class="what"><strong>{l.subject}</strong><span>{tags}{l.extract}</span></span>
-                    <span class="marks">{l.marks.into_iter().map(icon).collect_view()}</span><span class="date">{l.date}</span>
+                    <span class="what"><strong>{l.subject}</strong><span>{l.extract}</span></span>
+                    <span class="marks">{l.marks.into_iter().map(icon).collect_view()}</span><span class="labels">{tags}</span><span class="date">{l.date}</span>
                 </div>
             }
         }).collect_view()
@@ -103,12 +104,24 @@ pub fn Mails() -> impl IntoView {
     let map = move || tracks.get().into_iter().map(|(a, x)| view! { <i class="track" style=format!("left: {x}px; {}", color(ctx, &a))></i> }).collect_view();
     let edge = move || tracks.with(|t| t.last().map_or(20.0, |(_, x)| x + 22.0));
     view! {
-        <Show when=move || ctx.picked.with(|p| p.is_empty()) fallback=Selection><Accounts/></Show>
+        <Show when=move || ctx.picked.with(|p| p.is_empty()) fallback=Selection><Accounts/><AllSpam/></Show>
         <div class="mails" class:wide=wide role="listbox" aria-multiselectable="true" tabindex="0" node_ref=node data-focus="mails" style=move || format!("--edge: {}px", edge()) aria-label=move || ctx.t("frame_mails") aria-activedescendant=move || format!("mail-{}", ctx.row_at.get())
             on:scroll=move |_| measure() on:focus=move |_| ctx.focus.set(Focus::Mails)>
             <div class="map" style=move || format!("height: {}px", total() as f64 * tall())>{map}{lines}</div>
             <Show when=move || total() == 0 && !ctx.setup.with(|s| s.accounts.is_empty())><p class="empty">{move || ctx.t("no_mail")}</p></Show>
         </div>
+    }
+}
+
+/// In the spam folder, the button that empties it.
+#[component]
+fn AllSpam() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let here = Memo::new(move |_| ctx.mails.with(|m| !m.is_empty()) && ctx.folders.with(|f| ctx.source.with(|s| is_junk(f, s))));
+    view! {
+        <Show when=move || here.get()>
+            <div class="pills at-end"><button title=move || ctx.shortcut("delete_all_spam") on:click=move |_| actions::mail(ctx, MailAction::DeleteAllSpam)>{icon("delete_mail")}<span>{move || ctx.t("action_delete_all_spam")}</span></button></div>
+        </Show>
     }
 }
 

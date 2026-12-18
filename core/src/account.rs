@@ -32,6 +32,20 @@ impl Server {
     pub fn is_safe(&self) -> bool {
         self.security != Security::None || matches!(self.host.as_str(), "localhost" | "127.0.0.1" | "::1")
     }
+
+    /// Whether a connection can be tried.
+    pub fn check(&self) -> Result<(), Wrong> {
+        if self.host.trim().is_empty() || self.port == 0 { return Err("account_no_server"); }
+        if self.is_safe() { Ok(()) } else { Err("account_not_encrypted") }
+    }
+}
+
+/// A server of an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Service { Imap, Smtp }
+
+impl Service {
+    pub fn name(self) -> &'static str { match self { Self::Imap => "IMAP", Self::Smtp => "SMTP" } }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +61,7 @@ pub struct Account {
     pub login: String,
     pub imap: Server,
     pub smtp: Server,
-    /// The file of `signatures/` put under its mails.
+    /// The file of `signatures/` put under its mails; empty: the one of the settings.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub signature: String,
     /// The server keeps a copy of the mails sent by itself (Gmail): none is added.
@@ -102,6 +116,11 @@ impl Account {
 
     pub fn only_sends(&self) -> bool { !self.inbox_of.is_empty() }
 
+    /// The servers it has.
+    pub fn services(&self) -> &'static [Service] { if self.only_sends() { &[Service::Smtp] } else { &[Service::Imap, Service::Smtp] } }
+
+    pub fn server(&self, service: Service) -> &Server { match service { Service::Imap => &self.imap, Service::Smtp => &self.smtp } }
+
     /// Its address, and where its mails arrive when it is elsewhere.
     pub fn shown(&self) -> String { if self.only_sends() { format!("{} → {}", self.email, self.inbox_of) } else { self.email.clone() } }
 
@@ -141,11 +160,7 @@ impl Account {
             if !mailboxes(others).any(|o| o.name == self.inbox_of) { return Err("account_no_inbox"); }
             if others.iter().any(|o| o.inbox_of == self.name) { return Err("account_inbox_used"); }
         }
-        for s in [&self.imap, &self.smtp].into_iter().skip(usize::from(self.only_sends())) {
-            if s.host.trim().is_empty() || s.port == 0 { return Err("account_no_server"); }
-            if !s.is_safe() { return Err("account_not_encrypted"); }
-        }
-        Ok(())
+        self.services().iter().try_for_each(|s| self.server(*s).check())
     }
 }
 

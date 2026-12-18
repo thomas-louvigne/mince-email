@@ -16,6 +16,7 @@ use mince_core::mail::{Envelope, FolderKind, Mail, MailId};
 use mince_core::keybindings::{Keybindings, PRESETS};
 use mince_core::options::{Own, THEMES};
 use mince_core::query::Query;
+use mince_core::signature::Signature;
 use mince_core::wire::{ConfigFile, Failure, Opened, Saved, Source, Suggestion};
 use mince_core::{Format, Settings};
 use std::collections::{HashMap, HashSet};
@@ -28,6 +29,8 @@ mod contacts;
 mod conversations;
 mod folders;
 mod outbox;
+mod connection;
+mod signatures;
 mod update;
 mod watch;
 mod writing;
@@ -71,6 +74,8 @@ pub struct Engine {
     recent: Mutex<()>,
     /// The same for the contacts.
     contacts: Mutex<()>,
+    /// The same for the contacts made from the mails received.
+    collecting: Mutex<()>,
     /// The accounts followed in the background.
     watched: Mutex<HashSet<String>>,
     /// What undoes the last actions.
@@ -88,7 +93,7 @@ impl Engine {
         if wrong.is_none() { Forwarded(paths.cache.join("forwarded")).clean(&Synced(paths.synced(&settings)), chrono::Utc::now()); }
         Ok(Arc::new(Self {
             paths, files, store, secrets, network, settings: RwLock::new(settings), accounts: RwLock::new(accounts),
-            events: Mutex::new(events), syncing: Mutex::default(), recent: Mutex::new(()), contacts: Mutex::new(()), watched: Mutex::default(), history: Default::default(), outbox: Default::default(),
+            events: Mutex::new(events), syncing: Mutex::default(), recent: Mutex::new(()), contacts: Mutex::new(()), collecting: Mutex::new(()), watched: Mutex::default(), history: Default::default(), outbox: Default::default(),
         }))
     }
 

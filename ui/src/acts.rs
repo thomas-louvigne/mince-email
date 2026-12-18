@@ -8,7 +8,7 @@ use crate::popup::{Command, Popup};
 use crate::state::{Answer, Ctx, Focus, Status};
 use leptos::prelude::*;
 use mince_core::keybindings::MailAction;
-use mince_core::list::{after, apply, behind, in_junk, in_trash, of_one_account};
+use mince_core::list::{after, apply, behind, in_junk, in_trash, is_junk, of_one_account};
 use mince_core::mail::{Envelope, MailId};
 use mince_core::wire::{Action, Source};
 use serde_json::json;
@@ -126,6 +126,18 @@ impl Ctx {
     pub fn delete(self) {
         let ids = ids(&self.targets());
         if self.folders.with_untracked(|f| in_trash(f, &ids)) { self.popup.set(Some(Popup::Confirm(self.t("delete_for_good"), Command::Act(ids, Action::Delete)))); } else { self.act(ids, Action::Delete); }
+    }
+
+    /// Every mail of the spam folder `source` deleted, those not in view too: it can be undone.
+    pub fn delete_all_spam(self, source: Source) {
+        if !self.folders.with_untracked(|f| is_junk(f, &source)) { return self.fail_with("error_open_spam", ""); }
+        self.run(async move {
+            let mails: Vec<Envelope> = ask("mails", json!({ "source": source })).await?;
+            // Not one just said not to be a spam
+            let ids: Vec<MailId> = ids(&mails).into_iter().filter(|id| !self.leaving(id)).collect();
+            if ids.is_empty() { self.say(self.t("no_spam")); } else { self.act(ids, Action::Delete); }
+            Ok(())
+        });
     }
 
     pub fn choose_folder(self) {

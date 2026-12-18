@@ -104,6 +104,7 @@ pub struct Setup {
     /// The theme in use.
     pub theme: String,
     pub own: Own,
+    pub signatures: Vec<crate::signature::Signature>,
     /// What is wrong with the file of the settings.
     pub wrong: Option<String>,
 }

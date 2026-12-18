@@ -3,7 +3,7 @@
 use crate::account::Account;
 use crate::mail::{Envelope, Folder, FolderKind, MailId};
 use crate::threads::{flat, group};
-use crate::wire::Action;
+use crate::wire::{Action, Source};
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
@@ -74,6 +74,11 @@ pub fn tag_choices(folders: &[Folder], mails: &[Envelope]) -> Vec<(String, bool)
     names.sort_by_key(|n| crate::names::fold(n));
     names.dedup();
     names.into_iter().map(|n| (n.to_string(), mails.iter().all(|e| e.tags.iter().any(|t| t == n)))).collect()
+}
+
+/// Whether `source` is a folder of spam.
+pub fn is_junk(folders: &[Folder], source: &Source) -> bool {
+    matches!(source, Source::Folder { account, name } if folders.iter().any(|f| f.kind == FolderKind::Junk && f.account == *account && f.name == *name))
 }
 
 /// Whether all these mails are in the spam.

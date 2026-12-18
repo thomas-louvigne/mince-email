@@ -4,8 +4,10 @@
 use super::{Engine, Event};
 use crate::carddav::{join, Client};
 use crate::{Error, Result};
-use mince_core::contact::{is_safe, sort, CardServer, ContactId, Contacts, Typed};
+use mince_core::contact::{is_safe, sender, sort, CardServer, ContactId, Contacts, Typed};
+use mince_core::mail::Envelope;
 use mince_core::{vcard, Settings};
+use std::collections::HashSet;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
@@ -47,7 +49,7 @@ impl Engine {
     }
 
     /// The password of the server: its own, else that of the mail account it goes with.
-    fn card_password(&self, server: &CardServer) -> Result<String> {
+    pub(super) fn card_password(&self, server: &CardServer) -> Result<String> {
         match self.secrets.get(&secret(server)) { Err(Error::NoPassword) if !server.account.is_empty() => self.secrets.get(&server.account), r => r }
     }
 
@@ -91,7 +93,7 @@ impl Engine {
             let (there, here) = (client.list(&b.url)?, self.store.etags(&b.url)?);
             let gone: Vec<String> = here.iter().filter(|(h, _)| !there.iter().any(|(t, _)| t == h)).map(|(h, _)| h.clone()).collect();
             // Without an etag, nothing tells whether it changed
-            let known: std::collections::HashSet<_> = here.into_iter().filter(|(_, etag)| !etag.is_empty()).collect();
+            let known: HashSet<_> = here.into_iter().filter(|(_, etag)| !etag.is_empty()).collect();
             let new: Vec<String> = there.into_iter().filter(|c| !known.contains(c)).map(|(h, _)| h).collect();
             self.store.change_cards(&b.url, &client.cards(&b.url, &new)?, &gone)?;
         }
@@ -120,6 +122,30 @@ impl Engine {
             }
             Ok(id)
         })
+    }
+
+    /// Who wrote the mails `received` put in the contacts, when the settings ask for it: not
+    /// those already there, the user, nor the programs. A failure is told by an event.
+    // shortcut: one missed for want of a network comes with their next mail; to keep a list if that is not enough
+    pub(super) fn collect_senders(&self, received: &[Envelope]) {
+        let s = self.settings();
+        if !s.collect_contacts || !s.contacts.is_set() || received.is_empty() { return; }
+        let _one = self.collecting.lock().unwrap_or_else(PoisonError::into_inner);
+        let collect = || -> Result<()> {
+            let Contacts { books, all, .. } = self.contacts()?;
+            let mine = self.accounts().into_iter().map(|a| a.email);
+            let mut known: HashSet<String> = all.into_iter().flat_map(|c| c.emails).map(|e| e.value).chain(mine).map(|e| e.to_lowercase()).collect();
+            // The book the settings name, if it is one
+            let book = books.iter().find(|b| b.writable && b.url.trim_end_matches('/') == s.contacts.url.trim_end_matches('/')).map_or("", |b| &b.url);
+            for e in received {
+                if sender::is_automatic(&e.from.email) || !known.insert(e.from.email.to_lowercase()) { continue; }
+                let text = self.open(&e.id, false).map(|m| m.text).unwrap_or_default();
+                let typed = sender::of(&e.from, &text);
+                if typed.check().is_ok() { self.save_contact(None, book, &typed)?; }
+            }
+            Ok(())
+        };
+        if let Err(e) = collect() { self.tell(Event::Failed(NAME.into(), e)); }
     }
 
     /// The contact deleted, on the server too.

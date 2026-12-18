@@ -35,6 +35,9 @@ impl Cards {
         Self { data, filter, found, at: RwSignal::new(None), form: RwSignal::new(None), connecting: RwSignal::new(false), tried: StoredValue::new(false) }
     }
 
+    /// What `f` finds in all of them.
+    pub fn proposed<T>(&self, f: impl FnOnce(&[Contact]) -> T) -> T { self.data.with_untracked(|d| f(&d.all)) }
+
     /// The place in the list of the contact chosen, else the first one.
     fn place(&self) -> usize { self.at.with(|at| self.found.with(|f| at.as_ref().and_then(|id| f.iter().position(|c| c.id == *id)))).unwrap_or(0) }
 

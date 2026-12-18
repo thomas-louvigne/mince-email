@@ -42,14 +42,14 @@ impl Engine {
     /// The folders of `account` (only that of `kind`) brought up to date; the new mails of its inbox.
     fn sync_folders(&self, account: &str, only: Option<FolderKind>) -> Result<Vec<Envelope>> {
         let mut server = self.connect(account)?;
-        let mut new = vec![];
+        let (mut new, mut received) = (vec![], vec![]);
         let mut arrived = vec![];
         let mut failed = None;
         for f in sync::folders(&mut *server, &self.store, account)?.into_iter().filter(|f| only.is_none_or(|k| f.kind == k)) {
             match sync::folder(&mut *server, &self.store, account, &f.name, &|| self.tell(Event::Changed)) {
                 Ok(found) => {
                     if matches!(f.kind, FolderKind::Inbox | FolderKind::Sent | FolderKind::Junk) { arrived.extend(found.iter().cloned()); }
-                    if f.kind == FolderKind::Inbox { new = found.into_iter().filter(|e| !e.flags.seen).collect(); }
+                    if f.kind == FolderKind::Inbox { received.clone_from(&found); new = found.into_iter().filter(|e| !e.flags.seen).collect(); }
                 }
                 // One folder refused does not stop the others
                 Err(e @ crate::Error::Server(_)) => failed = Some(e),
@@ -58,9 +58,10 @@ impl Engine {
         }
         drop(server);
         match self.follow_first(&arrived) {
-            Ok(freed) => new.extend(freed.into_iter().filter(|e| !e.flags.seen)),
+            Ok(freed) => { received.extend(freed.iter().cloned()); new.extend(freed.into_iter().filter(|e| !e.flags.seen)); }
             Err(e) => { failed.get_or_insert(e); }
         }
+        self.collect_senders(&received);
         match failed { Some(e) if new.is_empty() => Err(e), _ => Ok(new) }
     }
 

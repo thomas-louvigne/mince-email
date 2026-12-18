@@ -31,6 +31,7 @@ pub mod org;
 pub mod query;
 pub mod search;
 pub mod settings;
+pub mod signature;
 pub mod table;
 pub mod tags;
 pub mod tabs;

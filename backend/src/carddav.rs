@@ -46,32 +46,43 @@ impl<'a> Client<'a> {
         Ok((url, a.body))
     }
 
-    /// The address books: those of the user, or the one at `start` itself.
+    /// The address books of the user, found from `start`, which may be one of them. The
+    /// others not told: that one alone.
     pub fn books(&self, start: &str) -> Result<Vec<Book>> {
-        const WHERE: &str = "<d:resourcetype/><d:displayname/><d:current-user-principal/><c:addressbook-home-set/><d:current-user-privilege-set/>";
-        let mut wrong = None;
+        let (mut given, mut wrong) = (None, None);
         for url in [start.to_string(), join(start, "/.well-known/carddav")] {
-            let (url, xml) = match self.find(&url, "0", WHERE) {
-                Ok(found) => found,
-                Err(e @ (Error::NotFound | Error::Server(_))) => { wrong.get_or_insert(e); continue; }
-                Err(e) => return Err(e),
-            };
-            let doc = read(&xml)?;
-            if let Some(b) = replies(&doc).iter().find_map(|r| r.book(&url)) { return Ok(vec![b]); }
-            let home = match (link(&doc, "addressbook-home-set"), link(&doc, "current-user-principal")) {
-                (Some(home), _) => Some(join(&url, &home)),
-                (None, Some(me)) => {
-                    let (url, xml) = self.find(&join(&url, &me), "0", "<c:addressbook-home-set/>")?;
-                    link(&read(&xml)?, "addressbook-home-set").map(|h| join(&url, &h))
+            match self.books_from(&url, &mut given) {
+                Ok(books) if books.is_empty() => {}
+                Ok(mut books) => {
+                    if let Some(b) = given.filter(|g: &Book| !books.iter().any(|b| b.url == g.url)) { books.insert(0, b); }
+                    return Ok(books);
                 }
-                _ => None,
-            };
-            if let Some(home) = home {
-                let (url, xml) = self.find(&home, "1", WHERE)?;
-                return Ok(replies(&read(&xml)?).iter().filter_map(|r| r.book(&url)).collect());
+                // Without an answer the others may be there: they are not to be forgotten
+                Err(e @ Error::Network(_)) => return Err(e),
+                Err(e @ (Error::NotFound | Error::Server(_))) => { wrong.get_or_insert(e); }
+                Err(e) => if given.is_none() { return Err(e); },
             }
         }
-        wrong.map_or(Ok(vec![]), Err)
+        match (given, wrong) { (Some(b), _) => Ok(vec![b]), (None, Some(e)) => Err(e), _ => Ok(vec![]) }
+    }
+
+    /// The books of the user `url` leads to; `given`: the one at `url` itself.
+    fn books_from(&self, url: &str, given: &mut Option<Book>) -> Result<Vec<Book>> {
+        const WHERE: &str = "<d:resourcetype/><d:displayname/><d:current-user-principal/><c:addressbook-home-set/><d:current-user-privilege-set/>";
+        let (url, xml) = self.find(url, "0", WHERE)?;
+        let doc = read(&xml)?;
+        if given.is_none() { *given = replies(&doc).iter().find_map(|r| r.book(&url)); }
+        let home = match (link(&doc, "addressbook-home-set"), link(&doc, "current-user-principal")) {
+            (Some(home), _) => Some(join(&url, &home)),
+            (None, Some(me)) => {
+                let (url, xml) = self.find(&join(&url, &me), "0", "<c:addressbook-home-set/>")?;
+                link(&read(&xml)?, "addressbook-home-set").map(|h| join(&url, &h))
+            }
+            _ => None,
+        };
+        let Some(home) = home else { return Ok(vec![]) };
+        let (url, xml) = self.find(&home, "1", WHERE)?;
+        Ok(replies(&read(&xml)?).iter().filter_map(|r| r.book(&url)).collect())
     }
 
     /// The cards of a book, without their texts.
@@ -175,7 +186,10 @@ mod tests {
             let found = books(&fake, start, "secret").unwrap();
             assert_eq!(found.iter().map(|b| (b.url.as_str(), b.name.as_str(), b.writable)).collect::<Vec<_>>(), [("https://dav.org/books/me/main/", "Mine & co", true), ("https://dav.org/books/me/team/", "team", false)], "{start}");
         }
-        assert_eq!(books(&fake, "https://dav.org/books/me/main/", "secret").unwrap().len(), 1);
+        // One of them leads to the others; alone when the server does not tell them
+        assert_eq!(books(&fake, "https://dav.org/books/me/main", "secret").unwrap().len(), 2);
+        fake.world().pages.insert("https://dav.org/.well-known/carddav".into(), "https://elsewhere.org/".into());
+        assert_eq!(books(&fake, "https://dav.org/books/me/team/", "secret").unwrap().iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["team"]);
         assert!(matches!(books(&fake, "https://dav.org", "wrong"), Err(Error::Login(_))));
         assert_eq!(books(&fake, "http://dav.org", "secret"), Err(Error::Config("error_contacts_not_encrypted")));
         assert!(books(&fake, "https://elsewhere.org", "secret").is_err());

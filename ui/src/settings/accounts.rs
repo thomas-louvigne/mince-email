@@ -1,5 +1,6 @@
 //! The accounts. The address given, the servers are guessed.
 
+use super::connection::{Password, Try};
 use crate::api::ask;
 use crate::icons::{icon, ring};
 use crate::popup::{Command, Popup};
@@ -14,6 +15,8 @@ pub fn Accounts() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     // The account changed, or a new one
     let form = RwSignal::new(None::<Option<Account>>);
+    // The new one only sends
+    let sending = RwSignal::new(false);
     Effect::new(move |_| if ctx.adding.get() || ctx.setup.with(|s| s.accounts.is_empty()) && form.with_untracked(Option::is_none) {
         form.set(Some(None));
         ctx.adding.set(false);
@@ -36,8 +39,13 @@ pub fn Accounts() -> impl IntoView {
         }
     }).collect_view();
     move || match form.get() {
-        Some(was) => view! { <Form was=was close=move || form.set(None)/> }.into_any(),
-        None => view! { {list()} <button class="main" on:click=move |_| form.set(Some(None))>{icon("add")}{ctx.t("account_add")}</button> }.into_any(),
+        Some(was) => view! { <Form was=was sending=sending.get_untracked() close=move || { sending.set(false); form.set(None); }/> }.into_any(),
+        None => view! { {list()} <button class="main" on:click=move |_| form.set(Some(None))>{icon("add")}{ctx.t("account_add")}</button>
+            <Show when=move || ctx.setup.with(|s| mailboxes(&s.accounts).next().is_some())>
+                <button on:click=move |_| { sending.set(true); form.set(Some(None)); crate::compose::focus_soon(".settings input[type=email]"); }>{icon("add")}{ctx.t("account_add_sender")}</button>
+                <p class="help">{ctx.t("account_help_sender")}</p>
+            </Show>
+        }.into_any(),
     }
 }
 
@@ -99,13 +107,13 @@ async fn save(ctx: Ctx, was: Option<String>, account: Account, password: String,
 }
 
 #[component]
-fn Form(was: Option<Account>, close: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
+fn Form(was: Option<Account>, sending: bool, close: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     let new = was.is_none();
     let name_was = was.as_ref().map(|a| a.name.clone());
     let inboxes: Vec<String> = ctx.setup.with_untracked(|s| mailboxes(&s.accounts).map(|a| a.name.clone()).filter(|n| name_was.as_ref() != Some(n)).collect());
     let contacts = was.clone().filter(|a| !a.only_sends());
-    let account = RwSignal::new(was.unwrap_or_else(|| Account { imap: Server { port: 993, ..Server::default() }, smtp: Server { port: 465, ..Server::default() }, ..Account::default() }));
+    let account = RwSignal::new(was.unwrap_or_else(|| Account { imap: Server { port: 993, ..Server::default() }, smtp: Server { port: 465, ..Server::default() }, inbox_of: inboxes.first().filter(|_| sending).cloned().unwrap_or_default(), ..Account::default() }));
     let password = RwSignal::new(String::new());
     let (trying, set_trying) = signal(false);
     let (text, security) = (move |k, r, w| text(ctx, account, k, r, w), move |k, r, w| security(ctx, account, k, r, w));
@@ -117,6 +125,8 @@ fn Form(was: Option<Account>, close: impl Fn() + Copy + Send + Sync + 'static) -
         account.update(|a| a.email = email.clone());
         if new && email.contains('@') { look_for_servers(ctx, account, email, set_searching, found); }
     };
+    let was_named = name_was.clone();
+    let tests = move || account.with(|a| a.services().iter().map(|s| (s.name(), "test_account", json!({ "service": s, "was": was_named, "account": a, "password": password.get() }))).collect::<Vec<_>>());
     let submit = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
         if searching.get_untracked() { return; }
@@ -131,20 +141,23 @@ fn Form(was: Option<Account>, close: impl Fn() + Copy + Send + Sync + 'static) -
     };
     view! {
         <form on:submit=submit>
-            {new.then(|| view! { <p class="help">{ctx.t("account_help_new")}</p> })}
+            {new.then(|| view! { <p class="help">{ctx.t(if sending { "account_help_sender" } else { "account_help_new" })}</p> })}
             <label class="option"><span>{ctx.t("account_email")}</span><input type="email" required autofocus prop:value=move || account.with(|a| a.email.clone()) on:change=email/></label>
             <FoundServers account=account searching=searching found=found/>
-            <label class="option"><span>{ctx.t(if new { "account_password_new" } else { "account_password" })}</span><input type="password" required=new autocomplete="off" on:input=move |ev| password.set(event_target_value(&ev))/></label>
+            <label class="option"><span>{ctx.t(if new { "account_password_new" } else { "account_password" })}</span><Password value=password required=new/></label>
             {text("account_name", |a| a.name.clone(), |a, v| a.name = v)}
             {text("account_full_name", |a| a.full_name.clone(), |a, v| a.full_name = v)}
-            {text("account_signature", |a| a.signature.clone(), |a, v| a.signature = v)}
+            <label class="option"><span>{ctx.t("signature")}</span><select on:change=move |ev| account.update(|a| a.signature = event_target_value(&ev))>
+                <option value="" selected=move || account.with(|a| a.signature.is_empty())>{ctx.t("signature_default")}</option>
+                {ctx.setup.with_untracked(|s| s.signatures.clone()).into_iter().map(|s| { let file = s.file.clone(); view! { <option value=s.file.clone() selected=move || account.with(|a| a.signature == file)>{s.label().to_string()}</option> } }).collect_view()}
+            </select></label>
             {(!inboxes.is_empty()).then(|| view! {
                 <label class="option"><span>{ctx.t("account_inbox_of")}</span><select on:change=move |ev| account.update(|a| a.inbox_of = event_target_value(&ev))>
                     <option value="" selected=move || !only_sends.get()>{ctx.t("account_own_inbox")}</option>
                     {inboxes.into_iter().map(|n| { let name = n.clone(); view! { <option value=n.clone() selected=move || account.with(|a| a.inbox_of == name)>{n.clone()}</option> } }).collect_view()}
                 </select></label>
             })}
-            <details open=move || !new || found.get() == Some(false)><summary>{ctx.t("account_more")}</summary>
+            <details open=move || !new || sending || found.get() == Some(false)><summary>{ctx.t("account_more")}</summary>
             {text("account_login", |a| a.login.clone(), |a, v| a.login = v)}
             <Show when=move || !only_sends.get()>
             {text("account_imap_host", |a| a.imap.host.clone(), |a, v| a.imap.host = v)}
@@ -156,6 +169,7 @@ fn Form(was: Option<Account>, close: impl Fn() + Copy + Send + Sync + 'static) -
             {security("account_smtp_security", |a| a.smtp.security, |a, v| a.smtp.security = v)}
             </details>
             {contacts.map(|a| view! { <super::contacts::Server account=a/> })}
+            <Try tests=tests/>
             <div class="toolbar"><button type="submit" class="main" disabled=move || trying.get() || searching.get()>{ctx.t("save")}</button><button type="button" on:click=move |_| close()>{ctx.t("cancel")}</button></div>
         </form>
     }

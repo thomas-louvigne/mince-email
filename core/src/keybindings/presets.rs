@@ -46,6 +46,7 @@ const COMPOSE: Pairs = &[
     ("toggle_html", &["ctrl+shift+h"]),
     ("insert_image", &["ctrl+alt+i"]),
     ("show_copies", &["ctrl+shift+b"]),
+    ("choose_signature", &["ctrl+alt+g"]),
     ("next_sender", &["ctrl+shift+e"]),
     ("toggle_format", &["ctrl+shift+m"]),
 ];
@@ -82,6 +83,7 @@ const MAIL: Pairs = &[
     ("tag_mail", &["l"]),
     ("not_spam", &["!"]),
     ("spam", &["shift+j"]),
+    ("delete_all_spam", &["shift+Delete"]),
     ("new_folder", &["shift+m"]),
     ("folder_menu", &["shift+F10"]),
     ("select_mail", &["x"]),

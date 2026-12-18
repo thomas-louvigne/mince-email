@@ -12,6 +12,8 @@ use crate::{config, html, parse, Error, Result};
 use chrono::{DateTime, Utc};
 use mince_core::compose::Draft;
 use mince_core::mail::{Envelope, FolderKind, Mail};
+use mince_core::names::fold;
+use mince_core::signature::Signature;
 use mince_core::wire::Saved;
 use mince_core::{mailfile, Format};
 use std::path::{Path, PathBuf};
@@ -68,8 +70,38 @@ impl Synced {
 
     /// The signature `name`, empty when there is none.
     pub fn signature(&self, name: &str) -> String {
-        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') { return String::new(); }
-        std::fs::read_to_string(self.0.join("signatures").join(name)).unwrap_or_default()
+        self.signature_path(name).ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+    }
+
+    /// The signatures, in the order of their names.
+    pub fn signatures(&self) -> Vec<Signature> {
+        let mut all: Vec<Signature> = std::fs::read_dir(self.0.join("signatures")).into_iter().flatten().flatten().filter_map(|e| {
+            let file = e.file_name().to_str().filter(|f| !f.starts_with('.'))?.to_string();
+            Some(Signature { text: std::fs::read_to_string(e.path()).ok()?, file })
+        }).collect();
+        all.sort_by_cached_key(|s| (fold(s.label()), s.file.clone()));
+        all
+    }
+
+    /// The signature `name` written, in the place of the file `was` when there is one; its file.
+    pub fn save_signature(&self, was: Option<&str>, name: &str, text: &str) -> Result<String> {
+        let (name, dir) = (name.trim(), self.0.join("signatures"));
+        if name.is_empty() || name.starts_with('.') || name.contains(|c: char| matches!(c, '/' | '\\') || c.is_control()) { return Err(Error::Config("error_signature_name")); }
+        if text.trim().is_empty() { return Err(Error::Config("error_signature_empty")); }
+        let file = format!("{name}.{}", was.and_then(|w| w.rsplit_once('.')).map_or("txt", |(_, ext)| ext));
+        if was != Some(file.as_str()) {
+            if self.signatures().iter().any(|s| fold(s.label()) == fold(name) && Some(s.file.as_str()) != was) { return Err(Error::Config("error_signature_exists")); }
+            if let Some(was) = was { std::fs::rename(self.signature_path(was)?, dir.join(&file))?; }
+        }
+        config::write(&dir.join(&file), &format!("{}\n", text.trim_end()))?;
+        Ok(file)
+    }
+
+    pub fn delete_signature(&self, file: &str) -> Result<()> { gone_is_fine(std::fs::remove_file(self.signature_path(file)?)) }
+
+    fn signature_path(&self, file: &str) -> Result<PathBuf> {
+        if file.is_empty() || file.contains(['/', '\\']) || file.starts_with('.') { return Err(Error::NotFound); }
+        Ok(self.0.join("signatures").join(file))
     }
 
     // Mails received

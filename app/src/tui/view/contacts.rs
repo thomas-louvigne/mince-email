@@ -27,7 +27,7 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
     if let Some(it) = &cards.form {
         let title = if it.id.is_none() { "action_new_contact" } else { "action_edit_contact" };
         let fields = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.fields.shown(i))).collect::<Vec<_>>();
-        form(f, app, &app.t(title), &fields, it.fields.at, &app.t("form_help"));
+        form(f, app, &app.t(title), &fields, it.fields.at, &app.t("form_help"), vec![]);
     }
 }
 

@@ -9,10 +9,12 @@ use mince_core::wire::ConfigFile;
 
 mod accounts;
 mod contacts;
+mod connection;
 mod look;
 pub mod shortcuts;
+mod signatures;
 
-const TABS: [&str; 5] = ["settings_accounts", "settings_options", "settings_shortcuts", "settings_layout", "settings_theme"];
+const TABS: [&str; 6] = ["settings_accounts", "settings_options", "settings_shortcuts", "settings_layout", "settings_theme", "settings_signatures"];
 
 #[component]
 pub fn Settings() -> impl IntoView {
@@ -23,7 +25,8 @@ pub fn Settings() -> impl IntoView {
         1 => view! { <Options/> }.into_any(),
         2 => view! { <shortcuts::Shortcuts/> }.into_any(),
         3 => view! { <look::Frames/> }.into_any(),
-        _ => view! { <look::Themes/> }.into_any(),
+        4 => view! { <look::Themes/> }.into_any(),
+        _ => view! { <signatures::Signatures/> }.into_any(),
     };
     // What the tab shows is a file, that may be changed by hand too
     let file = move || match tab.get() { 0 => ConfigFile::Accounts, 2 => ConfigFile::Keybindings, 4 => ConfigFile::Theme, _ => ConfigFile::Settings };
@@ -35,7 +38,8 @@ pub fn Settings() -> impl IntoView {
             {TABS.into_iter().enumerate().map(|(i, key)| view! { <button role="tab" aria-selected=move || (tab.get() == i).to_string() on:click=move |_| set_tab.set(i)>{move || ctx.t(key)}</button> }).collect_view()}
         </div>
         <div class="panel" role="tabpanel">{content}</div>
-        <div class="file"><button on:click=move |_| ctx.run(ctx.edit_file(file()))>{icon("edit")}{move || ctx.t("edit_file")}</button><span>{move || ctx.t("edit_file_help")}</span></div>
+        // The signatures are files of the synced folder
+        <div class="file" hidden=move || tab.get() == 5><button on:click=move |_| ctx.run(ctx.edit_file(file()))>{icon("edit")}{move || ctx.t("edit_file")}</button><span>{move || ctx.t("edit_file_help")}</span></div>
         </section>
     }
 }

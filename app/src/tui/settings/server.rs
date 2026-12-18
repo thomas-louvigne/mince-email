@@ -11,6 +11,11 @@ use mince_core::contact::CardServer;
 #[derive(Clone)]
 pub struct ServerForm { pub account: Box<Account>, pub fields: Fields }
 
+impl ServerForm {
+    /// The server, its password.
+    pub fn read(&self) -> (CardServer, String) { (CardServer::typed_in(&self.account, &self.fields.value(0), &self.fields.value(1)), self.fields.value(2)) }
+}
+
 impl App {
     /// The form of the server in the account `a`: none, the one it is set in, else the first.
     pub fn open_server_form(&mut self, a: Option<Account>) {
@@ -27,12 +32,12 @@ impl App {
     fn show_server_form(&mut self, form: ServerForm) {
         let at = self.account_lines().iter().position(|(b, contacts)| *contacts && b.name == form.account.name).unwrap_or(0);
         self.open_settings();
-        self.popup = Some(Popup::Settings(Box::new(Panel { tab: Tab::Accounts, at, over: Some(Over::Contacts(form)) })));
+        self.popup = Some(Popup::Settings(Box::new(Panel { tab: Tab::Accounts, at, over: Some(Over::Contacts(form)), ..Panel::default() })));
     }
 
     /// The server of the form tried in the background; the form comes back when it fails.
     pub fn save_server(&mut self, form: ServerForm) {
-        let (server, password) = (CardServer::typed_in(&form.account, &form.fields.value(0), &form.fields.value(1)), form.fields.value(2));
+        let (server, password) = form.read();
         self.say("contacts_connecting");
         self.job(move |e| e.connect_contacts(server, &password), move |app, r| match r {
             Ok(count) if app.engine.settings().contacts.is_set() => app.contacts_here(count),

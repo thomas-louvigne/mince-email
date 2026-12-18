@@ -97,6 +97,7 @@ impl App {
             ComposeAction::ToggleFormat => self.toggle_format(),
             ComposeAction::InsertImage => self.popup = Some(Popup::ask(self.t("image_prompt"), Ask::Image, "")),
             ComposeAction::ShowCopies => self.show_copies(),
+            ComposeAction::ChooseSignature => self.choose_signature(),
             ComposeAction::NextSender => self.next_sender(),
         }
     }
@@ -129,6 +130,7 @@ impl App {
             MailAction::FolderMenu => self.folder_menu(self.entry_at),
             MailAction::Spam => self.do_to_targets(|_| Action::Spam),
             MailAction::NotSpam => self.not_spam(),
+            MailAction::DeleteAllSpam => self.delete_all_spam(&self.source.clone()),
             MailAction::Select => self.pick(),
             MailAction::SelectAll => self.pick_all(),
             MailAction::Undo => self.undo(),

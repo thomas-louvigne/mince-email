@@ -16,7 +16,7 @@ use serde_json::json;
 
 /// What a line chosen, or a yes, does.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Command { None, Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
+pub enum Command { None, Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), DeleteAllSpam(Source), DeleteSignature(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
 
 /// What the line typed is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +47,8 @@ impl Ctx {
             Command::Run(place, id) => { actions::run(self, place, id, ""); }
             Command::Act(ids, action) => self.act(ids, action),
             Command::DropFile => { self.status.set(Default::default()); self.leave_compose(); }
+            Command::DeleteSignature(file) => self.run(async move { ask::<()>("delete_signature", json!({ "file": file })).await?; self.load_setup().await }),
+            Command::DeleteAllSpam(source) => self.delete_all_spam(source),
             Command::DeleteDraft(file) => self.run(async move { ask::<()>("delete_draft", json!({ "file": file })).await?; self.reload().await }),
             Command::NewTag(ids, name) => self.place(New::Tag(ids), name),
             Command::CreateFolder(account, name) => self.run(async move {

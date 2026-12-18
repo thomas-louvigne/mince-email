@@ -25,7 +25,7 @@ use std::future::Future;
 pub enum Focus { Folders, Mails, Reader, Thread, Attachments, Compose }
 
 #[derive(Debug, Clone, Default)]
-pub struct Status { pub text: String, pub error: bool, pub done: bool, /** A button undoes it, for so many seconds. */ pub undo: Option<u32> }
+pub struct Status { pub text: String, pub error: bool, pub done: bool, /** A button undoes it, for so many seconds. */ pub undo: Option<u32>, /** A mail leaves at the end of them: they are counted down. */ pub leaves: bool }
 
 pub type Answer<T> = Result<T, Failure>;
 
@@ -79,7 +79,7 @@ pub struct Ctx {
 impl Ctx {
     pub fn new() -> Self {
         let setup = RwSignal::new(Setup {
-            settings: Settings::default(), accounts: vec![], texts: Default::default(), keybindings: Default::default(), theme: String::new(), own: Own::default(), wrong: None,
+            settings: Settings::default(), accounts: vec![], texts: Default::default(), keybindings: Default::default(), theme: String::new(), own: Own::default(), signatures: vec![], wrong: None,
         });
         let (mails, unfolded) = (RwSignal::new(vec![]), RwSignal::new(HashSet::new()));
         Self {

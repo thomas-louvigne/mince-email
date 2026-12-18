@@ -1,5 +1,6 @@
 //! The server of the contacts, in the form of a mail account.
 
+use super::connection::{Password, Try};
 use crate::api::ask;
 use crate::compose::focus_soon;
 use crate::state::Ctx;
@@ -34,18 +35,20 @@ pub fn Server(account: Account) -> impl IntoView {
     };
     let typed = StoredValue::new(account);
     let go = move || connect(typed.with_value(|a| CardServer::typed_in(a, &url.get_untracked(), &login.get_untracked())));
+    let tests = move || vec![("CardDAV", "test_contacts", json!({ "server": typed.with_value(|a| CardServer::typed_in(a, &url.get(), &login.get())), "password": password.get() }))];
     // Enter would save the account, whose form this is in
     let enter = move |ev: web_sys::KeyboardEvent| if ev.key() == "Enter" { ev.prevent_default(); go(); };
-    let field = move |key: &'static str, kind: &'static str, value: RwSignal<String>| view! {
-        <label class="option"><span>{move || ctx.t(if key == "contacts_password_mail" && here.get() { "contacts_password_kept" } else { key })}</span><input type=kind autocomplete="off" spellcheck="false" prop:value=value on:input=move |ev| value.set(event_target_value(&ev)) on:keydown=enter/></label>
+    let field = move |key: &'static str, value: RwSignal<String>| view! {
+        <label class="option"><span>{ctx.t(key)}</span><input type="text" autocomplete="off" spellcheck="false" prop:value=value on:input=move |ev| value.set(event_target_value(&ev)) on:keydown=enter/></label>
     };
     view! {
         <details class="contacts-server" open=asked || here.get_untracked()><summary>{ctx.t("contacts_section")}</summary>
             <p class="help">{ctx.t("contacts_help")}</p>
             {move || owner.get().filter(|_| !here.get()).map(|name| view! { <p class="help">{ctx.with_values("contacts_replace", &[("name", &name)])}</p> })}
-            {field("contacts_url", "text", url)}
-            {field("contacts_login", "text", login)}
-            {field("contacts_password_mail", "password", password)}
+            {field("contacts_url", url)}
+            {field("contacts_login", login)}
+            <label class="option"><span>{move || ctx.t(if here.get() { "contacts_password_kept" } else { "contacts_password_mail" })}</span><Password value=password on_key=Callback::new(enter)/></label>
+            <Try tests=tests/>
             <div class="toolbar"><button type="button" disabled=busy on:click=move |_| go()>{ctx.t("contacts_do_connect")}</button>
                 <Show when=move || here.get()><button type="button" class="danger" on:click=move |_| connect(CardServer::default())>{ctx.t("contacts_disconnect")}</button></Show></div>
         </details>

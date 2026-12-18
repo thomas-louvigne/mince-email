@@ -17,6 +17,7 @@ use ratatui::widgets::ListState;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::Instant;
 
 /// What has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,8 @@ pub struct App {
 
     /// The line at the bottom, and whether it tells an error.
     pub status: (String, bool),
+    /// When the mail just sent leaves, and what the line says of it: counted down while it is there.
+    pub leaves: Option<(Instant, String)>,
     pub syncing: BTreeSet<String>,
     pub clipboard: Option<String>,
     pub notify: fn(&str, &str),
@@ -93,11 +96,12 @@ impl App {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), syncing: BTreeSet::new(), clipboard: None,
+            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), leaves: None, syncing: BTreeSet::new(), clipboard: None,
             notify: |_, _| (), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();
         app.refresh();
+        app.load_contacts();
         app.open_inbox();
         if let Some(wrong) = app.engine.files.settings().1 { app.error_text("settings_wrong", &wrong); }
         app
@@ -157,7 +161,7 @@ impl App {
             }
         }
         if changed { self.refresh(); }
-        any
+        self.count_down() || any
     }
 
     fn tell_new(&mut self, mails: &[Envelope]) {

@@ -13,6 +13,7 @@ use mince_core::keybindings::{EditorAction, Keybindings, Place};
 use mince_core::tabs::Kind;
 use mince_core::wire::ConfigFile;
 use mince_core::{Format, Settings};
+use std::time::{Duration, Instant};
 
 /// The fields over the text, by the key of their name.
 pub const FIELDS: [&str; 4] = ["field_to", "field_cc", "field_bcc", "field_subject"];
@@ -28,6 +29,8 @@ pub struct Compose {
     file: Option<String>,
     /// Not a mail but this file of the configuration: its name is the subject, its text the body.
     pub config: Option<ConfigFile>,
+    /// The contacts proposed.
+    pub names: super::names::Names,
     pub fields: [Input; 4],
     /// The fields of the copies are shown.
     copies: bool,
@@ -42,7 +45,7 @@ impl Compose {
     pub fn new(draft: Draft, file: Option<String>, kb: &Keybindings, settings: &Settings) -> Self {
         let fields = [&draft.to, &draft.cc, &draft.bcc, &draft.subject].map(|f| Input::from(f.as_str()));
         let copies = !draft.cc.is_empty() || !draft.bcc.is_empty();
-        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, config: None, height: 10 };
+        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, config: None, names: Default::default(), height: 10 };
         c.follow(kb, settings);
         c
     }
@@ -199,7 +202,10 @@ impl App {
         let Some(file) = self.ok(saved) else { return };
         self.compose = None;
         self.focus = if self.reading.is_some() { Focus::Reader } else { Focus::Mails };
-        match self.settings.undo_send_seconds { 0 => self.say("sending"), n => self.say_undoable("sending_soon", &[("count", &n.to_string())], true) }
+        match self.settings.undo_send_seconds { 0 => self.say("sending"), n => {
+            self.leaves = Some((Instant::now() + Duration::from_secs(u64::from(n)), String::new()));
+            self.say_leaving(n);
+        } }
         self.job({ let (file, draft) = (file.clone(), draft.clone()); move |e| e.send(Some(&file), &draft) }, move |app, r| match r {
             Ok(true) => { app.say("sent"); app.refresh(); }
             // Taken back, or refused: it is written again
@@ -208,6 +214,23 @@ impl App {
                 match r { Err(e) => app.error(&e), _ => app.say("send_undone") }
             }
         });
+    }
+
+    fn say_leaving(&mut self, seconds: u32) {
+        self.say_undoable("sending_soon", &[("count", &seconds.to_string())], true);
+        if let Some((_, said)) = &mut self.leaves { said.clone_from(&self.status.0); }
+    }
+
+    /// The seconds before the mail leaves told again when they change; whether they did.
+    pub fn count_down(&mut self) -> bool {
+        let Some((at, said)) = &self.leaves else { return false };
+        // Something else was said meanwhile
+        if *said != self.status.0 { self.leaves = None; return false; }
+        let left = at.saturating_duration_since(Instant::now()).as_secs_f32().ceil() as u32;
+        if left == 0 { self.leaves = None; self.say("sending"); return true; }
+        let before = self.status.0.clone();
+        self.say_leaving(left);
+        self.status.0 != before
     }
 
     pub fn show_copies(&mut self) { if let Some(c) = &mut self.compose { (c.copies, c.field) = (true, Some(1)); } }
@@ -241,13 +264,14 @@ impl App {
     pub fn toggle_format(&mut self) { if let Some(c) = &mut self.compose { c.switch_format(); } }
 
     /// To the next field; false when no mail is written.
-    pub fn next_field(&mut self, forward: bool) -> bool { self.compose.as_mut().filter(|_| self.focus == Focus::Compose).map(|c| c.step(forward)).is_some() }
+    pub fn next_field(&mut self, forward: bool) -> bool { self.compose.as_mut().filter(|_| self.focus == Focus::Compose).map(|c| { if forward { c.take_name(); } c.step(forward); }).is_some() }
 
     // The keys
 
     /// A key that is no shortcut, in a field or the text.
     pub fn compose_key(&mut self, key: &KeyEvent) {
         let Some(c) = &mut self.compose else { return };
+        if c.names_key(key) { return; }
         if let Some(n) = c.field {
             match key.code {
                 KeyCode::Enter | KeyCode::Down => c.step(true),
@@ -255,7 +279,7 @@ impl App {
                 KeyCode::Tab => c.step(true),
                 KeyCode::BackTab => c.step(false),
                 KeyCode::Esc => c.field = None,
-                _ => input::press(&mut c.fields[n], key),
+                _ => { input::press(&mut c.fields[n], key); self.propose_names(); }
             }
             return;
         }

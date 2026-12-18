@@ -7,8 +7,8 @@ use crate::state::{Answer, Ctx, Focus};
 use leptos::prelude::*;
 use mince_core::folders::{own_name, renamed};
 use mince_core::keybindings::{MailAction, Place};
-use mince_core::list::in_junk;
-use mince_core::mail::{short, Folder};
+use mince_core::list::{in_junk, is_junk};
+use mince_core::mail::{short, Folder, FolderKind};
 use mince_core::tags::{color, COLORS};
 use mince_core::wire::Source;
 use serde_json::json;
@@ -45,6 +45,7 @@ impl Ctx {
         let mut lines = vec![("new_folder", self.t("menu_new"), asked(None))];
         self.folders.with_untracked(|all| {
             let Some(f) = all.iter().find(|f| f.account == account && Some(f.name.as_str()) == name) else { return };
+            if f.kind == FolderKind::Junk { lines.push(("delete_mail", self.t("action_delete_all_spam"), Command::DeleteAllSpam(Source::Folder { account: f.account.clone(), name: f.name.clone() }))); }
             let Some(tag) = f.tag() else { return };
             let own = short(own_name(all, f)).to_string();
             lines.push(("tag_mail", self.with_values("menu_new_inside", &[("name", &own)]), asked(Some(tag.to_string()))));
@@ -93,9 +94,10 @@ impl Ctx {
         if !self.picked.with_untracked(|p| mails.iter().any(|e| p.contains(&e.id))) { self.picked.update(|p| p.clear()); }
         self.row_at.set(row);
         self.focus.set(Focus::Mails);
-        let spam = if self.folders.with_untracked(|f| in_junk(f, &mails)) { MailAction::NotSpam } else { MailAction::Spam };
-        let lines = [MailAction::Reply, MailAction::Tag, spam, MailAction::Delete].map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
-        self.popup.set(Some(Popup::Menu(lines.to_vec(), at)));
+        let junk = self.folders.with_untracked(|f| in_junk(f, &mails));
+        let all = (junk && self.folders.with_untracked(|f| self.source.with_untracked(|s| is_junk(f, s)))).then_some(MailAction::DeleteAllSpam);
+        let lines = [MailAction::Reply, MailAction::Tag, if junk { MailAction::NotSpam } else { MailAction::Spam }, MailAction::Delete].into_iter().chain(all).map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
+        self.popup.set(Some(Popup::Menu(lines.collect(), at)));
     }
 }
 

@@ -79,6 +79,9 @@ fn tags_put_and_taken_away() {
     b.sees(&["Create “Family”"]);
     b.press("Enter");
     b.sees(&["[Family]", "Mail tagged."]);
+    // Beside the date, on the line of the name
+    let date = crate::dates::short(b.app.mails[0].date);
+    b.sees(&[&format!("[Family] {date}")]);
     assert_eq!(b.fake.world().folders["Family"].len(), 1);
     b.on("Lunch");
     b.press("Enter");
@@ -98,6 +101,9 @@ fn a_mail_sent_taken_back() {
     b.write("ann@x.org");
     b.app.send();
     b.sees(&["leaves in 30 s", "Ctrl+Z to undo"]);
+    b.app.leaves.as_mut().unwrap().0 -= Duration::from_secs(12);
+    assert!(b.app.listen());
+    b.sees(&["leaves in 18 s", "Ctrl+Z to undo"]);
     // It waits in the background from now on
     let end = Instant::now() + Duration::from_secs(5);
     while b.app.compose.is_none() { assert!(Instant::now() < end); b.app.undo(); std::thread::sleep(Duration::from_millis(5)); b.app.listen(); }
@@ -282,4 +288,32 @@ fn a_colour_goes_to_the_tags_inside() {
     b.write("orange");
     b.press("Enter");
     b.sees(&[" [Clients]", " [Dupont]"]);
+}
+
+#[test]
+fn every_spam_deleted_then_back() {
+    let mut b = bench();
+    for id in ["<s1@x>", "<s2@x>"] { b.fake.world().put("Spam", mince_backend::testing::message(id, "Win", "x")); }
+    b.app.engine.sync_all();
+    b.wait();
+    b.app.refresh();
+    b.press("shift+Delete");
+    b.sees(&["Open the spam folder first."]);
+    // From the menu of the folder, whatever the list shows
+    right(&mut b, "  Spam");
+    b.sees(&["Delete all the spam"]);
+    b.write("all the spam");
+    b.press("Enter");
+    b.sees(&["2 mails", "undo"]);
+    let count = |b: &Bench, name: &str| b.fake.world().folders.get(name).map_or(0, |f| f.len());
+    assert_eq!((count(&b, "Spam"), count(&b, "Trash")), (0, 2));
+    b.press("ctrl+z");
+    assert_eq!((count(&b, "Spam"), count(&b, "Trash")), (2, 0));
+    // From the list, with its button told
+    b.click("  Spam");
+    b.sees(&["Delete all the spam"]);
+    b.press("shift+Delete");
+    assert_eq!((count(&b, "Spam"), count(&b, "Trash")), (0, 2));
+    b.press("shift+Delete");
+    b.sees(&["There is no spam here."]);
 }

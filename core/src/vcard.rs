@@ -101,13 +101,16 @@ pub fn read(id: ContactId, card: &str) -> Option<Contact> {
     if all.iter().any(|l| matches!(l.name.as_str(), "KIND" | "X-ADDRESSBOOKSERVER-KIND") && l.value.trim().eq_ignore_ascii_case("group")) { return None; }
     let first_of = |name: &str| all.iter().find(|l| l.name == name);
     let text = |name: &str| first_of(name).map(Line::shown).unwrap_or_default();
-    let labeled = |name: &str, value: fn(&Line) -> String| all.iter().filter(|l| l.name == name).map(|l| Labeled { kind: kind(l, &all), value: value(l) }).filter(|l| !l.value.is_empty()).collect::<Vec<_>>();
+    let labeled = |name: &str, values: fn(&Line) -> Vec<String>| all.iter().filter(|l| l.name == name).flat_map(|l| values(l).into_iter().map(|value| Labeled { kind: kind(l, &all), value })).filter(|l| !l.value.is_empty()).collect::<Vec<_>>();
+    // Google writes several in one property, as `a ::: b`
+    let several = |l: &Line| l.shown().split(":::").map(|v| v.trim().to_string()).collect::<Vec<_>>();
     let piece = |name: &str, i: usize| first_of(name).and_then(|l| parts(&l.value).get(i).map(|p| unescape(p).trim().to_string())).unwrap_or_default();
     let (mut first, last, organization, name) = (piece("N", 1), piece("N", 0), piece("ORG", 0), text("FN"));
     if first.is_empty() && last.is_empty() && name != organization { first = name.clone(); }
     let name = if name.is_empty() { format!("{first} {last}").trim().to_string() } else { name };
-    let address = |l: &Line| parts(&l.value).iter().map(|p| unescape(p).trim().to_string()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ");
-    Some(Contact { id, name, first, last, organization, emails: labeled("EMAIL", Line::shown), phones: labeled("TEL", Line::shown), addresses: labeled("ADR", address), birthday: text("BDAY"), note: text("NOTE") })
+    let emails = |l: &Line| l.shown().split(":::").flat_map(pieces).collect::<Vec<_>>();
+    let address = |l: &Line| vec![parts(&l.value).iter().map(|p| unescape(p).trim().to_string()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")];
+    Some(Contact { id, name, first, last, organization, emails: labeled("EMAIL", emails), phones: labeled("TEL", several), addresses: labeled("ADR", address), birthday: text("BDAY"), note: text("NOTE") })
 }
 
 /// A new card.
@@ -205,6 +208,20 @@ ADR;TYPE=home:;;1 rue\\nHaute;Lyon;;69001;France\r\nBDAY:1980-02-03\r\nNOTE:Deux
     #[test]
     fn unchanged_when_nothing_is_typed() {
         for c in [CARD.to_string(), CARD.replace("01 23", "01 23\\,45")] { assert_eq!(lines(&edit(&c, &Typed::of(&card(&c)))), lines(&c)); }
+    }
+
+    #[test]
+    fn several_in_one_property() {
+        let google = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Lee;Ann;;;\r\nFN:Ann\r\nEMAIL;TYPE=HOME:a@x.org ::: b@x.org\r\nEMAIL:c@x.org\\, d@x.org\r\nTEL:01 ::: 02\r\nEND:VCARD\r\n";
+        let c = card(google);
+        assert_eq!(values(&c.emails), [("home", "a@x.org"), ("home", "b@x.org"), ("", "c@x.org"), ("", "d@x.org")]);
+        assert_eq!(values(&c.phones), [("", "01"), ("", "02")]);
+        // Written as it was, unless they change: none is lost
+        assert_eq!(lines(&edit(google, &Typed::of(&c))), lines(google));
+        let after = card(&edit(google, &Typed { emails: "a@x.org, b@x.org, d@x.org".into(), ..Typed::of(&c) }));
+        let mut all: Vec<&str> = after.emails.iter().map(|e| e.value.as_str()).collect();
+        all.sort_unstable();
+        assert_eq!(all, ["a@x.org", "b@x.org", "d@x.org"]);
     }
 
     #[test]

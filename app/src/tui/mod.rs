@@ -15,6 +15,8 @@ mod folders;
 mod highlight;
 mod input;
 mod keys;
+mod names;
+mod signatures;
 mod popup;
 mod reading;
 mod settings;

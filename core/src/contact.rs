@@ -5,6 +5,9 @@ use crate::mail::{parse_addresses, Address};
 use crate::names::fold;
 use serde::{Deserialize, Serialize};
 
+pub mod sender;
+pub mod suggest;
+
 /// The server of the address books (CardDAV), in `settings.yaml`. Its password is in the keyring,
 /// or is that of its mail account.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

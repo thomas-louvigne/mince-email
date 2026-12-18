@@ -1,16 +1,18 @@
 //! The mail being written: its fields, its text, its attachments.
 
+use crate::recipients::Recipients;
 use crate::api::ask;
 use crate::editor::{self, EditorView};
 use crate::icons::icon;
 use crate::popup::{Command, Popup};
-use crate::state::{Answer, Ctx, Focus, Writing};
+use crate::state::{Answer, Ctx, Focus, Status, Writing};
 use leptos::prelude::*;
 use mince_core::compose::Draft;
 use mince_core::editor::Editor;
 use mince_core::images::is_image;
 use mince_core::keybindings::{ComposeAction, EditorAction, Place};
 use mince_core::tabs::Kind;
+use mince_core::signature;
 use mince_core::wire::{ConfigFile, Source};
 use mince_core::Format;
 use serde_json::json;
@@ -29,7 +31,7 @@ impl Ctx {
         let mut e = Editor::new(draft.format, &draft.body);
         self.setup.with_untracked(|s| editor::follow(&mut e, s));
         self.editor.set(Some(e));
-        let first = if draft.to.is_empty() { ".compose input" } else { ".edit-layer" };
+        let first = first_field(&draft);
         self.writing.set(Some(Writing { saved: draft.clone(), draft, file, config: None, copies: false }));
         self.focus.set(Focus::Compose);
         self.status.set(Default::default());
@@ -124,7 +126,7 @@ impl Ctx {
         }
         let file: String = ask("save_draft", json!({ "file": w.file, "draft": w.draft })).await?;
         self.leave_compose();
-        match self.setup.with_untracked(|s| s.settings.undo_send_seconds) { 0 => self.say(self.t("sending")), n => self.say_undoable(self.with_values("sending_soon", &[("count", &n.to_string())]), n) }
+        match self.setup.with_untracked(|s| s.settings.undo_send_seconds) { 0 => self.say(self.t("sending")), n => self.status.set(Status { undo: Some(n), leaves: true, ..Status::default() }) }
         match ask::<bool>("send", json!({ "file": file, "draft": w.draft })).await {
             Ok(true) => { self.say(self.t("sent")); self.refresh().await }
             // Taken back, or refused: it is written again
@@ -187,11 +189,28 @@ impl Ctx {
 
 /// The keyboard given to what matches `css`, once it is drawn.
 pub fn focus_soon(css: &'static str) {
-    request_animation_frame(move || {
-        use wasm_bindgen::JsCast;
-        let found = document().query_selector(css).ok().flatten().and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
-        if let Some(e) = found { let _ = e.focus(); }
-    });
+    request_animation_frame(move || focus_now(css));
+}
+
+/// Where a mail is begun.
+pub fn first_field(draft: &Draft) -> &'static str { if draft.to.is_empty() { ".compose input" } else { ".edit-layer" } }
+
+pub fn focus_now(css: &str) {
+    use wasm_bindgen::JsCast;
+    let found = document().query_selector(css).ok().flatten().and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(e) = found { let _ = e.focus(); }
+}
+
+/// Tab in a field: to the next one, then to the text, past the buttons between them.
+pub fn tab_on(ev: &web_sys::KeyboardEvent) {
+    use wasm_bindgen::JsCast;
+    if ev.default_prevented() || ev.key() != "Tab" || ev.shift_key() || ev.ctrl_key() || ev.alt_key() || ev.meta_key() { return; }
+    let Ok(fields) = document().query_selector_all(".compose .field input, .edit-layer") else { return };
+    let all: Vec<web_sys::HtmlElement> = (0..fields.length()).filter_map(|i| fields.item(i)?.dyn_into().ok()).collect();
+    let here = document().active_element();
+    let Some(next) = all.iter().position(|f| here.as_ref().is_some_and(|h| h == f.unchecked_ref::<web_sys::Element>())).and_then(|i| all.get(i + 1)) else { return };
+    ev.prevent_default();
+    let _ = next.focus();
 }
 
 #[component]
@@ -223,7 +242,7 @@ fn MailHead() -> impl IntoView {
     let change = move |f: &dyn Fn(&mut Draft)| ctx.writing.update(|w| if let Some(w) = w { f(&mut w.draft); });
     let field = move |key: &'static str, read: fn(&Draft) -> String, write: fn(&mut Draft, String)| view! {
         <label class="field"><span>{move || ctx.t(key)}</span>
-            <input type="text" spellcheck="false" prop:value=move || draft(read) on:input=move |ev| { let v = event_target_value(&ev); change(&|d| write(d, v.clone())); }/>
+            <input type="text" spellcheck="false" prop:value=move || draft(read) on:input=move |ev| { let v = event_target_value(&ev); change(&|d| write(d, v.clone())); } on:keydown=move |ev| tab_on(&ev)/>
         </label>
     };
     let button = move |action: ComposeAction, class: &'static str| view! {
@@ -266,22 +285,44 @@ fn MailHead() -> impl IntoView {
                 </label>
             </Show>
             <div class="recipients">
-                {field("field_to", |d| d.to.clone(), |d, v| d.to = v)}
+                <Recipients key="field_to" read=|d| &d.to write=|d, v| d.to = v/>
                 <Show when=move || !copies.get()>
                     <button class="quiet" aria-label=move || ctx.t("action_show_copies") title=move || format!("{} ({})", ctx.t("action_show_copies"), ctx.shortcut("show_copies")) on:click=move |_| ctx.show_copies()>{move || format!("{} {}", ctx.t("field_cc"), ctx.t("field_bcc"))}</button>
                 </Show>
             </div>
             <Show when=move || copies.get()>
                 <div class="copies">
-                    {field("field_cc", |d| d.cc.clone(), |d, v| d.cc = v)}
-                    {field("field_bcc", |d| d.bcc.clone(), |d, v| d.bcc = v)}
+                    <Recipients key="field_cc" read=|d| &d.cc write=|d, v| d.cc = v/>
+                    <Recipients key="field_bcc" read=|d| &d.bcc write=|d, v| d.bcc = v/>
                 </div>
             </Show>
             {field("field_subject", |d| d.subject.clone(), |d, v| d.subject = v)}
             <div class="formatting" role="toolbar" aria-label=move || ctx.t("formatting")>
                 {[EditorAction::Bold, EditorAction::Italic, EditorAction::Underline, EditorAction::Strikethrough, EditorAction::BulletList, EditorAction::Quote, EditorAction::InsertLink].map(|a| format_button(Place::Editor, a.id())).collect_view()}
                 {format_button(Place::Compose, ComposeAction::InsertImage.id())}
+                <SignatureChoice/>
             </div>
             <ul class="attached">{attachments}</ul>
+    }
+}
+
+/// The signature of the mail, or none.
+#[component]
+fn SignatureChoice() -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let all = Memo::new(move |_| ctx.setup.with(|s| s.signatures.clone()));
+    let here = Memo::new(move |_| ctx.editor.with(|e| e.as_ref().and_then(|e| all.with(|all| signature::current(&e.text(), all).map(|s| s.file.clone())))).unwrap_or_default());
+    let sign = move |file: String| {
+        all.with_untracked(|all| editor::change(ctx, |e| signature::change(e, all, all.iter().find(|s| s.file == file).map(|s| s.text.as_str()))));
+        focus_soon(".edit-layer");
+    };
+    let option = move |file: String, label: String| { let value = file.clone(); view! { <option value=value prop:selected=move || here.with(|h| *h == file)>{label}</option> } };
+    view! {
+        <Show when=move || all.with(|a| !a.is_empty())>
+            <select class="signature" aria-label=move || ctx.t("signature") title=move || format!("{} ({})", ctx.t("action_choose_signature"), ctx.shortcut("choose_signature")) on:change=move |ev| sign(event_target_value(&ev))>
+                {move || option(String::new(), ctx.t("signature_none"))}
+                {move || all.get().into_iter().map(|s| option(s.file.clone(), s.label().to_string())).collect_view()}
+            </select>
+        </Show>
     }
 }

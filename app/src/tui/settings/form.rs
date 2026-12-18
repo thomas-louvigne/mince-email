@@ -31,6 +31,14 @@ impl Form {
         Self { was, inboxes, fields, at: 0 }
     }
 
+    /// A new address that only sends: its mails arrive in the first of `inboxes`.
+    pub fn sending(inboxes: Vec<String>) -> Self {
+        let first = inboxes.first().cloned().unwrap_or_default();
+        let mut form = Self::new(None, inboxes);
+        if let Some((_, f)) = form.fields.iter_mut().find(|(key, _)| *key == INBOX) { *f = Input::from(first); }
+        form
+    }
+
     /// The field `i` as it is drawn: not the password.
     pub fn shown(&self, i: usize) -> Input {
         let field = &self.fields[i].1;

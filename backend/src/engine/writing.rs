@@ -29,7 +29,7 @@ impl Engine {
         let accounts = self.accounts();
         let a = accounts.iter().find(|a| a.name == account).or(accounts.first()).ok_or(Error::Config("error_no_account"))?;
         let s = self.settings();
-        Ok(make(Start { account: &a.name, format: s.format, html: s.send_html, signature: &self.synced().signature(&a.signature) }))
+        Ok(make(Start { account: &a.name, format: s.format, html: s.send_html, signature: &self.signature_of(a) }))
     }
 
     pub fn drafts(&self) -> Vec<Saved> { self.synced().drafts() }

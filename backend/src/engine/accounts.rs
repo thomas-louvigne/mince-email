@@ -160,7 +160,7 @@ impl Engine {
         // Renamed: the accounts whose mails arrive here follow
         if let Some(was) = was { for a in all.iter_mut().filter(|a| a.inbox_of == was) { a.inbox_of.clone_from(&account.name); } }
         account.check(&all).map_err(Error::Config)?;
-        let password = match (password, was) { ("", Some(was)) => self.secrets.get(was)?, ("", None) => return Err(Error::NoPassword), (p, _) => p.to_string() };
+        let password = self.password_of(was, password)?;
         if account.only_sends() { self.network.check_sending(&account, &password)?; } else { self.network.server(&account, &password)?; }
         self.secrets.set(&account.name, &password)?;
         // Another mailbox, or another name: its mails are downloaded again

@@ -4,7 +4,7 @@ use super::input::{self, Input};
 use super::settings::Panel;
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
-use mince_core::wire::Action;
+use mince_core::wire::{Action, Source};
 use mince_core::keybindings::{display, AppAction, ComposeAction, ContactAction, EditorAction, MailAction, Place};
 use mince_core::contact::ContactId;
 use mince_core::mail::{Envelope, Folder, MailId};
@@ -20,6 +20,10 @@ pub enum Command {
     Editor(EditorAction),
     Act(Vec<MailId>, Action),
     DeleteDraft(String),
+    DeleteAllSpam(Source),
+    DeleteSignature(String),
+    /// The mail written signed with the signature of this file, or not.
+    Sign(Option<String>),
     /// The file of the configuration closed, its changes lost.
     DropFile,
     RemoveAccount(String),
@@ -157,6 +161,9 @@ impl App {
             Command::Editor(a) => self.edit(a, &KeyEvent::from(KeyCode::Null)),
             Command::Act(ids, action) => self.act(ids, action),
             Command::DropFile => { self.status = Default::default(); self.leave_compose(); }
+            Command::DeleteSignature(file) => self.delete_signature(&file),
+            Command::Sign(file) => self.sign(file.as_deref()),
+            Command::DeleteAllSpam(source) => self.delete_all_spam(&source),
             Command::DeleteDraft(file) => {
                 let deleted = self.engine.delete_draft(&file);
                 self.ok(deleted);

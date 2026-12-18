@@ -1,4 +1,6 @@
 // What a user does in the window, by the keyboard and the mouse.
+import { firstAccount } from './accounts.mjs';
+import { signatures } from './signatures.mjs';
 const TEXT = "document.querySelector('.edit-layer').value";
 
 export default async function steps(b) {
@@ -59,8 +61,14 @@ export default async function steps(b) {
     await b.js('window.takeBack = false; window.refuse = true');
     await b.key('ctrl+Enter');
     await b.check('a mail that can not leave comes back', "!!document.querySelector('.compose') && !!document.querySelector('.status.error')");
-    await b.js('window.refuse = false');
+    await b.js('window.refuse = false; window.slow = true');
     await b.key('ctrl+Enter');
+    await b.sleep(200);
+    await b.js("window.left = () => +document.querySelector('.leaving').textContent.match(/\\d+/)[0]; window.first = window.left()");
+    await b.sleep(1300);
+    await b.check('the seconds go down before it leaves', "window.left() < window.first && !!document.querySelector('.toast button')");
+    await b.js('window.slow = false');
+    await b.sleep(1500);
     await b.check('sent', "!document.querySelector('.compose') && wasAsked('send', a => a.draft.body.includes('so bold'))");
 
     // The parts, one after the other
@@ -73,7 +81,7 @@ export default async function steps(b) {
     // Settings
     await b.key('ctrl+,');
     await b.check('the settings', "!!document.querySelector('.settings') && !document.querySelector('dialog')");
-    for (const [n, name] of ['accounts', 'options', 'shortcuts', 'frames', 'themes'].entries()) { await b.click(`.tabs button:nth-child(${n + 1})`); await b.shot(`settings-${name}`); }
+    for (const [n, name] of ['accounts', 'options', 'shortcuts', 'frames', 'themes', 'signatures'].entries()) { await b.click(`.tabs button:nth-child(${n + 1})`); await b.shot(`settings-${name}`); }
     await b.click('.tabs button:nth-child(3)');
     await b.click('.key');
     await b.key('F7');
@@ -144,10 +152,9 @@ export default async function steps(b) {
 
     // An address redirected to another account: it sends through its own server
     await b.key('ctrl+,');
-    await b.click('.settings button.main');
+    await b.click('.settings button.main + button');
     const ARRIVES = "[...document.querySelectorAll('.settings form select')].find(s => [...s.options].some(o => o.value === 'Perso'))";
-    await b.js(`(() => { const s = ${ARRIVES}; s.value = 'Perso'; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.settings details').open = true; })()`);
-    await b.check('an account that only sends has no IMAP server', `${ARRIVES}.value === 'Perso' && document.querySelectorAll('.settings details input').length === 3`);
+    await b.check('an account that only sends has no IMAP server', `${ARRIVES}.value === ANSWERS.setup.accounts[0].name && document.querySelector('.settings details').open && document.querySelectorAll('.settings details input').length === 3`);
     await b.shot('only-sends');
     await b.js("document.querySelector('.settings form .toolbar button[type=button]').click()");
     await b.key('ctrl+w');
@@ -164,7 +171,7 @@ export default async function steps(b) {
     await b.type('Catalogue');
     await b.shot('tag-choice');
     await b.key('Enter');
-    await b.check('a tag put on all of them', "wasAsked('act', a => a.action.Tag?.[0] === 'Catalogue' && a.action.Tag[1] && a.ids.length === 3) && document.querySelectorAll('.line.picked .tag').length >= 3");
+    await b.check('a tag put on all of them', "wasAsked('act', a => a.action.Tag?.[0] === 'Catalogue' && a.action.Tag[1] && a.ids.length === 3) && document.querySelectorAll('.line.picked .labels:has(+ .date) .tag').length >= 3");
     await b.key('a');
     await b.check('gone from the list at once', `${LINES} === window.lines - 3 && !document.querySelector('.selection')`);
     await b.shot('undo');
@@ -190,6 +197,7 @@ export default async function steps(b) {
     await sorting(b);
     await writing(b);
     await contacts(b);
+    await signatures(b);
 
     // A mail in a tab of its own
     await b.js("[...document.querySelectorAll('.line')].slice(1, 3).forEach(l => l.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))");
@@ -200,6 +208,9 @@ export default async function steps(b) {
     await b.check('back to the list, the tab still there', "!!document.querySelector('.mails') && document.querySelectorAll('.tab').length === 3 && document.activeElement.classList.contains('mails')");
     await b.key('ctrl+Tab');
     await b.key('ctrl+r');
+    await b.check('the answer opens', "document.activeElement.matches('.edit-layer')");
+    // Nothing has the keyboard, as before the text has it: no shortcut takes the letters
+    await b.js('document.activeElement.blur()');
     await b.type('ikept');
     await b.click('.tab:first-child [role=tab]');
     await b.check('the mailbox keeps its own mail', "!!document.querySelector('.mails') && !!document.querySelector('.reader') && !document.querySelector('.compose')");
@@ -264,26 +275,7 @@ export default async function steps(b) {
     await b.click('.tabbar > .tool');
     await b.check('the button quits', "wasAsked('quit')");
 
-    // Without an account
-    await b.js("ANSWERS.setup.accounts = []; ANSWERS.folders = []; ANSWERS.mails = []; ANSWERS.reloaded = true; window.dispatchEvent(new Event('focus'))");
-    await b.key('Escape');
-    await b.check('the first account is asked for', "!!document.querySelector('.welcome .main')");
-    await b.check('what needs an account is greyed', "document.querySelectorAll('.frame_actions button:disabled').length === 2");
-    await b.shot('welcome');
-    await b.click('.welcome .main');
-    await b.check('its form opens', "!!document.querySelector('.settings input[type=email]')");
-    await b.type('me@found.org');
-    await b.key('Tab');
-    await b.check('the servers are found', "document.querySelector('.found-servers')?.textContent.includes('imap.found.org:993') && !document.querySelector('details').open");
-    await b.shot('new-account');
-    await b.type('wrong');
-    await b.key('Enter');
-    await b.check('a wrong password is told', "!!document.querySelector('.toast.error') && !!document.querySelector('.settings form')");
-    await b.js("document.querySelector('input[type=password]').select()");
-    await b.type('secret');
-    await b.key('Enter');
-    await b.check('an account added is told', "document.querySelector('.toast.done')?.textContent.includes('me@found.org') && !document.querySelector('.settings form')");
-    await b.shot('account-added');
+    await firstAccount(b);
 }
 
 /** The tab of the contacts, from the first connection. */
@@ -302,7 +294,12 @@ async function contacts(b) {
     await b.shot('contacts-server');
     await b.key('Enter');
     await b.check('a wrong password is told there', "!!document.querySelector('.toast.error') && !!document.querySelector('.contacts-server input')");
+    await b.click(`${SERVER} .try button`);
+    await b.check('the server of the contacts refuses', `document.querySelector('${SERVER} .try .bad')?.textContent.includes('CardDAV')`);
     await fill(3, 'secret', SERVER);
+    await b.click(`${SERVER} .try button`);
+    await b.check('the server of the contacts works', `!!document.querySelector('${SERVER} .try .good') && !document.querySelector('${SERVER} .try .bad')`);
+    await b.click(`${SERVER} label:nth-of-type(3) input`);
     await b.key('Enter');
     await b.check('connected, in the account', "wasAsked('connect_contacts', a => a.server.account && a.server.login === 'AB12345') && document.querySelector('.contacts-server .danger') && document.querySelector('.contacts-server input').value.includes('sync.infomaniak.com') && !!document.querySelector('.toast.done')");
     await b.shot('accounts');
@@ -334,6 +331,24 @@ async function contacts(b) {
     await b.key('Enter');
     await b.shot('contacts-write');
     await b.check('a mail to a contact', "document.querySelector('.compose input')?.value === 'Anaïs Gautier <anais@example.org>'");
+    const TO = "document.querySelector('.recipients input')";
+    const names = "document.querySelectorAll('.recipients .names li').length";
+    await b.js(`${TO}.focus(); ${TO}.setSelectionRange(99, 99)`);
+    await b.type(', gau');
+    await b.check('the other address of a contact is proposed', `${names} === 1`);
+    await b.type('zzz');
+    await b.check('nothing fits', `${names} === 0`);
+    for (let i = 0; i < 6; i++) await b.key('Backspace');
+    await b.type('s');
+    await b.check('several fit', `${names} > 1`);
+    await b.shot('names');
+    await b.key('ArrowDown');
+    await b.key('ArrowUp');
+    await b.key('Enter');
+    await b.check('one is taken, ready for another', `${TO}.value.startsWith('Anaïs Gautier <anais@example.org>, ') && ${TO}.value.endsWith('>, ') && ${names} === 0 && document.activeElement === ${TO}`);
+    await b.type('jon');
+    await b.key('Escape');
+    await b.check('hidden by Escape, the mail stays', `${names} === 0 && ${TO}.value.endsWith(', jon')`);
     await b.key('ctrl+w');
     await b.key('F9');
     await b.key('Escape');
@@ -367,6 +382,14 @@ async function sorting(b) {
     await b.click('.notice button');
     await b.check('not a spam', `${asked('NotSpam', 1)} && document.querySelectorAll('.mails .line').length === 0`);
     await b.key('ctrl+z');
+    await b.shot('all-spam');
+    await b.click('.pills button');
+    await b.check('every spam deleted, for ten seconds to undo', `${asked('Delete', 1)} && document.querySelectorAll('.mails .line').length === 0 && !document.querySelector('.pills') && document.querySelector('.toast p').style.animationDelay === '10s'`);
+    await b.click('.toast button');
+    await b.check('then back', "document.querySelectorAll('.mails .line').length === 1 && !!document.querySelector('.pills button')");
+    await b.right(folder('Perso', 'Indésirables'));
+    await b.check('from the menu of the folder too', "document.querySelectorAll('.menu button').length === 2");
+    await b.key('Escape');
 
     await b.drag(folder('Atelier', 'Factures'), folder('Atelier', 'Catalogue'), true);
     await b.check('a tag held over another', `document.querySelector('.entry.under')?.dataset.folder === 'Catalogue' && document.querySelector('.held').textContent === 'Factures' && document.querySelector('${folder('Perso', 'Archives')}').classList.contains('refused')`);

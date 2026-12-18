@@ -64,6 +64,11 @@ fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
     let Some(token) = token(ev) else { return };
     // Mails are held by the mouse: Escape lets them go, the rest waits
     if ctx.drag.moving.get_untracked() { if token == "Escape" { ctx.drag.cancel(); } return ev.prevent_default(); }
+    // Nothing has the keyboard while a mail is written, as when it has just opened: what is
+    // typed is for it, not for the shortcuts of the list, one of which archives
+    if document().active_element().is_none_or(|e| e.tag_name() == "BODY") && ctx.focus.get_untracked() == Focus::Compose && untrack(|| ctx.writing_here()) {
+        compose::focus_now(ctx.writing.with_untracked(|w| w.as_ref().map_or(".edit-layer", |w| compose::first_field(&w.draft))));
+    }
     let active = document().active_element();
     let is = |css: &str| active.as_ref().is_some_and(|e: &Element| e.matches(css).unwrap_or(false));
     let in_text = is(".edit-layer");

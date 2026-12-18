@@ -21,12 +21,15 @@ dans les réglages de sécurité de ton compte chez eux.
 
 Un serveur sans chiffrement est refusé, sauf s'il tourne sur cet ordinateur.
 
+/Tester la connexion/ essaie IMAP, SMTP et CardDAV un par un, sans rien enregistrer ; l'œil
+montre le mot de passe. Dans le terminal : ~F3~ et ~F2~.
+
 Ajoute autant de comptes que tu veux. Chacun a sa couleur, celle de sa ligne à côté
 des mails. /Toutes les boîtes/ les montre ensemble ; les boutons au-dessus de la
 liste, ou ~Ctrl+PageBas~, en montrent un seul.
 
-Une adresse redirigée vers un de tes comptes peut aussi envoyer : ajoute-la comme compte, et
-choisis cet autre compte dans /Ses mails arrivent dans/. Ses mails partent par son propre
+Une adresse redirigée vers un de tes comptes peut aussi envoyer : /Ajouter une adresse d'envoi/,
+dans les comptes des préférences, et choisis cet autre compte dans /Ses mails arrivent dans/. Ses mails partent par son propre
 serveur SMTP, avec son propre mot de passe, essayé avant d'enregistrer. Un mail écrit à cette
 adresse reçoit sa réponse depuis elle, et les copies des mails envoyés vont dans le compte où
 arrivent ses mails. Pendant l'écriture, ~Ctrl+Maj+E~ change d'expéditeur, comme la liste /De/
@@ -98,6 +101,9 @@ terminal : tous ceux sélectionnés, ou celui sous la souris. Les dossiers qui n
 les prendre sont estompés, et ~Échap~ lâche tout. Sur la corbeille ils sont supprimés, sur
 l'archive archivés.
 
+Dans les indésirables, le bouton au-dessus de la liste les supprime tous ; ~Maj+Suppr~ aussi,
+ou un clic droit sur le dossier. Les mails vont à la corbeille, et le message qui le dit l'annule.
+
 Un mail des indésirables revient dans la boîte de réception avec ~!~ ou le bouton au-dessus
 de son texte, et il est marqué comme n'étant pas un spam pour le serveur (=$NotJunk=).
 Beaucoup de serveurs en apprennent, aucun n'y est obligé : un expéditeur qui doit toujours
@@ -155,6 +161,9 @@ Seul /À/ s'affiche au début : le bouton à côté, ou ~Ctrl+Maj+B~, ajoute Cc 
 au-dessus du texte met en gras, en italique, en liste, en citation ou en lien, et insère une
 image (~Ctrl+Alt+I~), envoyée dans le mail.
 
+Les contacts dont le nom ou l'adresse correspond sont proposés pendant que tu écris un
+destinataire : les flèches en choisissent un, ~Entrée~ ou ~Tab~ le prend, ~Échap~ les cache.
+
 Ouvrir un mail de la liste met celui en cours d'écriture dans les brouillons.
 
 Un mail part dix secondes après l'envoi : jusque-là, ~Ctrl+Z~ ou le bouton du message le
@@ -164,8 +173,12 @@ attend encore ; un mail qui n'a pas pu partir reste dans les brouillons.
 Ce que tu écris est enregistré toutes les dix secondes dans les brouillons. Un mail
 qui n'a pas pu partir revient à l'écran.
 
-Une signature est un fichier de =signatures/=, dans le dossier synchronisé ; son nom
-se met dans le compte.
+Les signatures sont dans les préférences, dans leur propre onglet : autant que tu veux, dont une
+par défaut. Elle est mise sous chaque nouveau mail, sauf si le compte a la sienne. La liste au bout
+de la barre au-dessus du texte, ou ~Ctrl+Alt+G~, la change pour ce mail. Ce sont des fichiers de
+=signatures/=, dans le dossier synchronisé.
+
+~Tab~ dans un destinataire prend le contact proposé et passe au champ suivant, puis au texte.
 
 * Contacts
 
@@ -194,7 +207,11 @@ trousseau du système.
 | ~F5~         | mettre les contacts à jour maintenant                     |
 | ~c~          | le serveur ; une adresse vide le déconnecte               |
 
-Tous les carnets du serveur sont affichés. Les contacts se lisent sans réseau ; pour en
+Une préférence, désactivée au départ, ajoute aux contacts du serveur ceux qui t'écrivent : prénom,
+nom, adresse, et le numéro de téléphone de la signature s'il y en a un. Ceux qui y sont déjà et les
+adresses des programmes (=no-reply=…) sont laissés de côté. Un contact supprimé revient à son prochain mail.
+
+Tous les carnets du serveur sont affichés, même si l'adresse donnée est celle d'un seul. Les contacts se lisent sans réseau ; pour en
 modifier un, il faut que le serveur réponde. Ce que d'autres logiciels ont changé arrive
 en cinq minutes au plus ; si un contact a été modifié ailleurs entre-temps, ta modification
 est refusée plutôt qu'écrite par-dessus l'autre. Les photos et les autres champs qui ne

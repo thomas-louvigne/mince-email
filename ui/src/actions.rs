@@ -71,6 +71,7 @@ pub fn compose(ctx: Ctx, action: ComposeAction) {
         ComposeAction::ToggleFormat => ctx.switch_format(),
         ComposeAction::InsertImage => ctx.run(ctx.insert_image()),
         ComposeAction::ShowCopies => ctx.show_copies(),
+        ComposeAction::ChooseSignature => if ctx.setup.with_untracked(|s| s.signatures.is_empty()) { ctx.fail_with("no_signature", ""); } else { compose::focus_soon("select.signature"); },
         ComposeAction::NextSender => ctx.next_sender(),
     }
 }
@@ -101,6 +102,7 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::NewFolder => ctx.popup.set(Some(Popup::Ask(AskFor::Folder(ctx.account(), None), String::new()))),
         MailAction::NotSpam => ctx.not_spam(),
         MailAction::Spam => ctx.do_to_targets(|_| Action::Spam),
+        MailAction::DeleteAllSpam => ctx.delete_all_spam(ctx.source.get_untracked()),
         MailAction::FolderMenu => ctx.menu_of_source(),
         MailAction::Select => { ctx.pick(ctx.row_at.get_untracked(), false); step(ctx, 1); }
         MailAction::SelectAll => ctx.pick_all(),

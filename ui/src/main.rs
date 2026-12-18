@@ -15,6 +15,7 @@ mod mails;
 mod menu;
 mod popup;
 mod reader;
+mod recipients;
 mod settings;
 mod state;
 mod tabs;
@@ -34,7 +35,7 @@ fn main() {
 fn App() -> impl IntoView {
     let ctx = Ctx::new();
     provide_context(ctx);
-    ctx.run(async move { ctx.load_setup().await?; ctx.refresh().await });
+    ctx.run(async move { ctx.load_setup().await?; ctx.refresh().await?; ctx.load_contacts().await });
     api::listen(move |told| match told {
         Told::Changed => ctx.run(ctx.refresh()),
         Told::Syncing(account, on) => {
@@ -65,12 +66,23 @@ fn App() -> impl IntoView {
             }}
             <footer class="status toast" role="status" class:error=move || ctx.status.with(|s| s.error) class:done=move || ctx.status.with(|s| s.done)>
                 // Drawn again each time: it fades from then
-                {move || ctx.status.with(|s| (!s.text.is_empty()).then(|| view! { <p style=s.undo.map(|n| format!("animation-delay: {n}s"))>{s.done.then(|| icons::icon("check"))}{s.text.clone()}{s.undo.map(|_| view! { <button title=ctx.shortcut("undo_mail") on:click=move |_| ctx.undo()>{ctx.t("undo")}</button> })}</p> }))}
+                {move || ctx.status.with(|s| (!s.text.is_empty() || s.leaves).then(|| view! { <p style=s.undo.map(|n| format!("animation-delay: {n}s"))>{s.done.then(|| icons::icon("check"))}{if s.leaves { view! { <Leaving seconds=s.undo.unwrap_or_default()/> }.into_any() } else { s.text.clone().into_any() }}{s.undo.map(|_| view! { <button title=ctx.shortcut("undo_mail") on:click=move |_| ctx.undo()>{ctx.t("undo")}</button> })}</p> }))}
             </footer>
             <drag::Held/>
             <popup::Popups/>
         </div>
     }
+}
+
+/// The seconds before a mail leaves, counted down.
+#[component]
+fn Leaving(seconds: u32) -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let left = RwSignal::new(seconds);
+    let tick = set_interval_with_handle(move || left.update(|n| *n = n.saturating_sub(1)), std::time::Duration::from_secs(1)).ok();
+    on_cleanup(move || if let Some(t) = tick { t.clear(); });
+    // Read aloud once, not every second
+    view! { <span class="leaving" aria-live="off">{move || match left.get() { 0 => ctx.t("sending"), n => ctx.with_values("sending_soon", &[("count", &n.to_string())]) }}</span> }
 }
 
 /// `text` as HTML, for the pieces drawn by hand.

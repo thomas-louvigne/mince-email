@@ -122,3 +122,24 @@ fn with_the_password_of_the_mails() {
     b.engine.remove_account("job").unwrap();
     assert!(!b.engine.settings().contacts.is_set() && names(&b).is_empty());
 }
+
+#[test]
+fn who_writes_is_put_in_the_contacts() {
+    let b = connected();
+    let from = |id: &str, from: &str, text: &str| String::from_utf8(message(id, "Hi", text)).unwrap().lines().map(|l| if l.starts_with("From:") { format!("From: {from}\r\n") } else { format!("{}\r\n", l.trim_end()) }).collect::<String>().into_bytes();
+    let receive = |id: &str, who: &str| { b.fake.world().put("INBOX", from(id, who, "Bye\nTel 06 12 34 56 78")); b.engine.sync_all(); };
+    b.engine.sync_all();
+    receive("<k0@x>", "Off Yet <off@x.org>");
+    assert_eq!(names(&b), ["Ann", "Zoé"]);
+    b.engine.set_settings(Settings { collect_contacts: true, ..b.engine.settings() }).unwrap();
+    // Neither a program, the user, nor one already there
+    for (n, who) in ["Bob Lee <bob@x.org>", "Bob <BOB@x.org>", "No <no-reply@x.org>", "Me <me@x.org>", "Other <ANN@x.org>"].iter().enumerate() { receive(&format!("<k{}@x>", n + 1), who); }
+    assert_eq!(names(&b), ["Ann", "Bob Lee", "Zoé"]);
+    let bob = b.engine.contacts().unwrap().all.into_iter().find(|c| c.name == "Bob Lee").unwrap();
+    assert_eq!((bob.first.as_str(), bob.last.as_str(), bob.emails[0].value.as_str(), bob.phones[0].value.as_str()), ("Bob", "Lee", "bob@x.org", "06 12 34 56 78"));
+    assert!(bob.id.book.ends_with("/main/") && b.fake.world().cards.len() == 3);
+    // Not those of the spam
+    b.fake.world().put("Spam", from("<k9@x>", "Spam <spam@x.org>", "x"));
+    b.engine.sync_all();
+    assert_eq!(names(&b).len(), 3);
+}

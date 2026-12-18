@@ -121,7 +121,8 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
         _ => app.t(part.label()),
     };
     let title = if part == Part::Mails && !app.picked.is_empty() { format!("{title} · {}", app.texts.with("selected_count", &[("count", &app.picked.len().to_string())])) } else { title };
-    let b = block(title, focused);
+    let mut b = block(title, focused);
+    if part == Part::Mails && app.lines() > 0 && app.in_spam() { b = b.title_bottom(format!(" {} ", app.with_shortcut("delete_all_spam"))); }
     let inside = b.inner(area);
     f.render_widget(b, area);
     if let Some(focus) = focus { app.areas.push((inside, focus)); }
@@ -225,15 +226,20 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
     if app.lines() == 0 { return None; }
     let map = Map::of(app);
     let width = width.saturating_sub(map.tracks.len() + 1);
-    let item = |first: String, right: String, second: Line<'static>, bold: bool, [mut a, mut b]: [Vec<Span<'static>>; 2]| {
-        let first = cut(&first, width.saturating_sub(right.width() + 1));
-        let gap = width.saturating_sub(first.width() + right.width());
-        a.push(Span::styled(format!("{first}{}{right}", " ".repeat(gap)), if bold { BOLD } else { Style::new() }));
+    let item = |first: String, tags: Vec<Span<'static>>, right: String, second: Line<'static>, bold: bool, [mut a, mut b]: [Vec<Span<'static>>; 2]| {
+        // The tags leave half of the line to the name
+        let tags = shorten(Line::from(tags), width / 2);
+        let taken = tags.width() + right.width();
+        let first = cut(&first, width.saturating_sub(taken + 1));
+        let (gap, style) = (width.saturating_sub(first.width() + taken), if bold { BOLD } else { Style::new() });
+        a.push(Span::styled(format!("{first}{}", " ".repeat(gap)), style));
+        a.extend(tags.spans);
+        a.push(Span::styled(right, style));
         b.extend(shorten(second, width).spans);
         ListItem::new(vec![Line::from(a), Line::from(b)])
     };
     if app.source == Source::Drafts {
-        return Some(app.drafts.iter().map(|d| item(format!("✎ {}", d.draft.to), String::new(), Line::raw(format!("  {}", d.draft.subject)), false, Default::default())).collect());
+        return Some(app.drafts.iter().map(|d| item(format!("✎ {}", d.draft.to), vec![], String::new(), Line::raw(format!("  {}", d.draft.subject)), false, Default::default())).collect());
     }
     Some(app.rows.iter().enumerate().map(|(i, r)| {
         let e = &app.mails[r.mail];
@@ -244,9 +250,9 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
         let marks = [(r.starred, "★"), (e.flags.answered, "↩")].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect::<String>();
         let first = format!("{indent}{fold}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
         let subject = format!("{indent}{}{}", if e.has_attachments { "⎘ " } else { "" }, e.subject);
-        let tags = e.tags.iter().map(|t| Span::styled(format!("  [{t}]"), tag_color(app, t).unwrap_or(Color::Cyan)));
-        let second = Line::from_iter(std::iter::once(Span::styled(subject, if r.unread { BOLD } else { Style::new() })).chain(tags).chain([Span::styled(format!("  {}", e.extract), DIM)]));
-        item(first, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread, app.picked.contains(&e.id)))
+        let tags = e.tags.iter().map(|t| Span::styled(format!("[{t}] "), tag_color(app, t).unwrap_or(Color::Cyan))).collect();
+        let second = Line::from_iter(std::iter::once(Span::styled(subject, if r.unread { BOLD } else { Style::new() })).chain([Span::styled(format!("  {}", e.extract), DIM)]));
+        item(first, tags, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread, app.picked.contains(&e.id)))
     }).collect())
 }
 
@@ -333,6 +339,7 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     if has_keys && c.field.is_none() {
         f.set_cursor_position(Position::new(text.x + (gutter + c.editor.screen_col() - c.editor.left) as u16, text.y + (c.editor.row() - c.editor.top) as u16));
     }
+    if has_keys { c.draw_names(f, inside); }
     app.areas.push((inside, Focus::Compose));
 }
 
