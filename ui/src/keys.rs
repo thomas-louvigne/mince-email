@@ -4,7 +4,7 @@
 use crate::state::{Ctx, Focus};
 use crate::{actions, compose, editor};
 use leptos::prelude::*;
-use mince_core::keybindings::{Place, Resolution};
+use mince_core::keybindings::{MailAction, Place, Resolution};
 use mince_core::tabs::Kind;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, KeyboardEvent};
@@ -83,7 +83,7 @@ fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
     let resolution = ctx.setup.with_untracked(|s| ctx.chord.try_update_value(|c| c.step(&s.keybindings, places, &token)));
     match resolution.unwrap_or(Resolution::None) {
         Resolution::Action(place, id) => {
-            ctx.status.set(Default::default());
+            ctx.quiet(place == Place::Mail && MailAction::from_id(&id).is_some_and(MailAction::only_moves));
             if actions::run(ctx, place, &id, &token) { ev.prevent_default(); }
         }
         Resolution::Pending(keys) => { ev.prevent_default(); ctx.say(format!("{keys} …")); }
@@ -94,6 +94,7 @@ fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
         Resolution::None if token == "Escape" && ctx.focus.get_untracked() == Focus::Reader => {
             if ctx.setup.with_untracked(|s| s.settings.beside) { ctx.focus.set(Focus::Mails); compose::focus_soon(".mails"); } else { actions::close(ctx); }
         }
+        Resolution::None if token == "Escape" && !in_text && untrack(|| ctx.searching()) => { ctx.leave_search(); actions::to_mails(ctx); }
         Resolution::None => if in_text && editor::plain_key(ctx, &token, typed(ev)) { ev.prevent_default(); },
     }
 }

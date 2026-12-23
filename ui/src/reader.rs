@@ -91,7 +91,12 @@ pub fn Reader() -> impl IntoView {
         if let Some(v) = view.get() { v.set_scroll_top(0); if ctx.focus.get_untracked() == Focus::Reader { let _ = v.focus(); } }
     });
     let name = move |a: MailAction| ctx.t(&format!("action_{}", a.id()));
-    let act = move |a: MailAction| { ctx.focus.set(Focus::Reader); crate::actions::mail(ctx, a); };
+    let act = move |a: MailAction| {
+        ctx.focus.set(Focus::Reader);
+        ctx.only_read.set_value(true);
+        crate::actions::mail(ctx, a);
+        ctx.only_read.set_value(false);
+    };
     let button = move |a: MailAction, class: &'static str| view! { <button class=class aria-label=move || name(a) title=move || format!("{} ({})", name(a), ctx.shortcut(a.id())) on:click=move |_| act(a)>{icon(a.id())}<span>{move || name(a)}</span></button> };
     let flags = Memo::new(move |_| ctx.opened.with(|o| o.as_ref().map(|o| o.mail.envelope.flags).unwrap_or_default()));
     let tool = move |a: MailAction| view! { <button class="tool" class:on=move || a == MailAction::ToggleStar && flags.get().starred aria-label=move || name(a) title=move || format!("{} ({})", name(a), ctx.shortcut(a.id())) on:click=move |_| act(a)>{icon(a.id())}</button> };

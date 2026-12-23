@@ -12,7 +12,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Mince Email", "width": 1400, "height": 900 }],
+    "windows": [{ "title": "Mince Email", "width": 1400, "height": 900, "minWidth": 900, "minHeight": 500 }],
     "security": {
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http: https:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'"
     }

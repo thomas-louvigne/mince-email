@@ -10,10 +10,13 @@ use mince_core::wire::Action;
 use std::collections::HashSet;
 
 impl App {
-    /// The mails an action is done to: those selected, else the conversation folded
+    /// Whether the list, so what is selected in it, is on the screen.
+    fn list_shown(&self) -> bool { self.areas.iter().any(|(_, f)| *f == Focus::Mails) }
+
+    /// The mails an action is done to: those selected while they are seen, else the conversation folded
     /// on the line of the cursor, else the mail that has the keyboard.
     pub fn targets(&self) -> Vec<Envelope> {
-        if self.focus == Focus::Mails && !self.picked.is_empty() { return self.mails.iter().filter(|e| self.picked.contains(&e.id)).cloned().collect(); }
+        if (self.focus == Focus::Mails || self.list_shown()) && !self.picked.is_empty() { return self.mails.iter().filter(|e| self.picked.contains(&e.id)).cloned().collect(); }
         let Some(e) = self.current() else { return vec![] };
         let of_line = self.focus != Focus::Thread && self.tabs.at() == 0 && self.selected().is_some_and(|s| s.id == e.id);
         if !of_line { return vec![e.clone()]; }
@@ -31,7 +34,7 @@ impl App {
         self.pending.push((set.clone(), action.clone()));
         let read_here = self.reading.as_ref().is_some_and(|r| set.contains(&r.mail.envelope.id));
         if action.takes_away() {
-            self.picked.clear();
+            self.picked.retain(|id| !set.contains(id));
             if read_here && self.tabs.at() > 0 { self.close_tab(); } else if read_here { self.read_next(next); }
             self.tabs.forget(|k| k.mail().is_none_or(|e| !set.contains(&e.id)));
         } else if let Some(r) = self.reading.as_mut().filter(|_| read_here) {
@@ -64,6 +67,7 @@ impl App {
         self.say_with(key, values);
         let Some(undo) = self.kb.of("undo_mail").first().filter(|_| undoable).map(|k| display(k)) else { return };
         self.status.0 += &format!("  ·  {}", self.texts.with("undo_with", &[("key", &undo)]));
+        self.undoable = self.status.0.clone();
     }
 
     pub fn look_for_version(&mut self) {
@@ -77,8 +81,13 @@ impl App {
 
     pub fn undo(&mut self) {
         self.job(|e| e.undo(), |app, undone| {
-            if let Some(key) = app.ok(undone) { app.say(key.unwrap_or("nothing_to_undo")); }
+            let undone = app.ok(undone);
             app.refresh();
+            match undone {
+                Some(Some(u)) => { app.say(&u.key); app.select_one_of(&u.mails); }
+                Some(None) => app.say("nothing_to_undo"),
+                None => {}
+            }
         });
     }
 

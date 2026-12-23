@@ -56,8 +56,13 @@ actions! {
         Delete => "delete_mail", Archive => "archive", Move => "move_mail", Tag => "tag_mail", NotSpam => "not_spam", Spam => "spam", DeleteAllSpam => "delete_all_spam", NewFolder => "new_folder", FolderMenu => "folder_menu",
         Select => "select_mail", SelectAll => "select_all_mails", Undo => "undo_mail",
         ToggleRead => "toggle_read", ToggleStar => "toggle_star",
-        SaveAsFile => "save_as_file", SaveAttachments => "save_attachments", LoadImages => "load_images",
+        SaveAsFile => "save_as_file", SaveAttachments => "save_attachments", LoadImages => "load_images", Find => "find_mail",
     }
+}
+
+impl MailAction {
+    /// Whether it only moves the cursor or the page: what was just told stays on the screen.
+    pub fn only_moves(self) -> bool { matches!(self, Self::Next | Self::Previous | Self::First | Self::Last | Self::ScrollDown | Self::ScrollUp) }
 }
 
 actions! {

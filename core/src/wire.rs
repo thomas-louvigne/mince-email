@@ -4,7 +4,7 @@ use crate::account::Account;
 use crate::compose::Draft;
 use crate::i18n::Texts;
 use crate::keybindings::Keybindings;
-use crate::mail::{Envelope, Mail};
+use crate::mail::{Envelope, Mail, MailId};
 use crate::options::Own;
 use crate::Settings;
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,10 @@ pub enum ConfigFile { Settings, Accounts, Keybindings, Theme }
 /// A mail opened, with those of its conversation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opened { pub mail: Mail, pub thread: Vec<Envelope> }
+
+/// The last action undone: the key of what to say, and the mails that are as before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Undone { pub key: String, pub mails: Vec<MailId> }
 
 /// What went wrong: the key of its text, and its `{detail}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

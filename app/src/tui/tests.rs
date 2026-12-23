@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 mod acts;
 mod contacts;
 mod settings;
+mod sorting;
 mod writing;
 
 struct Bench { dir: tempfile::TempDir, fake: Fake, app: App, terminal: Terminal<TestBackend> }
@@ -241,7 +242,7 @@ fn what_is_done_to_mails() {
     b.write("tra");
     b.press("Enter");
     assert!(b.app.mails.is_empty());
-    b.sees(&["No mail here."]);
+    b.sees(&["All sorted"]);
     b.click("Trash");
     b.app.mail_action(mince_core::keybindings::MailAction::Delete);
     b.sees(&["for good?"]);

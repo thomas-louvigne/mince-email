@@ -20,6 +20,7 @@ pub mod i18n;
 pub mod images;
 pub mod keybindings;
 pub mod layout;
+pub mod line;
 pub mod links;
 pub mod list;
 pub mod mail;

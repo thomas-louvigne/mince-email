@@ -75,7 +75,8 @@ fn a_mail_read_answered_and_sent() {
     assert_eq!(b.mails().len(), 1);
     let found: Vec<Envelope> = b.ask("mails", Args::new().with("source", mince_core::wire::Source::Search("noon".into()))).unwrap();
     assert!(!found.is_empty());
-    assert_eq!(b.ask::<Option<String>>("undo", Args::new()).unwrap().as_deref(), Some("undone"));
+    let undone = b.ask::<Option<mince_core::wire::Undone>>("undo", Args::new()).unwrap().unwrap();
+    assert_eq!((undone.key.as_str(), undone.mails.len()), ("undone", 1));
     assert_eq!(b.mails().len(), 2);
 }
 

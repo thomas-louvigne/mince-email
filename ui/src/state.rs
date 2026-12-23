@@ -10,6 +10,7 @@ use mince_core::account::{mailboxes, Account};
 use mince_core::compose::Draft;
 use mince_core::editor::Editor;
 use mince_core::keybindings::Chord;
+use mince_core::line::row_of;
 use mince_core::list::{account_in_use, apply, rows, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::options::Own;
@@ -17,7 +18,7 @@ use mince_core::tabs::Tabs;
 use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source};
 use mince_core::Settings;
 use serde_json::json;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::future::Future;
 
 /// The part with the keyboard.
@@ -26,6 +27,10 @@ pub enum Focus { Folders, Mails, Reader, Thread, Attachments, Compose }
 
 #[derive(Debug, Clone, Default)]
 pub struct Status { pub text: String, pub error: bool, pub done: bool, /** A button undoes it, for so many seconds. */ pub undo: Option<u32>, /** A mail leaves at the end of them: they are counted down. */ pub leaves: bool }
+
+/// Where the list is with its mails: none to show does not mean there are none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing { Loading, Ready, Failed }
 
 pub type Answer<T> = Result<T, Failure>;
 
@@ -47,6 +52,9 @@ pub struct Ctx {
     pub setup: RwSignal<Setup>,
     pub folders: RwSignal<Vec<Folder>>,
     pub source: RwSignal<Source>,
+    pub listing: RwSignal<Listing>,
+    /// What the list showed before a search, and the mail of its cursor.
+    before_search: StoredValue<Option<(Source, Option<MailId>)>>,
     pub mails: RwSignal<Vec<Envelope>>,
     pub drafts: RwSignal<Vec<Saved>>,
     pub unfolded: RwSignal<HashSet<String>>,
@@ -55,6 +63,10 @@ pub struct Ctx {
     /// The mails selected, and the last line that was.
     pub picked: RwSignal<HashSet<MailId>>,
     pub anchor: StoredValue<usize>,
+    /// How many lines the list shows at once.
+    pub page: StoredValue<usize>,
+    /// A button of the mail read is pressed: it is about that mail, whatever is selected.
+    pub only_read: StoredValue<bool>,
     /// What is shown but not done yet on the server.
     pub pending: StoredValue<Vec<(HashSet<MailId>, Action)>>,
     pub opened: RwSignal<Option<Opened>>,
@@ -71,6 +83,8 @@ pub struct Ctx {
     pub adding: RwSignal<bool>,
     pub status: RwSignal<Status>,
     pub syncing: RwSignal<BTreeSet<String>>,
+    /// The accounts whose last synchronisation failed, and why.
+    pub failing: RwSignal<BTreeMap<String, String>>,
     pub chord: StoredValue<Chord>,
     /// A refresh runs; another was asked meanwhile.
     refreshing: StoredValue<(bool, bool)>,
@@ -83,10 +97,10 @@ impl Ctx {
         });
         let (mails, unfolded) = (RwSignal::new(vec![]), RwSignal::new(HashSet::new()));
         Self {
-            setup, mails, unfolded, folders: RwSignal::new(vec![]), source: RwSignal::default(), drafts: RwSignal::new(vec![]),
+            setup, mails, unfolded, folders: RwSignal::new(vec![]), source: RwSignal::default(), listing: RwSignal::new(Listing::Loading), before_search: StoredValue::default(), drafts: RwSignal::new(vec![]),
             rows: Memo::new(move |_| mails.with(|m| unfolded.with(|u| rows(m, setup.with(|s| s.settings.conversations), u)))),
-            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(), drag: Drag::default(),
-            focus: RwSignal::new(Focus::Mails), tabs: RwSignal::default(), writing_in: RwSignal::new(0), adding: RwSignal::new(false), status: RwSignal::default(), syncing: RwSignal::default(), chord: StoredValue::default(), refreshing: StoredValue::default(),
+            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), page: StoredValue::new(1), only_read: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(), drag: Drag::default(),
+            focus: RwSignal::new(Focus::Mails), tabs: RwSignal::default(), writing_in: RwSignal::new(0), adding: RwSignal::new(false), status: RwSignal::default(), syncing: RwSignal::default(), failing: RwSignal::default(), chord: StoredValue::default(), refreshing: StoredValue::default(),
         }
     }
 
@@ -137,6 +151,13 @@ impl Ctx {
         Ok(())
     }
 
+    /// What was told goes with the next key, but an error or what can be undone
+    /// stays while only the cursor moves.
+    pub fn quiet(&self, only_moves: bool) {
+        let kept = self.status.with_untracked(|s| s.error || s.undo.is_some());
+        if !(only_moves && kept) { self.status.set(Default::default()); }
+    }
+
     /// The mails of the accounts that are no more are not shown.
     pub fn forget_accounts(self) {
         let known = |o: &Opened| self.setup.with_untracked(|s| s.accounts.iter().any(|a| a.name == o.mail.envelope.id.account));
@@ -154,6 +175,7 @@ impl Ctx {
             if !self.refreshing.with_value(|r| r.1) { break; }
         }
         self.refreshing.set_value((false, false));
+        if result.is_err() { self.listing.set(Listing::Failed); }
         result
     }
 
@@ -175,10 +197,16 @@ impl Ctx {
     /// The mails of the list read again, the cursor on the same one.
     pub async fn reload(self) -> Answer<()> {
         let source = self.source.get_untracked();
-        if source == Source::Drafts { self.drafts.set(ask("drafts", json!({})).await?); }
+        let done = self.reload_from(&source).await;
+        if self.source.get_untracked() == source { self.listing.set(if done.is_ok() { Listing::Ready } else { Listing::Failed }); }
+        done
+    }
+
+    async fn reload_from(self, source: &Source) -> Answer<()> {
+        if *source == Source::Drafts { self.drafts.set(ask("drafts", json!({})).await?); }
         let mut mails: Vec<Envelope> = ask("mails", json!({ "source": source })).await?;
         // Another folder was opened meanwhile
-        if self.source.get_untracked() != source { return Ok(()); }
+        if self.source.get_untracked() != *source { return Ok(()); }
         let here = self.selected().map(|e| e.id);
         self.pending.with_value(|p| for (ids, action) in p { apply(&mut mails, ids, action); });
         if self.picked.with_untracked(|p| !p.is_empty()) {
@@ -197,14 +225,42 @@ impl Ctx {
         if let Some(at) = at { self.row_at.set(at); }
     }
 
+    /// The cursor on the first line that stands for one of the mails `ids`.
+    pub fn put_cursor_on_one_of(&self, ids: &[MailId]) {
+        let at = self.rows.with_untracked(|r| self.mails.with_untracked(|m| row_of(m, r, ids)));
+        if let Some(at) = at { self.row_at.set(at); }
+    }
+
     /// The mails of `source` shown, the cursor on the first one.
     pub fn show(self, source: Source) {
+        let here = (self.source.get_untracked(), self.selected().map(|e| e.id));
+        self.before_search.update_value(|b| *b = match (&source, b.take()) {
+            (Source::Search(_), None) => Some(here),
+            (Source::Search(_), before) => before,
+            _ => None,
+        });
+        self.go_to(source);
+        self.run(self.reload());
+    }
+
+    /// The results of a search left for what was shown before, its cursor too.
+    pub fn leave_search(self) {
+        let (source, id) = self.before_search.try_update_value(Option::take).flatten().unwrap_or_default();
+        self.go_to(source);
+        self.run(async move {
+            self.refresh().await?;
+            if let Some(id) = id { self.put_cursor(&id); }
+            Ok(())
+        });
+    }
+
+    fn go_to(self, source: Source) {
+        self.listing.set(Listing::Loading);
         self.unfolded.update(HashSet::clear);
         self.picked.update(HashSet::clear);
         self.mails.set(vec![]);
         self.row_at.set(0);
         self.source.set(source);
-        self.run(self.reload());
     }
 
     /// How many lines the list has.

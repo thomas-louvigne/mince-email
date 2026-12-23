@@ -9,7 +9,7 @@ use mince_core::contact::{CardServer, ContactId, Contacts, Typed};
 use mince_core::keybindings::Keybindings;
 use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::update::Update;
-use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source, Suggestion};
+use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source, Suggestion, Undone};
 use mince_core::Settings;
 use std::sync::Arc;
 use tauri::{command, ipc::Invoke, AppHandle, Runtime, State};
@@ -76,9 +76,9 @@ pub fn delete_folder(engine: E, account: String, name: String) -> Answer<()> { O
 #[command(async)]
 pub fn find_contacts(engine: E, account: Option<String>) -> Answer<Option<usize>> { Ok(engine.find_contacts(account.as_deref())?) }
 
-/// The last action undone: the key of what to say.
+/// The last action undone.
 #[command(async)]
-pub fn undo(engine: E) -> Answer<Option<&'static str>> { Ok(engine.undo()?) }
+pub fn undo(engine: E) -> Answer<Option<Undone>> { Ok(engine.undo()?) }
 
 #[command(async)]
 pub fn keep(engine: E, id: MailId) -> Answer<String> { Ok(engine.keep(&id, engine.settings().recent_format)?.display().to_string()) }

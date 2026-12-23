@@ -17,7 +17,7 @@ fn path(name: &str) -> &'static str {
         "reply_all" => "M7 6l-5 6 5 6M13 6l-6 6 6 6M7 12h7a7 7 0 0 1 7 7",
         "forward" => "M14 6l6 6-6 6M20 12h-9a7 7 0 0 0-7 7",
         "move_mail" => "M3 6h6l2 3h10v10H3z",
-        "spam" => "M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 7.5v5.5M12 16v.5",
+        "spam" | "failed" => "M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 7.5v5.5M12 16v.5",
         "new_folder" => "M3 6h6l2 3h10v10H3zM12 11.5v5M9.5 14h5",
         "tag_mail" => "M4 4h8l8.5 8.5-8 8L4 12zM8.5 8.5h.01",
         "not_spam" => "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM8.5 11.5l2.5 2.5 4.5-4.5",

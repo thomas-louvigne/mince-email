@@ -2,7 +2,7 @@
 //! The list shows it at once; the server follows.
 
 use crate::api::ask;
-use crate::compose::focus_soon;
+use crate::compose::{focus_now, focus_soon};
 use crate::icons::icon;
 use crate::popup::{Command, Popup};
 use crate::state::{Answer, Ctx, Focus, Status};
@@ -10,7 +10,8 @@ use leptos::prelude::*;
 use mince_core::keybindings::MailAction;
 use mince_core::list::{after, apply, behind, in_junk, in_trash, is_junk, of_one_account};
 use mince_core::mail::{Envelope, MailId};
-use mince_core::wire::{Action, Source};
+use mince_core::wire::{Action, Source, Undone};
+use mince_core::Frame;
 use serde_json::json;
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
@@ -21,11 +22,16 @@ const STAY: u32 = 10;
 fn ids(mails: &[Envelope]) -> Vec<MailId> { mails.iter().map(|e| e.id.clone()).collect() }
 
 impl Ctx {
-    /// The mails an action is done to: those selected, else the conversation folded
+    /// Whether the list, so what is selected in it, is on the screen.
+    fn list_shown(&self) -> bool {
+        self.tabs.with_untracked(|t| t.at()) == 0 && self.setup.with_untracked(|s| !s.settings.layout.hidden.contains(&Frame::Mails) && (s.settings.beside || self.opened.with_untracked(Option::is_none)))
+    }
+
+    /// The mails an action is done to: those selected while they are seen, else the conversation folded
     /// on the line of the cursor, else the mail that has the keyboard.
     pub fn targets(&self) -> Vec<Envelope> {
         let picked = self.picked.get_untracked();
-        if self.focus.get_untracked() == Focus::Mails && !picked.is_empty() { return self.mails.with_untracked(|m| m.iter().filter(|e| picked.contains(&e.id)).cloned().collect()); }
+        if !picked.is_empty() && !self.only_read.get_value() && (self.focus.get_untracked() == Focus::Mails || self.list_shown()) { return self.mails.with_untracked(|m| m.iter().filter(|e| picked.contains(&e.id)).cloned().collect()); }
         let Some(e) = self.current() else { return vec![] };
         let of_line = self.focus.get_untracked() != Focus::Thread && self.tabs.with_untracked(|t| t.at()) == 0 && self.selected().is_some_and(|s| s.id == e.id);
         if of_line { let at = self.row_at.get_untracked(); self.of_lines(at..=at) } else { vec![e] }
@@ -61,7 +67,7 @@ impl Ctx {
         if let Some(id) = &next { self.put_cursor(id); }
         let read_here = self.opened.with_untracked(|o| o.as_ref().is_some_and(|o| set.contains(&o.mail.envelope.id)));
         if action.takes_away() {
-            self.picked.update(HashSet::clear);
+            self.picked.update(|p| p.retain(|id| !set.contains(id)));
             let tab = self.tabs.with_untracked(|t| t.at());
             if read_here && tab > 0 { self.run(self.close_tab(tab)); } else if read_here { self.read_next(next); }
             self.tabs.update(|t| t.forget(|o| !set.contains(&o.mail.envelope.id)));
@@ -111,9 +117,11 @@ impl Ctx {
 
     pub fn undo(self) {
         self.run(async move {
-            let key: Option<String> = ask("undo", json!({})).await?;
-            self.say(self.t(key.as_deref().unwrap_or("nothing_to_undo")));
-            self.refresh().await
+            let undone: Option<Undone> = ask("undo", json!({})).await?;
+            self.say(self.t(undone.as_ref().map_or("nothing_to_undo", |u| &u.key)));
+            self.refresh().await?;
+            if let Some(u) = undone { self.put_cursor_on_one_of(&u.mails); }
+            Ok(())
         });
     }
 
@@ -179,11 +187,11 @@ pub fn Selection() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     let button = move |a: MailAction| {
         let name = move || ctx.t(&format!("action_{}", a.id()));
-        view! { <button class="tool" aria-label=name title=move || format!("{} ({})", name(), ctx.shortcut(a.id())) on:click=move |_| { ctx.focus.set(Focus::Mails); crate::actions::mail(ctx, a); }>{icon(a.id())}</button> }
+        view! { <button class="tool" aria-label=name title=move || format!("{} ({})", name(), ctx.shortcut(a.id())) on:click=move |_| { ctx.focus.set(Focus::Mails); focus_now(".mails"); crate::actions::mail(ctx, a); }>{icon(a.id())}</button> }
     };
     view! {
-        <div class="selection" role="toolbar" aria-label=move || ctx.t("action_select_mail")>
-            <button class="tool" aria-label=move || ctx.t("select_none") title=move || ctx.t("select_none") on:click=move |_| ctx.picked.update(HashSet::clear)>{icon("close")}</button>
+        <div class="selection" role="toolbar" aria-label=move || ctx.t("selection")>
+            <button class="tool" aria-label=move || ctx.t("select_none") title=move || ctx.t("select_none") on:click=move |_| { ctx.picked.update(HashSet::clear); crate::actions::to_mails(ctx); }>{icon("close")}</button>
             <strong>{move || ctx.with_values("selected_count", &[("count", &ctx.picked.with(HashSet::len).to_string())])}</strong>
             <span class="end"></span>
             <Show when=move || { let picked = ctx.picked.get(); ctx.folders.with(|f| in_junk(f, &ctx.mails.with(|m| m.iter().filter(|e| picked.contains(&e.id)).cloned().collect::<Vec<_>>()))) }>{button(MailAction::NotSpam)}</Show>

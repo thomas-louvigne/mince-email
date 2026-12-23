@@ -40,10 +40,16 @@ fn App() -> impl IntoView {
     api::listen(move |told| match told {
         Told::Changed => ctx.run(ctx.refresh()),
         Told::Syncing(account, on) => {
+            if on { ctx.failing.update(|f| { f.remove(&account); }); }
             ctx.syncing.update(|s| if on { s.insert(account); } else { s.remove(&account); });
             if !on { ctx.run(ctx.refresh()); }
         }
-        Told::Failed(account, e) => { ctx.fail(&e); ctx.status.update(|s| s.text = format!("{account} · {}", s.text)); }
+        Told::Failed(account, e) => {
+            ctx.fail(&e);
+            let reason = ctx.status.with_untracked(|s| s.text.clone());
+            ctx.status.update(|s| s.text = format!("{account} · {reason}"));
+            ctx.failing.update(|f| { f.insert(account, reason); });
+        }
         Told::Contacts => ctx.run(ctx.load_contacts()),
         Told::Closing => ctx.run(ctx.quit()),
     });
@@ -53,6 +59,8 @@ fn App() -> impl IntoView {
     window_event_listener(leptos::ev::focus, move |_| ctx.run(ctx.reload_files()));
     // What is written is saved from time to time
     set_interval(move || ctx.run(async move { if !ctx.editing_file() { ctx.save_draft().await?; } Ok(()) }), std::time::Duration::from_secs(10));
+    // Screen readers and hyphens follow the language in use
+    Effect::new(move |_| if let Some(e) = document().document_element() { let _ = e.set_attribute("lang", &ctx.language()); });
     let theme = move || ctx.setup.with(|s| format!("<style>{}</style>", s.theme.replace("</", "")));
     let place = Memo::new(move |_| (ctx.in_settings(), ctx.in_contacts()));
     let size = move || format!("font-size: {}px", ctx.setup.with(|s| s.settings.font_size));
@@ -65,7 +73,7 @@ fn App() -> impl IntoView {
                 (_, true) => view! { <contacts::ContactsView/> }.into_any(),
                 _ => view! { <frames::Columns/> }.into_any(),
             }}
-            <footer class="status toast" role="status" class:error=move || ctx.status.with(|s| s.error) class:done=move || ctx.status.with(|s| s.done)>
+            <footer class="status toast" role=move || if ctx.status.with(|s| s.error) { "alert" } else { "status" } class:error=move || ctx.status.with(|s| s.error) class:done=move || ctx.status.with(|s| s.done)>
                 // Drawn again each time: it fades from then
                 {move || ctx.status.with(|s| (!s.text.is_empty() || s.leaves).then(|| view! { <p style=s.undo.map(|n| format!("animation-delay: {n}s"))>{s.done.then(|| icons::icon("check"))}{if s.leaves { view! { <Leaving seconds=s.undo.unwrap_or_default()/> }.into_any() } else { s.text.clone().into_any() }}{s.undo.map(|_| view! { <button title=ctx.shortcut("undo_mail") on:click=move |_| ctx.undo()>{ctx.t("undo")}</button> })}</p> }))}
             </footer>

@@ -78,6 +78,7 @@ pub(super) const MAIL: Pairs = &[
     ("save_as_file", &["w"]),
     ("save_attachments", &["shift+e"]),
     ("load_images", &["i"]),
+    ("find_mail", &["/"]),
 ];
 
 pub(super) const EDITOR: Pairs = &[

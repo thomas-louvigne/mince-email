@@ -19,7 +19,7 @@ ANSWERS.setup.settings.undo_send_seconds = 10;
 const COMMANDS = {
     setup: () => ANSWERS.setup,
     folders: () => ANSWERS.folders,
-    mails: ({ source }) => source === 'Drafts' ? [] : source === 'Starred' ? ANSWERS.mails.filter(m => m.flags.starred) : source.Folder ? ANSWERS.mails.filter(m => m.id.account === source.Folder.account && (m.id.folder === 'Indésirables') === (source.Folder.name === 'Indésirables')) : ANSWERS.mails.filter(m => m.id.folder !== 'Indésirables'),
+    mails: ({ source }) => window.unreadable ? (() => { throw { key: 'error_storage', detail: '' }; })() : source?.Search === 'zzz' ? [] : source === 'Drafts' ? [] : source === 'Starred' ? ANSWERS.mails.filter(m => m.flags.starred) : source.Folder ? ANSWERS.mails.filter(m => m.id.account === source.Folder.account && (m.id.folder === 'Indésirables') === (source.Folder.name === 'Indésirables')) : ANSWERS.mails.filter(m => m.id.folder !== 'Indésirables'),
     drafts: () => drafts,
     read: ({ id }) => ({ ...(ANSWERS.read[place(id)] ?? ANSWERS.read[0]), mail: { ...(ANSWERS.read[place(id)] ?? ANSWERS.read[0]).mail, envelope: ANSWERS.mails[place(id)] } }),
     act: ({ ids, action }) => {
@@ -34,7 +34,7 @@ const COMMANDS = {
         return true;
     },
     mark_read: ({ id }) => { ANSWERS.mails[place(id)].flags.seen = true; },
-    undo: () => { if (!done.length) return null; ANSWERS.mails = done.pop(); return 'undone'; },
+    undo: () => { if (!done.length) return null; const now = ANSWERS.mails; ANSWERS.mails = done.pop(); return { key: 'undone', mails: ANSWERS.mails.filter(m => !now.some(n => n.id.uid === m.id.uid && n.id.folder === m.id.folder)).map(m => m.id) }; },
     reply: () => ANSWERS.reply,
     new_draft: () => ANSWERS.new_draft,
     attach: () => [ANSWERS.image ? '/tmp/pic.png' : '/tmp/note.txt'],

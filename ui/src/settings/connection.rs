@@ -16,6 +16,8 @@ pub fn Password(value: RwSignal<String>, #[prop(optional)] required: bool, /** W
     let (seen, set_seen) = signal(false);
     let says = move || ctx.t(if seen.get() { "password_hide" } else { "password_show" });
     let leave = move |ev: web_sys::FocusEvent| {
+        // The form closed takes the cursor away too, with nothing left to do
+        if seen.is_disposed() { return; }
         let within = |n: &web_sys::Node| ev.related_target().and_then(|t| t.dyn_into::<web_sys::Node>().ok()).is_some_and(|to| n.contains(Some(&to)));
         let stays = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Node>().ok()).is_some_and(|n| within(&n));
         if let (false, Some(f)) = (stays, on_leave) { f.run(()); }

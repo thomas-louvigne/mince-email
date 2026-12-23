@@ -14,7 +14,11 @@ fn holds(b: &Bench, wanted: &[(&str, usize)]) { assert_eq!(held(b), wanted.iter(
 
 fn one(b: &Bench, name: &str) -> Envelope { b.engine.mails(&folder("work", name)).unwrap().remove(0) }
 
-fn undo(b: &Bench) { assert_eq!(b.engine.undo(), Ok(Some("undone"))); }
+fn undo(b: &Bench) -> Vec<MailId> {
+    let done = b.engine.undo().unwrap().unwrap();
+    assert_eq!(done.key, "undone");
+    done.mails
+}
 
 #[test]
 fn a_tag_is_a_folder_the_mail_is_also_in() {
@@ -92,7 +96,8 @@ fn what_could_not_be_undone_can_be_later() {
     b.fake.world().down = true;
     assert!(matches!(b.engine.undo(), Err(Error::Network(_))));
     b.fake.world().down = false;
-    undo(&b);
+    // The mail that came back is named, with the number it has now
+    assert_eq!(undo(&b), [lunch(&b)]);
     holds(&b, &[("INBOX", 2)]);
 }
 
@@ -115,7 +120,7 @@ fn a_mail_taken_back_before_it_leaves() {
     let send = || { let (e, d, f) = (b.engine.clone(), draft.clone(), file.clone()); std::thread::spawn(move || e.send(Some(&f), &d)) };
     let sending = send();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while b.engine.undo() != Ok(Some("send_undone")) { assert!(std::time::Instant::now() < end); }
+    while b.engine.undo().unwrap().is_none_or(|u| u.key != "send_undone") { assert!(std::time::Instant::now() < end); }
     assert_eq!(sending.join().unwrap(), Ok(false));
     assert!(b.fake.world().sent.is_empty() && b.engine.drafts().len() == 1);
     // The program ends: what waits leaves at once

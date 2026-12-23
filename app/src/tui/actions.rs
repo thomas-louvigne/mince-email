@@ -19,7 +19,7 @@ impl App {
         let places = Place::TOGETHER[if !writing { 0 } else if self.compose.as_ref().is_some_and(|c| c.commands()) { 2 } else { 1 }];
         let Some(token) = keys::token(&key) else { return };
         match self.chord.step(&self.kb, places, &token) {
-            Resolution::Action(place, id) => { self.status = Default::default(); self.run(place, &id, &key); }
+            Resolution::Action(place, id) => { self.quiet(place == Place::Mail && MailAction::from_id(&id).is_some_and(MailAction::only_moves)); self.run(place, &id, &key); }
             Resolution::Pending(keys) => self.status = (format!("{keys} …"), false),
             Resolution::Aborted => self.status = Default::default(),
             Resolution::None if writing => { self.compose_key(&key); self.after_edit(); }
@@ -53,8 +53,9 @@ impl App {
             KeyCode::Enter => self.mail_action(MailAction::Open),
             KeyCode::Tab | KeyCode::Right => self.region(true),
             KeyCode::BackTab | KeyCode::Left => self.region(false),
-            KeyCode::Esc if self.focus == Focus::Mails => self.picked.clear(),
+            KeyCode::Esc if self.focus == Focus::Mails && !self.picked.is_empty() => self.picked.clear(),
             KeyCode::Esc if self.focus == Focus::Reader => if self.settings.beside && self.tabs.at() == 0 { self.focus = Focus::Mails; } else { self.close(); },
+            KeyCode::Esc if self.tabs.at() == 0 => self.leave_search(),
             _ => {}
         }
     }
@@ -108,8 +109,8 @@ impl App {
             MailAction::Previous => self.beside(-1),
             MailAction::First => self.step(isize::MIN),
             MailAction::Last => self.step(isize::MAX),
-            MailAction::ScrollDown => self.scroll(10),
-            MailAction::ScrollUp => self.scroll(-10),
+            MailAction::ScrollDown => self.page(1),
+            MailAction::ScrollUp => self.page(-1),
             MailAction::Open => self.open_here(),
             MailAction::OpenInTab => if let Some(id) = self.current().map(|e| e.id.clone()) { self.open_in_tab(&id); },
             MailAction::ToggleThread => self.toggle_thread(),
@@ -138,6 +139,7 @@ impl App {
             MailAction::SaveAttachments => self.save_attachments(),
             // The terminal shows the text of the mail: it has no images
             MailAction::LoadImages => {}
+            MailAction::Find => self.app_action(AppAction::Search),
         }
     }
 
@@ -167,6 +169,13 @@ impl App {
             Focus::Thread => if let Some(r) = &mut self.reading { r.thread_at = moved(r.thread_at, r.thread.len()); },
             Focus::Attachments => if let Some(r) = &mut self.reading { r.attachment_at = moved(r.attachment_at, r.mail.attachments.len()); },
         }
+    }
+
+    /// A page further in the list when it has the keyboard, else in the mail.
+    fn page(&mut self, n: isize) {
+        if self.focus != Focus::Mails { return self.scroll(n * 10); }
+        let height = self.areas.iter().find(|(_, f)| *f == Focus::Mails).map_or(20, |(a, _)| a.height as isize);
+        self.step(n * (height / 2 - 1).max(1));
     }
 
     fn scroll(&mut self, n: isize) {
@@ -207,7 +216,7 @@ impl App {
         if self.compose.is_some() && self.focus == Focus::Compose { self.close_compose(); }
         else if self.tabs.at() > 0 { self.close_tab(); }
         else if self.reading.take().is_some() { self.focus = Focus::Mails; }
-        else if matches!(self.source, Source::Search(_)) { self.open_entry(self.entry_at); }
+        else if matches!(self.source, Source::Search(_)) { self.leave_search(); }
     }
 
     /// The parts of the screen that can have the keyboard, in order.

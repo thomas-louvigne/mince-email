@@ -61,7 +61,8 @@ ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 | ~Ctrl+Z~          | annuler                                       |
 | ~Ctrl+S~          | le garder en fichier org-mode ou Markdown     |
 | ~Ctrl+Maj+S~      | enregistrer ses pièces jointes (téléchargements) |
-| ~Ctrl+Maj+F~      | chercher dans les mails                       |
+| ~/~ ~Ctrl+Maj+F~  | chercher dans les mails                       |
+| ~PageBas~ ~PageHaut~ | une page de la liste, ou du mail lu        |
 
 Pendant la lecture, les flèches font défiler le mail ; les autres touches de /Mail suivant/ et
 /Mail précédent/ (~n~ ~p~ avec les raccourcis Emacs, ~j~ ~k~ avec ceux de Vi) ouvrent celui du
@@ -93,7 +94,9 @@ une réponse aussi.
 
 Sélectionne plusieurs mails avec ~x~, un clic sur leur station, ou ~Maj~ et un clic pour
 tous ceux entre les deux ; l'action suivante porte sur tous, et ~Échap~ n'en sélectionne
-plus aucun. Sans sélection, elle porte sur le mail du curseur. Une conversation repliée
+plus aucun. Tant que la liste est à l'écran, c'est vrai même pendant la lecture d'un mail à
+côté ; seuls les boutons au-dessus de ce mail ne portent que sur lui. Sans sélection,
+l'action porte sur le mail du curseur. Une conversation repliée
 compte pour tous ses mails de la liste.
 
 Les mails se glissent aussi vers un dossier à la souris, dans la fenêtre et dans le
@@ -113,7 +116,7 @@ La liste change tout de suite et le mail suivant s'affiche, pendant que le serve
 S'il refuse, les mails reviennent et c'est dit.
 
 ~Ctrl+Z~ annule la dernière action, puis celle d'avant, jusqu'à cinquante, tant que tu
-n'as pas quitté. Un mail supprimé de la corbeille ne revient pas.
+n'as pas quitté, et remet le curseur sur le mail. Un mail supprimé de la corbeille ne revient pas.
 
 ** Tags
 
@@ -130,7 +133,7 @@ Un clic droit sur un tag en crée un autre, le renomme, lui donne une couleur ou
 couleur se voit à côté du tag et sur ses mails ; un tag du même nom dans un autre compte l'a aussi.
 Les tags qu'il contient prennent la même couleur, et chacun peut ensuite avoir la sienne. Supprimer un tag garde
 ses mails : ceux qui ne sont nulle part ailleurs vont dans l'archive. Un clic droit sur un mail
-permet de répondre, de mettre des tags, de le marquer comme spam ou de le supprimer.
+permet de répondre, d'archiver, de déplacer, de mettre des tags, de le marquer comme spam ou de le supprimer.
 
 - Le mail est copié : sur la plupart des serveurs, il prend sa place une fois par tag. Gmail garde un seul mail avec plusieurs libellés.
 - Lu ou étoilé à un endroit, il l'est aussi aux autres.
@@ -140,8 +143,9 @@ permet de répondre, de mettre des tags, de le marquer comme spam ou de le suppr
 
 ** Chercher
 
-~Ctrl+Maj+F~ cherche dans tous les dossiers de tous les comptes, sur cet ordinateur : tout
-s'y trouve une fois le premier téléchargement fini. Des filtres se mêlent aux mots :
+~/~ ou ~Ctrl+Maj+F~ cherche dans tous les dossiers de tous les comptes, sur cet ordinateur : tout
+s'y trouve une fois le premier téléchargement fini. ~Échap~ dans la liste revient à ce qu'elle
+montrait avant, le curseur à sa place. Des filtres se mêlent aux mots :
 
 | =de:paul= =à:ann= =objet:facture=   | qui et quoi ; ="deux mots"= entre guillemets  |
 | =pj:oui= =lu:non= =suivi:oui=       | l'état du mail                                |

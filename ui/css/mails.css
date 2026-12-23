@@ -1,45 +1,54 @@
 /* The list of the mails: each account a line of the map, each mail a station.
-   The heights of the lines are in mails.rs. */
-.mails { position: relative; flex: 1; overflow-y: auto; outline-offset: -2px; }
+   The heights of the lines are in mails.rs; the rest follows the size of the text. */
+.mails { position: relative; flex: 1; container-type: inline-size; overflow-y: auto; outline-offset: -2px; }
+/* Over the lines of the map, which go on without a station */
+.mails > .empty { position: absolute; z-index: 1; top: 22%; left: var(--edge, 16px); right: 0; margin: 0; padding: 0 1.5em; text-align: left; text-wrap: balance; }
+.mails > .empty p { margin: 0 0 1em; }
+/* Only told when it lasts */
+.waits { animation: waits .2s .2s backwards; }
+@keyframes waits { from { opacity: 0; } }
 .map { position: relative; min-height: 100%; }
 .track { position: absolute; z-index: 1; top: 0; bottom: 0; width: 4px; transform: translateX(-50%); background: var(--line); pointer-events: none; }
-.station { position: absolute; z-index: 2; top: 20px; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 3px solid var(--line); border-radius: 50%; background: var(--bg); }
+.station { position: absolute; z-index: 2; top: 1.38em; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 3px solid var(--line); border-radius: 50%; background: var(--bg); }
 .unread .station { width: 18px; height: 18px; border-width: 5px; background: var(--fg-strong); }
 .many .station { width: 22px; height: 16px; border-radius: 9px; }
 .many.unread .station { width: 26px; height: 18px; }
 .inside .station { width: 10px; height: 10px; border-width: 2.5px; }
 
-.line { position: absolute; left: 0; right: 0; padding: 10px 16px 0 var(--edge, 16px); display: grid; grid-template-columns: minmax(0, 1fr) auto fit-content(45%) auto; gap: 1px 8px; align-content: start; font-size: 14.5px; line-height: 20px; cursor: pointer; }
+.line { position: absolute; left: 0; right: 0; padding: .69em 16px 0 var(--edge, 16px); display: grid; grid-template-columns: minmax(min(8em, 45%), 1fr) auto fit-content(45%) auto; gap: 1px 8px; align-content: start; font-size: .967em; line-height: 1.38; cursor: pointer; }
 .line::after { content: ""; position: absolute; left: var(--edge, 16px); right: 0; bottom: 0; border-bottom: 1px solid var(--border); opacity: .6; }
 .line:hover { background: color-mix(in srgb, var(--bg3) 55%, transparent); }
-.line[aria-selected=true] { background: var(--bg3); }
+/* The mail of the cursor, seen whatever has the keyboard and among those selected */
+.line.at { background: var(--bg3); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-dim) 60%, transparent); }
 .mails:focus-visible { outline: 0; }
-.mails:focus-visible .line[aria-selected=true] { box-shadow: inset 0 0 0 2px var(--accent2); }
+.mails:focus-visible .line.at { box-shadow: inset 0 0 0 2px var(--accent2); }
 .line > *, .line b, .line strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who { display: flex; gap: 6px; }
 .line b, .line strong { font-weight: 400; }
 .unread b, .unread strong { font-weight: 800; color: var(--fg-strong); }
 .unread .date { color: var(--fg); font-weight: 700; }
-.what { grid-row: 2; grid-column: 1 / -1; display: grid; font-size: 14px; line-height: 19px; }
-.what span { color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.what { grid-row: 2; grid-column: 1 / -1; display: grid; font-size: .966em; line-height: 1.36; }
+.what span { color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .93em; }
 .marks { display: flex; gap: 4px; color: var(--fg-dim); }
-.marks .icon { width: 15px; height: 20px; }
+.marks .icon { width: 1.03em; height: 1.38em; }
 .line .marks .icon:has([d^="M12 4l2.4"]) { color: var(--yellow); fill: currentColor; }
-.line .date { font-size: 12.5px; }
+.line .date { min-width: max-content; font-size: .862em; line-height: 1.6; }
 /* The triangle of a conversation: to the right folded, down when its mails are under it */
-.fold { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 -4px 0 0; padding: 0; border: 0; color: var(--fg-dim); }
+.fold { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: -2px -5px -2px -5px; padding: 0; border: 0; color: var(--fg-dim); }
 .fold:hover { color: var(--fg); }
 .fold .icon { width: 13px; height: 13px; fill: currentColor; transition: transform .15s; }
 .fold[aria-expanded=true] .icon { transform: rotate(90deg); }
-.count { flex: none; padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 17px; }
+.count { flex: none; padding: 0 7px; border-radius: 9px; font-size: .83em; line-height: 1.42; }
 .inside { padding-left: calc(var(--edge, 16px) + 16px); }
 
 /* Over the whole width, a mail is one line */
-.wide .line { grid-template-columns: 15em minmax(0, 1fr) auto fit-content(20em) 5.5em; align-items: center; padding-top: 11px; padding-right: 24px; }
-.wide .what { grid-row: 1; grid-column: 2; grid-template-columns: auto minmax(0, 1fr); gap: 10px; line-height: 20px; }
+.wide .line { grid-template-columns: 15em minmax(0, 1fr) auto fit-content(20em) 5.5em; align-items: center; padding-top: .76em; padding-right: 24px; }
+.wide .what { grid-row: 1; grid-column: 2; grid-template-columns: auto minmax(0, 1fr); gap: 10px; line-height: 1.43; }
 .wide .what strong { max-width: 34em; }
 .wide .date { text-align: right; }
 .wide .station { top: 50%; }
+
+@container (max-width: 50em) { .wide .line { grid-template-columns: 9em minmax(10em, 1fr) auto fit-content(20%) 5em; } }
 
 /* The inboxes, together or one by one */
 .pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 14px; }
@@ -58,12 +67,26 @@
 .line.picked .pick + .station { background: var(--line); }
 .picked .station .icon { display: block; }
 .line.picked { background: color-mix(in srgb, var(--accent) 26%, var(--bg)); }
-.selection { display: flex; align-items: center; gap: 2px; padding: 0 12px 10px; min-height: 44px; }
+/* The dim text of some themes does not stand out enough there */
+.line.picked :is(.what span, .date, .marks, .of) { color: var(--fg); }
+.selection { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 0 12px 10px; min-height: 44px; }
 .selection strong { margin-left: 4px; white-space: nowrap; }
 
 /* A tag is also a folder: neutral until the user gives it a colour */
 .tag { display: inline-flex; align-items: center; gap: .2em; padding: 0 .6em; border: 1px solid var(--border); border-radius: 6px; background: var(--bg3); color: var(--fg); font-style: normal; font-size: .92em; line-height: 1.5; }
-.line .tag { margin-left: 6px; line-height: 16px; }
+.labels { display: flex; align-items: center; gap: 6px; }
+.line .tag { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.line .tag.left, .line .of { flex: none; }
+.tag.number .icon { width: 1em; height: 1em; }
+.of { color: var(--fg-dim); font-size: .862em; }
+/* Too narrow for both, the sender is read rather than the tags, which are only counted */
+.line .tag.number { display: none; }
+@container (max-width: 23em) {
+    .line .tag { display: none; }
+    .line .tag.number { display: flex; flex: none; }
+    .line :is(.labels, .marks) { min-width: max-content; }
+}
+@container (max-width: 19em) { .line .tag.number { padding: 0; border: 0; background: none; color: var(--fg-dim); font-size: 0; } .tag.number .icon { width: 15px; height: 15px; } }
 .tag[style] { border-color: var(--line); background: color-mix(in srgb, var(--line) 25%, var(--bg2)); }
 .dot { flex: none; width: .7em; height: .7em; border-radius: 50%; background: var(--line); }
 /* Around the name, which stays in line with the others */

@@ -8,7 +8,7 @@ use crate::store::Copy;
 use crate::{sync, Error, Result};
 use mince_core::folders::{own_name, parent as within};
 use mince_core::mail::{short, tag, Envelope, Folder, FolderKind, MailId};
-use mince_core::wire::Action;
+use mince_core::wire::{Action, Undone};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -74,21 +74,27 @@ impl Engine {
         Ok(())
     }
 
-    /// The last action undone: the key of the text that says it, none when there is nothing left to undo.
-    pub fn undo(&self) -> Result<Option<&'static str>> {
+    /// The last action undone, none when there is nothing left to undo.
+    pub fn undo(&self) -> Result<Option<Undone>> {
         let _one = self.history.undoing.lock().unwrap_or_else(PoisonError::into_inner);
         if self.store.renumbered() { self.steps().retain(|s| matches!(s, Step::Sending(_))); }
         loop {
             let step = self.steps().pop();
             match step {
                 None => return Ok(None),
-                Some(Step::Sending(ticket)) => if self.outbox.take_back(ticket) { return Ok(Some("send_undone")); },
+                Some(Step::Sending(ticket)) => if self.outbox.take_back(ticket) { return Ok(Some(Undone { key: "send_undone".into(), mails: vec![] })); },
                 Some(Step::Mails(mut parts)) => {
+                    let mut back: Vec<Part> = vec![];
                     while !parts.is_empty() {
                         let mut trace = Trace::default();
                         match self.perform(&parts[0].0, &parts[0].1, &mut trace) {
                             // What is no longer there can't come back
-                            Ok(()) | Err(Error::NotFound) => { parts.remove(0); rename(&mut parts, &trace.moved); }
+                            done @ (Ok(()) | Err(Error::NotFound)) => {
+                                let part = parts.remove(0);
+                                if done.is_ok() { back.push(part); }
+                                rename(&mut back, &trace.moved);
+                                rename(&mut parts, &trace.moved);
+                            }
                             Err(e) => {
                                 rename(&mut parts, &trace.moved);
                                 self.remember(Step::Mails(parts));
@@ -98,7 +104,7 @@ impl Engine {
                         }
                     }
                     self.tell(Event::Changed);
-                    return Ok(Some("undone"));
+                    return Ok(Some(Undone { key: "undone".into(), mails: back.into_iter().flat_map(|(ids, _)| ids).collect() }));
                 }
             }
         }

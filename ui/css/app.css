@@ -63,6 +63,8 @@ button.tool.on path { fill: currentColor; }
 .tab:hover { background: color-mix(in srgb, var(--bg3) 60%, transparent); }
 .tab.front { background: var(--bg); color: var(--fg); box-shadow: 0 1px 0 var(--bg), inset 0 0 0 1px var(--border); clip-path: inset(0 0 -1px 0); font-weight: 700; }
 .tab [role=tab] { flex: 1; min-width: 0; border: 0; background: none; }
+/* Its shape would cut the outline */
+.tab [role=tab]:focus-visible { outline-offset: -4px; }
 .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .tool { padding: .25em; margin-right: .4em; font-size: .85em; }
 
@@ -71,9 +73,9 @@ button.tool.on path { fill: currentColor; }
 .column { position: relative; flex: 0 0 auto; min-width: 0; display: flex; flex-direction: column; }
 .column.list { background: var(--bg); border-inline: 1px solid var(--border); }
 .column.last:not(.list) { border-left: 1px solid var(--border); }
-.center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.center { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
 .grip { position: absolute; z-index: 3; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; transition: background .15s; }
-.grip:hover { background: color-mix(in srgb, var(--accent2) 45%, transparent); }
+.grip:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent2) 45%, transparent); }
 .last .grip { right: auto; left: -4px; }
 .frame { display: flex; flex-direction: column; min-height: 0; flex: 0 0 auto; }
 .frame.grows { flex: 1 1 0; }
@@ -83,15 +85,18 @@ button.tool.on path { fill: currentColor; }
 .frame_folders > header { display: none; }
 .tools { display: flex; }
 .buttons { display: flex; flex-wrap: wrap; gap: .4em; padding: .5em 1em 1em; }
-.buttons button { max-width: 100%; }
+.buttons { container-type: inline-size; }
+.buttons button { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .buttons .main { flex: 1 0 100%; padding: .75em .9em; }
-.buttons .main kbd { margin-left: auto; color: inherit; font-size: .85em; font-weight: 500; opacity: .8; }
+.buttons .main kbd { margin-left: auto; color: inherit; font-size: .85em; font-weight: 500; }
+@container (max-width: 13em) { .buttons .main kbd, .buttons button:not(.main, .tool) .icon { display: none; } }
 
 /* The accounts and their folders */
 .entries { flex: 1; overflow-y: auto; padding: .2em .6em .6em; }
 .entries h3 { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 .6em; margin: 1.3em .6em .4em; font-size: 1em; font-weight: 700; }
 .entries h3 > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entries h3 .tool { padding: .25em; color: var(--fg-dim); }
+.entries h3 .failed { color: var(--red); }
 .entries small { grid-column: 2; font-size: .85em; font-weight: 400; color: var(--fg-dim); }
 .entry { display: flex; width: 100%; gap: .7em; padding: .42em .7em; border: 0; text-align: left; color: var(--fg-dim); }
 .entry > span:not(.badge, .date) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -117,6 +122,8 @@ button.tool.on path { fill: currentColor; }
 
 /* The mail read */
 .reader { flex: 1; container-type: inline-size; overflow-y: auto; padding: 0 2em 3em; outline: 0; }
+/* Drawn over the bar of buttons, which stays in view */
+.center:has(> .reader:focus-visible)::after { content: ""; position: absolute; z-index: 2; inset: 0; border: 1px solid var(--fg-dim); pointer-events: none; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4em; }
 .reader > .toolbar { gap: .1em; position: sticky; z-index: 1; top: 0; margin: 0 -1em; padding: .9em 1em .7em; background: var(--bg); }
 .reader h1 { margin: .7em 0 .8em; max-width: 30em; font-size: 1.85em; font-weight: 800; line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }

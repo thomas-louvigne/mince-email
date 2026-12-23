@@ -12,6 +12,7 @@ use mince_core::account::mailboxes;
 use mince_core::folders::nested;
 use mince_core::keybindings::{display, AppAction, MailAction};
 use mince_core::layout::Column;
+use mince_core::line::titled;
 use mince_core::mail::{size_shown, Folder, FolderKind};
 use mince_core::wire::Source;
 use mince_core::Frame;
@@ -22,6 +23,9 @@ use web_sys::HtmlElement;
 impl Ctx {
     /// The shortcut of an action, as it is read.
     pub fn shortcut(&self, id: &str) -> String { self.setup.with(|s| s.keybindings.of(id).iter().map(|k| display(k)).collect::<Vec<_>>().join(", ")) }
+
+    /// Whether the list shows what a search found, in front.
+    pub fn searching(&self) -> bool { self.source.with(|s| matches!(s, Source::Search(_))) && self.tabs.with(|t| t.at()) == 0 }
 
     /// The language in use, as browsers name it.
     pub fn language(&self) -> String { self.t("language_code") }
@@ -126,7 +130,15 @@ fn Grip(column: usize) -> impl IntoView {
         s.settings.widths[column] = (if column == 2 { 100.0 - percent } else { percent - before }).clamp(10.0, 60.0) as u16;
     });
     view! {
-        <div class="grip" aria-hidden="true"
+        <div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=move || ctx.t("column_width") aria-valuenow=move || ctx.setup.with(|s| s.settings.widths[column].to_string())
+            on:keydown=move |ev| {
+                let n = match ev.key().as_str() { "ArrowLeft" => -1, "ArrowRight" => 1, _ => return };
+                ev.prevent_default();
+                // The edge of the last column is on its left
+                let n = if column == 2 { -n } else { n };
+                ctx.setup.update(|s| { let w = &mut s.settings.widths[column]; *w = w.saturating_add_signed(n).clamp(10, 60); });
+                ctx.run(ctx.set_settings(ctx.setup.with_untracked(|s| s.settings.clone())));
+            }
             on:pointerdown=move |ev| { set_held.set(true); if let Some(e) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) { let _ = e.set_pointer_capture(ev.pointer_id()); } }
             on:pointermove=move |ev| if held.get_untracked() { resize(f64::from(ev.client_x())); }
             on:pointerup=move |_| if held.get_untracked() { set_held.set(false); ctx.run(ctx.set_settings(ctx.setup.with_untracked(|s| s.settings.clone()))); }></div>
@@ -141,11 +153,13 @@ fn FrameView(frame: Frame) -> impl IntoView {
         (Frame::Mails, Source::Inboxes) => ctx.t("all_inboxes"),
         (Frame::Mails, Source::Starred) => ctx.t("starred"),
         (Frame::Mails, Source::Drafts) => ctx.t("drafts"),
-        (Frame::Mails, Source::Folder { account, name }) => ctx.folders.with(|f| f.iter().find(|f| f.account == account && f.name == name).map(|f| folder_name(ctx, f))).unwrap_or_default(),
+        (Frame::Mails, Source::Folder { account, name }) => ctx.folders.with(|f| f.iter().find(|f| f.account == account && f.name == name).map(|f| ctx.setup.with(|s| titled(&folder_name(ctx, f), &account, &s.accounts)))).unwrap_or_default(),
         (Frame::Actions, _) => "Mince".into(),
         _ => ctx.t(frame.label()),
     };
-    let tools = (frame == Frame::Mails).then(|| view! { <div class="tools">{[AppAction::Search, AppAction::ToggleBeside].map(|a| tool(ctx, a)).collect_view()}</div> });
+    let tools = (frame == Frame::Mails).then(|| view! { <div class="tools">
+        <Show when=move || ctx.searching()><button class="tool" aria-label=move || ctx.t("search_leave") title=move || format!("{} ({})", ctx.t("search_leave"), display("Escape")) on:click=move |_| { ctx.leave_search(); actions::to_mails(ctx); }>{icons::icon("close")}</button></Show>
+        {[AppAction::Search, AppAction::ToggleBeside].map(|a| tool(ctx, a)).collect_view()}</div> });
     let content = match frame {
         Frame::Actions => view! { <Buttons/> }.into_any(),
         Frame::Folders => view! { <Folders/> }.into_any(),
@@ -211,7 +225,7 @@ fn Folders() -> impl IntoView {
                 on:click=move |_| {
                     // The end of a drag
                     if ctx.drag.moving.get_untracked() { return; }
-                    if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); ctx.focus.set(Focus::Mails); }>
+                    if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); actions::to_mails(ctx); }>
                 {icon.map(icons::icon)}<span class=tag style=color>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
             </button>
         }
@@ -219,7 +233,7 @@ fn Folders() -> impl IntoView {
     let several = move || ctx.setup.with(|s| mailboxes(&s.accounts).count() > 1);
     let unread = move || ctx.folders.with(|f| f.iter().filter(|f| f.kind == FolderKind::Inbox).map(|f| f.unread).sum());
     view! {
-        <nav class="entries" data-focus="folders" on:focusin=move |_| ctx.focus.set(Focus::Folders)>
+        <nav class="entries" aria-label=move || ctx.t("frame_folders") data-focus="folders" on:focusin=move |_| ctx.focus.set(Focus::Folders)>
             {move || several().then(|| entry(Some("inboxes"), ctx.t("all_inboxes"), unread(), 0, None, Source::Inboxes))}
             {move || entry(Some("starred"), ctx.t("starred"), 0, 0, None, Source::Starred)}
             {move || entry(Some("drafts"), ctx.t("drafts"), 0, 0, None, Source::Drafts)}
@@ -227,11 +241,13 @@ fn Folders() -> impl IntoView {
                 let folders = ctx.folders.with(|f| f.iter().filter(|f| f.account == a.name).cloned().collect::<Vec<_>>());
                 let (name, account) = (a.name.clone(), a.name.clone());
                 let add = view! { <button class="tool" aria-label=ctx.t("action_new_folder") title=ctx.t("action_new_folder") on:click=move |_| ctx.popup.set(Some(Popup::Ask(AskFor::Folder(name.clone(), None), String::new())))>{icons::icon("new_folder")}</button> };
+                // Its last synchronisation failed: why, and a press tries again
+                let failed = { let name = a.name.clone(); move || ctx.failing.with(|f| f.get(&name).cloned()).map(|reason| { let said = ctx.with_values("sync_failed", &[("reason", &reason)]); view! { <button class="tool failed" aria-label=said.clone() title=said on:click=move |_| actions::app(ctx, AppAction::Sync)>{icons::icon("failed")}</button> } }) };
                 let email = (a.email != a.name).then(|| view! { <small>{a.email}</small> });
                 // A tag dropped there goes in no other
                 let at = a.name.clone();
                 let (under, refused) = ({ let a = a.name.clone(); move || ctx.is_under(&a, "") }, { let a = a.name.clone(); move || ctx.drag.moving.get() && ctx.dropping(&a, "").is_none() });
-                view! { <div class="account"><h3 data-account=at data-folder="" class:under=under class:refused=refused on:contextmenu=move |ev| ctx.folder_menu(&ev, &account, None)>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span>{add}{email}</h3>
+                view! { <div class="account"><h3 data-account=at data-folder="" class:under=under class:refused=refused on:contextmenu=move |ev| ctx.folder_menu(&ev, &account, None)>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span><div class="tools">{failed}{add}</div>{email}</h3>
                     {nested(&folders).into_iter().map(|n| { let f = n.folder; let color = f.tag().and_then(|t| ctx.tag_color(t)); entry(None, if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { n.name }, f.unread, n.depth, color, Source::Folder { account: f.account, name: f.name }) }).collect_view()}</div> }
             }).collect_view()}
         </nav>
@@ -243,7 +259,7 @@ fn Folders() -> impl IntoView {
 fn Thread() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     view! {
-        <nav class="entries stops" data-focus="thread" style=move || ctx.opened.with(|o| o.as_ref().map(|o| icons::color(ctx, &o.mail.envelope.id.account)).unwrap_or_default()) on:focusin=move |_| ctx.focus.set(Focus::Thread)>
+        <nav class="entries stops" aria-label=move || ctx.t("frame_thread") data-focus="thread" style=move || ctx.opened.with(|o| o.as_ref().map(|o| icons::color(ctx, &o.mail.envelope.id.account)).unwrap_or_default()) on:focusin=move |_| ctx.focus.set(Focus::Thread)>
             {move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.message_id.clone(), o.thread.clone()))).map(|(here, thread)| thread.into_iter().map(|e| {
                 let id = e.id.clone();
                 view! { <button class="entry" aria-current=(e.message_id == here).to_string() on:click=move |_| ctx.run(ctx.read(id.clone(), false))><i></i><span>{e.from.shown().to_string()}</span><span class="date">{short_date(e.date, &ctx.language())}</span></button> }
@@ -256,7 +272,7 @@ fn Thread() -> impl IntoView {
 fn Attachments() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     view! {
-        <nav class="entries" data-focus="attachments" on:focusin=move |_| ctx.focus.set(Focus::Attachments)>
+        <nav class="entries" aria-label=move || ctx.t("frame_attachments") data-focus="attachments" on:focusin=move |_| ctx.focus.set(Focus::Attachments)>
             {move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), o.mail.attachments.clone()))).map(|(id, all)| all.into_iter().map(|a| {
                 let id = id.clone();
                 view! { <button class="entry" title=ctx.t("save") on:click=move |_| actions::save(ctx, "save_attachments", json!({ "id": id, "index": a.index }))>{icons::icon("attach")}<span>{a.name}</span><span class="date">{size_shown(a.size)}</span></button> }

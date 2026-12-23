@@ -202,8 +202,8 @@ impl App {
         } else if self.in_contacts() {
             items.extend(ContactAction::ALL.iter().map(|a| (a.id(), Command::Contact(*a))));
         } else {
-            // The terminal has no images
-            items.extend(MailAction::ALL.iter().filter(|a| **a != MailAction::LoadImages).map(|a| (a.id(), Command::Mail(*a))));
+            // The terminal has no images, and the search is with the actions of everywhere
+            items.extend(MailAction::ALL.iter().filter(|a| !matches!(a, MailAction::LoadImages | MailAction::Find)).map(|a| (a.id(), Command::Mail(*a))));
         }
         items.extend(AppAction::ALL.iter().map(|a| (a.id(), Command::App(*a))));
         let items = items.into_iter().map(|(id, c)| (self.with_shortcut(id), c)).collect();

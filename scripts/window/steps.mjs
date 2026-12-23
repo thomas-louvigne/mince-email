@@ -1,6 +1,7 @@
 // What a user does in the window, by the keyboard and the mouse.
 import { firstAccount } from './accounts.mjs';
 import { signatures } from './signatures.mjs';
+import { triage } from './triage.mjs';
 const TEXT = "document.querySelector('.edit-layer').value";
 
 export default async function steps(b) {
@@ -194,6 +195,7 @@ export default async function steps(b) {
     await b.shot('search');
     await b.key('Escape');
 
+    await triage(b);
     await sorting(b);
     await writing(b);
     await contacts(b);
@@ -479,9 +481,8 @@ async function menus(b, folder, asked) {
     await b.check('the list again', "document.querySelectorAll('.mails .line').length === window.lines");
     await b.right('.mails .line:nth-of-type(2)');
     await b.shot('menu-mail');
-    await b.check('the menu of a mail', "document.querySelectorAll('.menu button').length === 4");
-    await b.key('ArrowDown');
-    await b.key('ArrowDown');
+    await b.check('the menu of a mail', "document.querySelectorAll('.menu button').length === 6");
+    for (let i = 0; i < 4; i++) await b.key('ArrowDown');
     await b.key('Enter');
     await b.check('a spam', asked('Spam', 1));
     await b.key('ctrl+z');

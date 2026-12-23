@@ -23,6 +23,8 @@ export async function firstAccount(b) {
     await b.js("document.querySelector('input[type=password]').select()");
     await b.type('secret');
     await b.check('what they said is gone with it', "!document.querySelector('.try [role=status] p')");
+    // Its eye, then what follows
+    await b.key('Tab');
     await b.key('Tab');
     await b.check('leaving the password tries the servers by itself', "document.querySelectorAll('.try .good').length === 2 && !wasAsked('save_account', a => a.password === 'secret')");
     await b.js("document.querySelector('input[type=password]').focus()");

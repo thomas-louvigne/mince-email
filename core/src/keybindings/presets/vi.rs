@@ -76,6 +76,7 @@ pub(super) const MAIL: Pairs = &[
     ("save_as_file", &["shift+c"]),
     ("save_attachments", &["v"]),
     ("load_images", &["i"]),
+    ("find_mail", &["/"]),
 ];
 
 pub(super) const NORMAL: Pairs = &[

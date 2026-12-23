@@ -60,7 +60,8 @@ the password has to be typed again there, in the account's settings.
 | ~Ctrl+Z~         | undo                                     |
 | ~Ctrl+S~         | keep it as an org-mode or Markdown file  |
 | ~Ctrl+Shift+S~   | save its attachments in your downloads   |
-| ~Ctrl+Shift+F~   | search the mails                         |
+| ~/~ ~Ctrl+Shift+F~ | search the mails                       |
+| ~PageDown~ ~PageUp~ | a page of the list, or of the mail read |
 
 While a mail is read, the arrows scroll it; the other keys of /Next mail/ and /Previous mail/
 (~n~ ~p~ with the Emacs shortcuts, ~j~ ~k~ with those of Vi) open the one below or above.
@@ -88,8 +89,10 @@ a spam that passes for an answer does too.
 ** Sorting
 
 Select several mails with ~x~, a click on their station, or ~Shift~ and a click for all
-those between; the next action is done to all of them, and ~Escape~ selects none. With
-nothing selected, it is done to the mail of the cursor. A folded conversation counts
+those between; the next action is done to all of them, and ~Escape~ selects none. As long
+as the list is on the screen, this is so even while a mail is read beside it; only the
+buttons above that mail are about it alone. With nothing selected, the action is done to
+the mail of the cursor. A folded conversation counts
 for all its mails in the list.
 
 Mails can also be dragged to a folder, in the window and in the terminal: all those
@@ -106,8 +109,8 @@ has to: a sender that must always get through is allowed in the settings of your
 The list changes at once and the next mail is shown, while the server follows. If it
 refuses, the mails come back and you are told.
 
-~Ctrl+Z~ undoes the last action, then the one before, up to fifty, until you quit. A
-mail deleted from the trash does not come back.
+~Ctrl+Z~ undoes the last action, then the one before, up to fifty, until you quit, and
+puts the cursor back on the mail. A mail deleted from the trash does not come back.
 
 ** Tags
 
@@ -122,8 +125,8 @@ account to take it out.
 A right click on a tag makes another, renames it, gives it a colour or deletes it. The colour is
 shown beside the tag and on its mails; a tag of the same name in another account has it too.
 The tags inside it take the same colour, and each can then be given its own. Deleting a tag keeps its mails:
-those that are nowhere else go to the archive. A right click on a mail replies, tags, marks as
-spam or deletes.
+those that are nowhere else go to the archive. A right click on a mail replies, archives,
+moves, tags, marks as spam or deletes.
 
 - The mail is copied, so on most servers it takes its room once per tag. Gmail keeps a single mail with several labels.
 - Read or starred in one place, it is in the others too.
@@ -133,8 +136,9 @@ spam or deletes.
 
 ** Searching
 
-~Ctrl+Shift+F~ searches all the folders of all the accounts, on this computer: it finds
-everything once the first download is over. Filters can be mixed with words:
+~/~ or ~Ctrl+Shift+F~ searches all the folders of all the accounts, on this computer: it finds
+everything once the first download is over. ~Escape~ in the list goes back to what it showed
+before, the cursor where it was. Filters can be mixed with words:
 
 | =from:paul= =to:ann= =subject:invoice= | who and what; ="two words"= in quotes |
 | =attachment:yes= =read:no= =starred:yes= | the state of the mail              |

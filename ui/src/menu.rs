@@ -7,6 +7,7 @@ use crate::state::{Answer, Ctx, Focus};
 use leptos::prelude::*;
 use mince_core::folders::{own_name, renamed};
 use mince_core::keybindings::{MailAction, Place};
+use mince_core::line::menu;
 use mince_core::list::{in_junk, is_junk};
 use mince_core::mail::{short, Folder, FolderKind};
 use mince_core::tags::{color, COLORS};
@@ -96,7 +97,7 @@ impl Ctx {
         self.focus.set(Focus::Mails);
         let junk = self.folders.with_untracked(|f| in_junk(f, &mails));
         let all = (junk && self.folders.with_untracked(|f| self.source.with_untracked(|s| is_junk(f, s)))).then_some(MailAction::DeleteAllSpam);
-        let lines = [MailAction::Reply, MailAction::Tag, if junk { MailAction::NotSpam } else { MailAction::Spam }, MailAction::Delete].into_iter().chain(all).map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
+        let lines = menu(junk).into_iter().chain(all).map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
         self.popup.set(Some(Popup::Menu(lines.collect(), at)));
     }
 }

@@ -11,6 +11,7 @@ use mince_core::editor::Mode;
 use mince_core::highlight::Marks;
 use mince_core::keybindings::{display, Place};
 use mince_core::layout::Column;
+use mince_core::line::{needs_names, nothing, titled};
 use mince_core::folders::{nested, Nested};
 use mince_core::mail::{join_addresses, size_shown, Folder, FolderKind};
 use mince_core::Frame as Part;
@@ -119,6 +120,8 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
         (Part::Mails, Source::Search(q)) => app.texts.with("search_results", &[("query", q)]),
         (Part::Mails, Source::Inboxes) => app.t("all_inboxes"),
         (Part::Mails, Source::Starred) => app.t("starred"),
+        (Part::Mails, Source::Drafts) => app.t("drafts"),
+        (Part::Mails, Source::Folder { account, name }) => titled(app.folders().find(|f| f.account == *account && f.name == *name).map_or(name, |f| &f.label), account, &app.engine.accounts()),
         _ => app.t(part.label()),
     };
     let title = if part == Part::Mails && !app.picked.is_empty() { format!("{title} · {}", app.texts.with("selected_count", &[("count", &app.picked.len().to_string())])) } else { title };
@@ -140,7 +143,7 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
         }
         Part::Mails => {
             let Some(items) = mails(app, width) else {
-                let empty = app.t(if app.engine.accounts().is_empty() { "no_account" } else { "no_mail" });
+                let empty = if app.engine.accounts().is_empty() { app.t("no_account") } else { nothing(&app.texts, &app.source, &app.folders().cloned().collect::<Vec<_>>()) };
                 return f.render_widget(Paragraph::new(empty).style(DIM).wrap(Wrap { trim: true }), inside);
             };
             app.mail_list.select(Some(app.row_at));
@@ -183,7 +186,8 @@ fn entry(app: &App, e: &Entry, places: &[Nested], width: usize) -> Line<'static>
         Entry::Drafts => Line::raw(format!("✎ {}", app.t("drafts"))),
         Entry::Account(name) => {
             let color = LINES[line(&app.engine.accounts(), name)];
-            Line::from(vec![Span::styled("◉ ", color), Span::styled(cut(&format!("{name}{}", if app.syncing.contains(name) { " ⟳" } else { "" }), width.saturating_sub(2)), BOLD.fg(color))])
+            let (sign, style) = if app.syncing.contains(name) { (" ⟳", BOLD.fg(color)) } else if app.failing.contains(name) { (" !", ERROR) } else { ("", BOLD) };
+            Line::from(vec![Span::styled("◉ ", color), Span::styled(cut(name, width.saturating_sub(4)), BOLD.fg(color)), Span::styled(sign, style)])
         }
         Entry::Folder(f) => {
             let (depth, name) = places.iter().find(|n| n.folder == *f).map_or((0, f.label.as_str()), |n| (n.depth, n.name.as_str()));
@@ -242,6 +246,7 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
     if app.source == Source::Drafts {
         return Some(app.drafts.iter().map(|d| item(format!("✎ {}", d.draft.to), vec![], String::new(), Line::raw(format!("  {}", d.draft.subject)), false, Default::default())).collect());
     }
+    let names = needs_names(&map.accounts);
     Some(app.rows.iter().enumerate().map(|(i, r)| {
         let e = &app.mails[r.mail];
         let open = app.rows.get(i + 1).is_some_and(|next| next.count == 0);
@@ -251,7 +256,9 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
         let marks = [(r.starred, "★"), (e.flags.answered, "↩")].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect::<String>();
         let first = format!("{indent}{fold}{marks}{}{}{count}", if marks.is_empty() { "" } else { " " }, e.from.shown());
         let subject = format!("{indent}{}{}", if e.has_attachments { "⎘ " } else { "" }, e.subject);
-        let tags = e.tags.iter().map(|t| Span::styled(format!("[{t}] "), tag_color(app, t).unwrap_or(Color::Cyan))).collect();
+        // Past the colours there are, the account is named
+        let named = (names && app.source.is_shared()).then(|| Span::styled(format!("{} ", e.id.account), DIM));
+        let tags = named.into_iter().chain(e.tags.iter().map(|t| Span::styled(format!("[{t}] "), tag_color(app, t).unwrap_or(Color::Cyan)))).collect();
         let second = Line::from_iter(std::iter::once(Span::styled(subject, if r.unread { BOLD } else { Style::new() })).chain([Span::styled(format!("  {}", e.extract), DIM)]));
         item(first, tags, dates::short(e.date), second, r.unread, map.beside(&e.id.account, r.unread, app.picked.contains(&e.id)))
     }).collect())

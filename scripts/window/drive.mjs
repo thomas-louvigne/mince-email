@@ -69,7 +69,7 @@ const browser = {
     demo: () => browser.js(fs.readFileSync(`${here}/demo.js`, 'utf8')),
     async type(text) { for (const c of text) await this.key(c); },
     async click(css) {
-        const place = await this.js(`(() => { const b = document.querySelector(${JSON.stringify(css)})?.getBoundingClientRect(); return b && [b.x + b.width / 2, b.y + b.height / 2] })()`);
+        const place = await this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); e?.scrollIntoViewIfNeeded(); const b = e?.getBoundingClientRect(); return b && [b.x + b.width / 2, b.y + b.height / 2] })()`);
         if (!place) throw new Error(`nothing matches ${css}`);
         for (const type of ['mousePressed', 'mouseReleased']) await chromeDo('Input.dispatchMouseEvent', { type, x: place[0], y: place[1], button: 'left', clickCount: 1 });
         await sleep(150);

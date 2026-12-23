@@ -82,8 +82,8 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::Previous => beside(ctx, -1),
         MailAction::First => step(ctx, isize::MIN),
         MailAction::Last => step(ctx, isize::MAX),
-        MailAction::ScrollDown => reader::scroll(0.8),
-        MailAction::ScrollUp => reader::scroll(-0.8),
+        MailAction::ScrollDown => page(ctx, 1),
+        MailAction::ScrollUp => page(ctx, -1),
         MailAction::Open => open(ctx),
         MailAction::OpenInTab => if let Some(e) = ctx.current() { ctx.run(ctx.open_in_tab(e.id)); },
         MailAction::ToggleThread => toggle_thread(ctx, ctx.row_at.get_untracked()),
@@ -110,6 +110,7 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::SaveAsFile => if let Some(e) = ctx.current() { save(ctx, "keep", json!({ "id": e.id })); },
         MailAction::SaveAttachments => if let Some(e) = ctx.current() { save(ctx, "save_attachments", json!({ "id": e.id, "index": null })); },
         MailAction::LoadImages => if let Some(id) = ctx.opened.with_untracked(|o| o.as_ref().map(|o| o.mail.envelope.id.clone())) { ctx.run(ctx.read(id, true)); },
+        MailAction::Find => app(ctx, AppAction::Search),
     }
 }
 
@@ -125,6 +126,17 @@ pub fn save(ctx: Ctx, cmd: &'static str, args: serde_json::Value) {
 fn answer(ctx: Ctx, cmd: &'static str, all: bool) {
     let Some(e) = ctx.current() else { return };
     ctx.run(async move { let draft = ask(cmd, json!({ "id": e.id, "all": all })).await?; ctx.compose(draft, None).await });
+}
+
+/// A page further in the list when it has the keyboard, else in the mail.
+fn page(ctx: Ctx, n: isize) {
+    if ctx.focus.get_untracked() == Focus::Mails { step(ctx, n * ctx.page.get_value() as isize); } else { reader::scroll(n as f64 * 0.8); }
+}
+
+/// The keyboard to the list, what was pressed being done.
+pub fn to_mails(ctx: Ctx) {
+    ctx.focus.set(Focus::Mails);
+    compose::focus_soon(".mails");
 }
 
 /// The cursor moved by `n` in the part with the keyboard.
@@ -172,7 +184,10 @@ fn next_account(ctx: Ctx) {
     let mut stops: Vec<Source> = inboxes.into_iter().map(|(account, name)| Source::Folder { account, name }).collect();
     if stops.len() > 1 { stops.insert(0, Source::Inboxes); }
     let here = stops.iter().position(|s| *s == ctx.source.get_untracked()).map_or(0, |i| i + 1);
-    if let Some(next) = stops.get(here % stops.len().max(1)).cloned() { ctx.show(next); }
+    if let Some(next) = stops.get(here % stops.len().max(1)).cloned() {
+        ctx.show(next);
+        if ctx.focus.get_untracked() == Focus::Folders { to_mails(ctx); }
+    }
 }
 
 /// The mail written closed, else the tab, the mail read, else the results of a search.
@@ -191,7 +206,7 @@ pub fn close(ctx: Ctx) {
     if untrack(|| ctx.writing_here()) { ctx.run(ctx.close_compose()); }
     else if tab > 0 { ctx.run(ctx.close_tab(tab)); }
     else if ctx.opened.with_untracked(Option::is_some) { ctx.opened.set(None); ctx.focus.set(Focus::Mails); compose::focus_soon(".mails"); }
-    else if matches!(ctx.source.get_untracked(), Source::Search(_)) { ctx.source.set(Source::None); ctx.run(ctx.refresh()); }
+    else if matches!(ctx.source.get_untracked(), Source::Search(_)) { ctx.leave_search(); }
 }
 
 /// The keyboard to the next part shown, or the one before.

@@ -6,6 +6,7 @@ use mince_backend::{Engine, Error, Event};
 use mince_core::i18n::Texts;
 use mince_core::folders::nested;
 use mince_core::keybindings::{Chord, Keybindings};
+use mince_core::line::row_of;
 use mince_core::list::{account_in_use, apply, rows, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, Mail, MailId};
 pub use mince_core::wire::Source;
@@ -56,6 +57,8 @@ pub struct App {
     pub entries: Vec<Entry>,
     pub entry_at: usize,
     pub source: Source,
+    /// What the list showed before a search, and the mail of its cursor.
+    pub before_search: Option<(Source, Option<MailId>)>,
     pub mails: Vec<Envelope>,
     pub drafts: Vec<Saved>,
     pub rows: Vec<Row>,
@@ -82,9 +85,13 @@ pub struct App {
     pub status: (String, bool),
     /// The success last told: drawn in green while it is the line at the bottom.
     pub cheered: String,
+    /// What was last told with the shortcut that undoes it.
+    pub undoable: String,
     /// When the mail just sent leaves, and what the line says of it: counted down while it is there.
     pub leaves: Option<(Instant, String)>,
     pub syncing: BTreeSet<String>,
+    /// The accounts whose last synchronisation failed.
+    pub failing: BTreeSet<String>,
     pub clipboard: Option<String>,
     pub notify: fn(&str, &str),
     pub quit: bool,
@@ -97,8 +104,8 @@ impl App {
     pub fn new(engine: Arc<Engine>, events: Receiver<Event>) -> Self {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
-            entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), leaves: None, syncing: BTreeSet::new(), clipboard: None,
+            entries: vec![], entry_at: 0, source: Source::None, before_search: None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
+            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
             notify: |_, _| (), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();
@@ -159,10 +166,10 @@ impl App {
             match e {
                 Event::Changed => changed = true,
                 Event::Contacts => self.load_contacts(),
-                Event::Syncing(account, true) => { self.syncing.insert(account); }
+                Event::Syncing(account, true) => { self.failing.remove(&account); self.syncing.insert(account); }
                 Event::Syncing(account, false) => { self.syncing.remove(&account); changed = true; }
                 Event::New(mails) => { self.tell_new(&mails); changed = true; }
-                Event::Failed(account, e) => { self.error(&e); self.status.0 = format!("{account} · {}", self.status.0); }
+                Event::Failed(account, e) => { self.error(&e); self.status.0 = format!("{account} · {}", self.status.0); self.failing.insert(account); }
             }
         }
         if changed { self.refresh(); }
@@ -232,6 +239,11 @@ impl App {
 
     /// The mails of `source` shown, the cursor on the first one.
     pub fn show(&mut self, source: Source) {
+        self.before_search = match (&source, self.before_search.take()) {
+            (Source::Search(_), None) => Some((self.source.clone(), self.selected().map(|e| e.id.clone()))),
+            (Source::Search(_), before) => before,
+            _ => None,
+        };
         self.source = source;
         self.row_at = 0;
         self.mails.clear();
@@ -239,6 +251,23 @@ impl App {
         self.unfolded.clear();
         self.picked.clear();
         self.reload();
+    }
+
+    /// The results of a search left for what was shown before, its cursor too.
+    pub fn leave_search(&mut self) {
+        let Some((source, id)) = self.before_search.take() else { return };
+        self.show(source);
+        if let Some(id) = id { self.select(&id); }
+    }
+
+    /// The cursor on the first line that stands for one of the mails `ids`.
+    pub fn select_one_of(&mut self, ids: &[MailId]) { if let Some(at) = row_of(&self.mails, &self.rows, ids) { self.row_at = at; } }
+
+    /// What was told goes with the next key, but an error or what can be undone
+    /// stays while only the cursor moves.
+    pub fn quiet(&mut self, only_moves: bool) {
+        let kept = self.status.1 || (!self.status.0.is_empty() && self.status.0 == self.undoable);
+        if !(only_moves && kept) { self.status = Default::default(); }
     }
 
     fn open_inbox(&mut self) {

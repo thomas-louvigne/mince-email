@@ -94,6 +94,7 @@ const MAIL: Pairs = &[
     ("save_as_file", &["ctrl+s"]),
     ("save_attachments", &["ctrl+shift+s"]),
     ("load_images", &["i"]),
+    ("find_mail", &["/"]),
 ];
 
 /// The editor of the classic profile, and the insert mode of the vi one.

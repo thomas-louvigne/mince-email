@@ -5,6 +5,7 @@ use super::popup::{Ask, Choice, Command, New, Popup};
 use super::state::{App, Entry, Focus, Source};
 use mince_core::folders::{parents, renamed};
 use mince_core::keybindings::MailAction;
+use mince_core::line::menu;
 use mince_core::list::{behind, in_junk};
 use mince_core::mail::{Folder, MailId, FolderKind};
 use mince_core::tags::{paint, COLORS};
@@ -85,9 +86,8 @@ impl App {
         let line: Vec<MailId> = behind(&self.mails, &self.rows, at..=at).into_iter().map(|i| self.mails[i].id.clone()).collect();
         if !line.iter().any(|i| self.picked.contains(i)) { self.picked.clear(); }
         let (folders, mails): (Vec<Folder>, _) = (self.folders().cloned().collect(), self.targets());
-        let spam = if in_junk(&folders, &mails) { MailAction::NotSpam } else { MailAction::Spam };
         let all = self.in_spam().then_some(MailAction::DeleteAllSpam);
-        let items = [MailAction::Reply, MailAction::Tag, spam, MailAction::Delete].into_iter().chain(all).map(|a| (self.with_shortcut(a.id()), Command::Mail(a))).collect();
+        let items = menu(in_junk(&folders, &mails)).into_iter().chain(all).map(|a| (self.with_shortcut(a.id()), Command::Mail(a))).collect();
         let title = match mails.as_slice() { [one] => one.subject.clone(), m => self.texts.with("mails_count", &[("count", &m.len().to_string())]) };
         self.popup = Some(Popup::Choose(Choice::new(&title, items)));
     }
