@@ -22,11 +22,11 @@ export async function firstAccount(b) {
     await b.check('each server refuses', "[...document.querySelectorAll('.try .bad strong')].map(e => e.textContent).join() === 'IMAP,SMTP'");
     await b.js("document.querySelector('input[type=password]').select()");
     await b.type('secret');
-    await b.check('what they said is gone with it', "!document.querySelector('.try p')");
-    await b.click('.try button');
-    await b.check('each server works', "document.querySelectorAll('.try .good').length === 2 && !wasAsked('save_account', a => a.password === 'secret')");
+    await b.check('what they said is gone with it', "!document.querySelector('.try [role=status] p')");
+    await b.key('Tab');
+    await b.check('leaving the password tries the servers by itself', "document.querySelectorAll('.try .good').length === 2 && !wasAsked('save_account', a => a.password === 'secret')");
     await b.js("document.querySelector('input[type=password]').focus()");
     await b.key('Enter');
-    await b.check('an account added is told', "document.querySelector('.toast.done')?.textContent.includes('me@found.org') && !document.querySelector('.settings form')");
+    await b.check('an account ready is told with joy', "document.querySelector('.ready')?.textContent.includes('me@found.org') && !!document.querySelector('.confetti i') && !document.querySelector('.settings form')");
     await b.shot('account-added');
 }

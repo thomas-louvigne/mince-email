@@ -5,11 +5,15 @@ use crate::tui::input::{self, Input};
 use crossterm::event::{KeyCode, KeyEvent};
 use mince_core::account::{Account, Server};
 
-/// The fields, by the key of their names.
-const FIELDS: [&str; 12] = ["account_email", "account_name", "account_full_name", "account_login", "account_password", "account_signature",
-    "account_imap_host", "account_imap_port", "account_imap_security", "account_smtp_host", "account_smtp_port", "account_smtp_security"];
+/// The fields, by the key of their names: how to connect first, then the profile.
+const FIELDS: [&str; 12] = ["account_email", "account_password", "account_login",
+    "account_imap_host", "account_imap_port", "account_imap_security", "account_smtp_host", "account_smtp_port", "account_smtp_security",
+    "account_name", "account_full_name", "account_signature"];
 const EMAIL: usize = 0;
-const PASSWORD: usize = 4;
+const PASSWORD: usize = 1;
+/// The first fields of the servers, IMAP then SMTP: their host, port and security follow.
+const IMAP: usize = 3;
+const SMTP: usize = 6;
 /// Where its mails arrive: after the others, when there is another inbox.
 pub const INBOX: &str = "account_inbox_of";
 
@@ -27,6 +31,8 @@ impl Form {
     pub fn new(was: Option<Account>, inboxes: Vec<String>) -> Self {
         let shown = values(&was.clone().unwrap_or(Account { imap: Server { port: 993, ..Server::default() }, smtp: Server { port: 465, ..Server::default() }, ..Account::default() }));
         let mut fields: Vec<_> = FIELDS.into_iter().zip(shown.iter().map(|v| Input::from(v.as_str()))).collect();
+        // A new account has no password to keep unchanged
+        if was.is_none() { fields[PASSWORD].0 = "account_password_new"; }
         if !inboxes.is_empty() { fields.push((INBOX, Input::from(was.as_ref().map_or("", |a| a.inbox_of.as_str())))); }
         Self { was, inboxes, fields, at: 0 }
     }
@@ -79,13 +85,20 @@ impl Form {
         (leaves && self.at == EMAIL && self.was.is_none() && email.contains('@') && self.servers_empty()).then(|| email.trim().to_string())
     }
 
-    fn servers_empty(&self) -> bool { [6, 9].iter().all(|&i| self.fields[i].1.value().is_empty()) }
+    /// Whether `key` leaves the password typed, the servers known: the connection
+    /// is then tried by itself.
+    pub fn leaves_password(&self, key: &KeyEvent) -> bool {
+        let leaves = matches!(key.code, KeyCode::Enter | KeyCode::Down | KeyCode::Tab | KeyCode::Up | KeyCode::BackTab);
+        leaves && self.at == PASSWORD && { let (_, account, password) = self.read(); account.can_try(&password) }
+    }
+
+    fn servers_empty(&self) -> bool { [IMAP, SMTP].iter().all(|&i| self.fields[i].1.value().is_empty()) }
 
     /// The fields still empty filled with `account`, found for the address.
     pub fn fill(&mut self, account: &Account) {
         let servers_empty = self.servers_empty();
         for (i, value) in values(account).iter().enumerate().skip(1) {
-            if self.fields[i].1.value().is_empty() || (i >= 6 && servers_empty) { self.fields[i].1 = Input::from(value.as_str()); }
+            if self.fields[i].1.value().is_empty() || ((IMAP..SMTP + 3).contains(&i) && servers_empty) { self.fields[i].1 = Input::from(value.as_str()); }
         }
     }
 
@@ -95,7 +108,7 @@ impl Form {
         let server = |i: usize| Server { host: t(i), port: t(i + 1).parse().unwrap_or(0), security: security_of(&t(i + 2)) };
         let base = self.was.clone().unwrap_or_else(|| Account::guess(&t(EMAIL)));
         let inbox_of = self.fields.iter().find(|(key, _)| *key == INBOX).map_or(String::new(), |(_, f)| f.value().to_string());
-        let account = Account { inbox_of, email: t(0), name: t(1), full_name: t(2), login: t(3), signature: t(5), imap: server(6), smtp: server(9), ..base };
+        let account = Account { inbox_of, email: t(EMAIL), login: t(2), imap: server(IMAP), smtp: server(SMTP), name: t(9), full_name: t(10), signature: t(11), ..base };
         // A password may begin or end with a space
         (self.was.as_ref().map(|a| a.name.clone()), account, self.fields[PASSWORD].1.value().to_string())
     }

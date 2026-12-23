@@ -44,6 +44,8 @@ pub struct Settings {
     pub remote_images: bool,
     /// The name of the browser that opens the links; empty, or no longer installed: that of the system.
     pub browser: String,
+    /// A link of a mail followed is told: seen and heard.
+    pub link_feedback: bool,
     /// Mails grouped by conversation.
     pub conversations: bool,
     /// The tags of the first mail of a conversation are put on its answers.
@@ -77,7 +79,7 @@ impl Default for Settings {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
             format: Format::Markdown, send_html: true, signature: String::new(), recent_days: 30, recent_format: Format::Org, folder: String::new(),
-            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, browser: String::new(), conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, beside: true, mark_read: true,
+            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, browser: String::new(), link_feedback: true, conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, beside: true, mark_read: true,
             line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(), tag_colors: Colors::new(),
         }
     }
@@ -116,7 +118,7 @@ mod tests {
     fn missing_settings_are_the_defaults() {
         assert_eq!(Settings::read(" "), (Settings::default(), None));
         let (s, wrong) = Settings::read("recent_days: 7\nformat: org\nlayout:\n  left: [mails]\n");
-        assert_eq!((s.recent_days, s.format, s.send_html, wrong), (7, Format::Org, true, None));
+        assert_eq!((s.recent_days, s.format, s.send_html, s.link_feedback, wrong), (7, Format::Org, true, true, None));
         assert_eq!(s.layout.left, [Frame::Mails, Frame::Actions, Frame::Folders]);
         assert_eq!(Settings::read(&s.write().unwrap()).0, s);
     }

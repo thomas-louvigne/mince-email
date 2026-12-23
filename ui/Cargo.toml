@@ -18,5 +18,5 @@ console_error_panic_hook = "0.1"
 web-sys = { version = "0.3", features = [
     "Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "HtmlTextAreaElement", "HtmlDialogElement",
     "KeyboardEvent", "MouseEvent", "PointerEvent", "DragEvent", "DomRect", "SubmitEvent", "Event", "EventTarget", "NodeList", "Node",
-    "Navigator", "Clipboard", "ShadowRoot", "ShadowRootInit", "ShadowRootMode", "ScrollIntoViewOptions", "ScrollLogicalPosition", "DomTokenList",
+    "Navigator", "Clipboard", "AudioContext", "BaseAudioContext", "AudioNode", "AudioParam", "GainNode", "OscillatorNode", "OscillatorType", "AudioDestinationNode", "AudioScheduledSourceNode", "FocusEvent", "ShadowRoot", "ShadowRootInit", "ShadowRootMode", "ScrollIntoViewOptions", "ScrollLogicalPosition", "DomTokenList",
 ] }

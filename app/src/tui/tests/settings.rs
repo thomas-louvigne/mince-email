@@ -24,20 +24,28 @@ fn an_account_added_then_removed() {
     b.press("Enter");
     // The servers are guessed
     b.sees(&["imap.x.org", "993", "smtp.x.org"]);
-    for _ in 0..3 { b.press("Enter"); }
+    // The password comes right after the address
     b.write("wrong");
     b.sees(&["•••••"]);
-    for _ in 0..8 { b.press("Enter"); }
+    // Leaving the password tries the connection by itself
+    b.press("Enter");
+    b.sees(&["✗ IMAP  The server refused"]);
+    for _ in 0..10 { b.press("Enter"); }
     // Refused: the form is still there, filled
     assert!(b.app.status.1);
     b.sees(&["imap.x.org"]);
     for _ in 0..20 { b.press("Up"); }
-    for _ in 0..4 { b.press("Down"); }
+    b.press("Down");
     for _ in 0..5 { b.press("Backspace"); }
     b.write("secret");
-    for _ in 0..8 { b.press("Enter"); }
+    b.press("Enter");
+    b.sees(&["✓ IMAP  The connection works.", "✓ SMTP"]);
+    for _ in 0..10 { b.press("Enter"); }
     assert_eq!(b.app.engine.accounts().len(), 1);
-    b.sees(&["Account me@x.org added"]);
+    // Told in green: the account is ready
+    b.sees(&["✓ Account me@x.org ready: the connection works. Its mails are on their way."]);
+    let at = b.place("Account me@x.org ready");
+    assert_eq!(b.terminal.backend().buffer()[at].fg, ratatui::style::Color::Green);
     b.app.open_settings();
     b.press("Delete");
     b.sees(&["stay on the server"]);
@@ -160,13 +168,13 @@ fn an_address_redirected_sends_too() {
     b.app.open_settings();
     b.press("s");
     b.write("me@old.org");
-    b.keys(&["Enter"; 4]);
+    b.press("Enter");
     b.write("secret");
-    b.keys(&["Enter"; 8]);
+    b.keys(&["Enter"; 11]);
     b.sees(&["Its mails arrive in", "work"]);
     b.press("Enter");
     assert_eq!(b.app.engine.accounts()[1].inbox_of, "work");
-    b.sees(&["Account saved"]);
+    b.sees(&["ready: the connection works. Mails can now leave from me@old.org."]);
     b.app.open_settings();
     b.sees(&["me@old.org → work"]);
     b.app.close_tab();
@@ -234,7 +242,7 @@ fn connections_tried_before_saving() {
     let mut b = bench();
     b.app.open_settings();
     b.press("Enter");
-    for _ in 0..4 { b.press("Down"); }
+    b.press("Down");
     b.write("wrong");
     b.sees(&["•••••", "F3: test"]);
     b.press("F2");
@@ -253,4 +261,14 @@ fn connections_tried_before_saving() {
     b.write("http://dav.org");
     b.press("F3");
     b.sees(&["✗ CardDAV"]);
+}
+
+#[test]
+fn contacts_not_connected_are_offered() {
+    let mut b = bench();
+    b.app.open_settings();
+    b.sees(&["Not connected · Enter to connect"]);
+    b.press("Down");
+    b.press("Enter");
+    b.sees(&["Server of the contacts"]);
 }

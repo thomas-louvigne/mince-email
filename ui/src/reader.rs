@@ -10,7 +10,7 @@ use mince_core::compose::Draft;
 use mince_core::html::linkify;
 use mince_core::keybindings::MailAction;
 use mince_core::list::in_junk;
-use mince_core::mail::{join_addresses, Mail};
+use mince_core::mail::{join_addresses, site, Mail};
 use mince_core::wire::Action;
 use serde_json::json;
 use wasm_bindgen::JsCast;
@@ -47,8 +47,9 @@ pub fn long_date(date: i64, language: &str) -> String {
     d.to_locale_string(language, &how).into()
 }
 
-/// A link followed: in the browser, or a mail written.
-fn follow(ctx: Ctx, ev: &web_sys::Event) {
+/// A link followed: in the browser, or a mail written. A link opened is told,
+/// when the settings want it: heard at once, then seen in `flash` and the status.
+fn follow(ctx: Ctx, ev: &web_sys::Event, flash: RwSignal<bool>) {
     // The target seen from outside of the mail is the mail itself
     let link = ev.composed_path().iter().find_map(|e| e.dyn_into::<web_sys::Element>().ok()?.closest("a[href]").ok()?);
     let Some(url) = link.and_then(|a| a.get_attribute("href")) else { return };
@@ -60,13 +61,27 @@ fn follow(ctx: Ctx, ev: &web_sys::Event) {
             let draft: Draft = ask("new_draft", json!({ "account": account })).await?;
             ctx.compose(Draft { to, ..draft }, None).await
         });
-    } else { ctx.run(ask("open_link", json!({ "url": url }))); }
+    } else {
+        let told = ctx.setup.with_untracked(|s| s.settings.link_feedback);
+        if told { crate::chime::play(); }
+        ctx.run(async move {
+            ask::<()>("open_link", json!({ "url": url })).await?;
+            if told {
+                ctx.succeed(ctx.with_values("link_opened", &[("site", site(&url))]));
+                flash.set(true);
+                set_timeout(move || { flash.try_set(false); }, std::time::Duration::from_millis(900));
+            }
+            Ok(())
+        });
+    }
 }
 
 #[component]
 pub fn Reader() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     let host = NodeRef::<leptos::html::Div>::new();
+    // A link of the mail just opened
+    let flash = RwSignal::new(false);
     let view = NodeRef::<leptos::html::Section>::new();
     let html = Memo::new(move |_| ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), drawn(&o.mail)))));
     Effect::new(move |_| {
@@ -90,7 +105,7 @@ pub fn Reader() -> impl IntoView {
         <Show when=move || !mail(read).is_empty()><div class="people"><span>{move || ctx.t(key)}</span>{move || mail(read)}</div></Show>
     };
     view! {
-        <section class="reader" tabindex="-1" node_ref=view aria-label=move || mail(|m| m.envelope.subject.clone()) on:focusin=move |_| ctx.focus.set(Focus::Reader)>
+        <section class="reader" class:link-followed=move || flash.get() tabindex="-1" node_ref=view aria-label=move || mail(|m| m.envelope.subject.clone()) on:focusin=move |_| ctx.focus.set(Focus::Reader)>
             <div class="toolbar">
                 <Show when=move || ctx.tabs.with(|t| t.at() > 0) || ctx.setup.with(|s| !s.settings.beside)>
                     <button class="quiet back" aria-label=move || ctx.t("back_to_list") title=move || ctx.t("back_to_list") on:click=move |_| crate::actions::to_list(ctx)>{icon("left")}<span>{move || ctx.t("back_to_list")}</span></button>
@@ -118,7 +133,7 @@ pub fn Reader() -> impl IntoView {
             <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| o.mail.blocked_images))>
                 <div class="notice"><span>{move || ctx.t("images_blocked")}</span><button title=move || ctx.shortcut("load_images") on:click=move |_| act(MailAction::LoadImages)>{move || name(MailAction::LoadImages)}</button></div>
             </Show>
-            <div class="mail" node_ref=host on:click=move |ev| follow(ctx, &ev) on:auxclick=move |ev| follow(ctx, &ev)></div>
+            <div class="mail" node_ref=host on:click=move |ev| follow(ctx, &ev, flash) on:auxclick=move |ev| follow(ctx, &ev, flash)></div>
         </section>
     }
 }

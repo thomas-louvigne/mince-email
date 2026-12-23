@@ -54,6 +54,9 @@ li[aria-selected=true] kbd { color: #fff; }
 .option { border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
 details { margin-top: 1em; }
 summary { padding: .5em 0; font-weight: 700; cursor: pointer; }
+summary .servers { margin-left: .8em; font-weight: 400; font-family: 'JetBrains Mono', monospace; font-size: .85em; color: var(--fg-dim); }
+form > h3 { margin: 2em 0 .4em; color: var(--accent2); text-transform: uppercase; letter-spacing: .06em; font-size: .85em; }
+form > h3:first-of-type { margin-top: .4em; }
 form > .toolbar { margin-top: 1.4em; }
 .found-servers { margin: 0 0 1em; padding: .8em 1em; border-radius: 10px; background: var(--bg3); line-height: 1.5; }
 .found-servers.error { background: none; border: 1px solid var(--yellow); }
@@ -85,8 +88,27 @@ label + .help { margin: .8em 0 0; }
 .password input { flex: 1; min-width: 0; padding-right: 2.6em !important; }
 .password .tool { position: absolute; right: .2em; top: 0; bottom: 0; margin: auto; height: 2em; }
 .password .tool[aria-pressed=true] { color: var(--accent); }
-.try { margin-top: 1.4em; }
+.try { margin-top: 1em; }
+.try .help { margin: .4em 0 0; }
 .try p { display: flex; align-items: center; gap: .5em; margin: .6em 0 0; }
 .try .icon { flex: none; stroke-width: 3; }
 .try .good .icon { color: var(--green); }
 .try .bad .icon { color: var(--red); }
+
+/* The account ready, told with joy */
+.ready { display: flex; align-items: center; gap: 1em; margin: 0 0 1.2em; padding: 1em 1.2em; border: 1px solid var(--green); border-radius: 12px; background: color-mix(in srgb, var(--green) 14%, transparent); animation: ready-in .5s cubic-bezier(.2, 1.5, .4, 1); }
+.ready > .icon { flex: none; width: 2.2em; height: 2.2em; padding: .4em; border-radius: 50%; background: var(--green); color: var(--bg); stroke-width: 3; }
+.ready strong { font-size: 1.1em; }
+.ready p { margin: .2em 0 0; color: var(--fg-dim); }
+.ready .tool { margin-left: auto; }
+@keyframes ready-in { from { opacity: 0; transform: scale(.9); } }
+.confetti { position: fixed; inset: 0; z-index: 50; overflow: hidden; pointer-events: none; }
+.confetti i { position: absolute; top: -1em; width: .5em; height: .85em; border-radius: 2px; opacity: 0; animation: confetti-fall linear forwards; }
+@keyframes confetti-fall { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--drift), 105vh) rotate(var(--turn)); } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .ready { animation: none; } }
+
+/* The contacts not connected yet, offered */
+.invite { display: flex; align-items: center; gap: 1em; margin: 0 0 1.2em; padding: 1em 1.2em; border: 1px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.invite > .icon { flex: none; width: 2.2em; height: 2.2em; padding: .4em; border-radius: 50%; background: var(--accent); color: var(--bg); }
+.invite p { margin: .2em 0 0; color: var(--fg-dim); }
+.invite button { flex: none; margin-left: auto; }

@@ -119,6 +119,16 @@ impl Account {
     /// The servers it has.
     pub fn services(&self) -> &'static [Service] { if self.only_sends() { &[Service::Smtp] } else { &[Service::Imap, Service::Smtp] } }
 
+    /// Whether its connection can be tried by itself when `password` is typed:
+    /// one is, and each of its servers has a host.
+    pub fn can_try(&self, password: &str) -> bool { !password.is_empty() && self.services().iter().all(|&s| !self.server(s).host.trim().is_empty()) }
+
+    /// What is told under its name once saved, its connection working, as the key
+    /// of its text: its mails arrive, mails leave from it, or the changes are kept.
+    pub fn ready_note(&self, new: bool) -> &'static str {
+        if self.only_sends() { "account_ready_sends" } else if new { "account_ready_mails" } else { "account_ready_changed" }
+    }
+
     pub fn server(&self, service: Service) -> &Server { match service { Service::Imap => &self.imap, Service::Smtp => &self.smtp } }
 
     /// Its address, and where its mails arrive when it is elsewhere.
@@ -184,6 +194,23 @@ mod tests {
         assert!(Account::guess("me@Gmail.com").is_known() && !Account::guess("me@example.org").is_known() && !Account::default().is_known());
         assert_eq!((Account::guess("me@gmail.com").note(), Account::guess("me@free.fr").note()), (Some("account_app_password"), None));
         assert_eq!(Account { imap: Server::new("outlook.office365.com", 993, Security::Tls), ..Account::default() }.note(), Some("account_microsoft"));
+    }
+
+    #[test]
+    fn tried_once_the_password_typed() {
+        let a = Account::guess("me@example.org");
+        assert!(a.can_try("secret") && !a.can_try(""));
+        assert!(!Account { imap: Server::default(), ..a.clone() }.can_try("secret"));
+        // One that only sends has no IMAP server to wait for
+        assert!(Account { imap: Server::default(), inbox_of: "work".into(), ..a.clone() }.can_try("secret"));
+        assert!(!Account { smtp: Server { host: " ".into(), ..a.smtp.clone() }, ..a }.can_try("secret"));
+    }
+
+    #[test]
+    fn told_once_ready() {
+        let a = Account::guess("me@example.org");
+        assert_eq!((a.ready_note(true), a.ready_note(false)), ("account_ready_mails", "account_ready_changed"));
+        assert_eq!(Account { inbox_of: "work".into(), ..a }.ready_note(true), "account_ready_sends");
     }
 
     #[test]

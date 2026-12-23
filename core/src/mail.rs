@@ -226,6 +226,15 @@ pub fn safe_file_name(name: &str) -> String {
     if clean.is_empty() { "attachment".into() } else { clean.into() }
 }
 
+/// The site a link of a mail leads to, as it is told once followed: `www.a.org`
+/// for `https://user@www.a.org:8080/page?x`.
+pub fn site(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    host.split_once(':').map_or(host, |(h, _)| h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +291,13 @@ mod tests {
     #[test]
     fn sizes() {
         assert_eq!([size_shown(12), size_shown(1536), size_shown(2_500_000)], ["12 B", "1.5 kB", "2.5 MB"]);
+    }
+
+    #[test]
+    fn the_site_of_a_link() {
+        assert_eq!(site("https://user@www.a.org:8080/page?x#y"), "www.a.org");
+        assert_eq!(site("http://b.fr"), "b.fr");
+        assert_eq!(site("https://c.org?q=1"), "c.org");
+        assert_eq!(site("d.org/x"), "d.org");
     }
 }

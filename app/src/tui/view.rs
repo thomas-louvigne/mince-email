@@ -39,6 +39,7 @@ fn tag_color(app: &App, tag: &str) -> Option<Color> {
 const DIM: Style = Style::new().fg(Color::DarkGray);
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
 const ERROR: Style = Style::new().fg(Color::Red);
+const CHEERED: Style = Style::new().fg(Color::Green).add_modifier(Modifier::BOLD);
 /// The line of the cursor, in the frame with the keyboard.
 const HERE: Style = Style::new().add_modifier(Modifier::REVERSED);
 
@@ -374,7 +375,7 @@ pub fn cut(s: &str, width: usize) -> String {
 fn status(f: &mut Frame, app: &App, area: Rect) {
     let search = app.compose.as_ref().and_then(|c| c.editor.search.as_ref()).map(|s| format!("{}: {}", app.t("action_find"), s.query));
     let line = if let Some(s) = search { Line::raw(s) }
-        else if !app.status.0.is_empty() { Line::styled(app.status.0.clone(), if app.status.1 { ERROR } else { Style::new() }) }
+        else if !app.status.0.is_empty() { Line::styled(app.status.0.clone(), if app.status.1 { ERROR } else if app.status.0 == app.cheered { CHEERED } else { Style::new() }) }
         else if !app.syncing.is_empty() { Line::styled(app.t("syncing"), DIM) }
         else {
             let places = Place::TOGETHER[if app.in_contacts() { 3 } else { usize::from(app.writing_here()) }];

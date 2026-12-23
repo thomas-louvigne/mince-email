@@ -80,6 +80,8 @@ pub struct App {
 
     /// The line at the bottom, and whether it tells an error.
     pub status: (String, bool),
+    /// The success last told: drawn in green while it is the line at the bottom.
+    pub cheered: String,
     /// When the mail just sent leaves, and what the line says of it: counted down while it is there.
     pub leaves: Option<(Instant, String)>,
     pub syncing: BTreeSet<String>,
@@ -96,7 +98,7 @@ impl App {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), leaves: None, syncing: BTreeSet::new(), clipboard: None,
+            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), leaves: None, syncing: BTreeSet::new(), clipboard: None,
             notify: |_, _| (), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();
@@ -123,6 +125,9 @@ impl App {
     pub fn say(&mut self, key: &str) { self.status = (self.t(key), false); }
 
     pub fn say_with(&mut self, key: &str, values: &[(&str, &str)]) { self.status = (self.texts.with(key, values), false); }
+
+    /// What was awaited has worked: told in green, so that it is not missed.
+    pub fn cheer(&mut self, text: String) { self.cheered = format!("✓ {text}"); self.status = (self.cheered.clone(), false); }
 
     pub fn error_text(&mut self, key: &str, detail: &str) { self.status = (self.texts.with(key, &[("detail", detail)]), true); }
 

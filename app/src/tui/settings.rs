@@ -88,7 +88,7 @@ impl App {
                 self.account_lines().into_iter().map(|(a, contacts)| {
                     if !contacts { return (a.name.clone(), a.shown()); }
                     let on = owner.is_some_and(|o| o.name == a.name);
-                    (format!("  └ {}", self.t("contacts_section")), if on { self.settings.contacts.url.clone() } else { self.t("contacts_not_connected") })
+                    (format!("  └ {}", self.t("contacts_section")), if on { self.settings.contacts.url.clone() } else { self.t(if self.settings.contacts.is_set() { "contacts_not_connected" } else { "contacts_not_connected_enter" }) })
                 }).collect()
             }
             Tab::Signatures => self.signature_lines(),
@@ -286,7 +286,13 @@ impl App {
             Over::Account(mut form) => match key.code {
                 KeyCode::Esc => {}
                 KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_account(&form),
-                _ => { if let Some(email) = form.wants_servers(key) { self.find_servers(email); } form.key(key); panel.over = Some(Over::Account(form)); }
+                _ => {
+                    if let Some(email) = form.wants_servers(key) { self.find_servers(email); }
+                    let tries = form.leaves_password(key);
+                    form.key(key);
+                    panel.over = Some(Over::Account(form));
+                    if tries { self.try_connections(&mut panel); }
+                }
             },
         }
         if panel.over.is_none() { panel.seen = false; panel.tried.clear(); }
@@ -310,10 +316,11 @@ impl App {
     fn save_account(&mut self, form: &Form) {
         let (was, account, password) = form.read();
         let (new, name, form) = (was.is_none() && !account.only_sends(), account.name.clone(), form.clone());
+        let ready = format!("{} {}", self.texts.with("account_ready", &[("name", &name)]), self.texts.with(account.ready_note(was.is_none()), &[("email", &account.email)]));
         self.say("account_checking");
         self.job(move |e| e.save_account(was.as_deref(), account, &password), move |app, r| match r {
             Ok(()) => {
-                if new { app.say_with("account_added", &[("name", &name)]); } else { app.say("account_saved"); }
+                app.cheer(ready);
                 app.refresh();
                 app.engine.watch(&name);
                 if new { app.job({ let name = name.clone(); move |e| e.find_contacts(Some(&name)) }, move |app, r| match r {
@@ -337,7 +344,8 @@ fn security_of(id: &str) -> Security { match id { "starttls" => Security::StartT
 
 /// The account as the form shows it, field by field.
 fn values(a: &Account) -> [String; 12] {
-    [a.email.clone(), a.name.clone(), a.full_name.clone(), a.login.clone(), String::new(), a.signature.clone(),
+    [a.email.clone(), String::new(), a.login.clone(),
         a.imap.host.clone(), a.imap.port.to_string(), security_id(a.imap.security).into(),
-        a.smtp.host.clone(), a.smtp.port.to_string(), security_id(a.smtp.security).into()]
+        a.smtp.host.clone(), a.smtp.port.to_string(), security_id(a.smtp.security).into(),
+        a.name.clone(), a.full_name.clone(), a.signature.clone()]
 }
