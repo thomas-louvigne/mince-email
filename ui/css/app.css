@@ -112,6 +112,13 @@ button.tool.on path { fill: currentColor; }
 .keys dt { font-weight: 700; }
 .keys dd { margin: 0; color: var(--fg-dim); }
 
+/* The attachments, their pictures below: they scroll when there are many */
+.frame_attachments { flex-shrink: 1; }
+.attachment { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: .3em; }
+.attachment :is(img, small) { grid-column: 1 / -1; margin: .2em .7em .6em; }
+.attachment img { max-width: calc(100% - 1.4em); max-height: 24em; justify-self: start; border: 1px solid var(--border); border-radius: 8px; }
+.attachment small { color: var(--fg-dim); }
+
 /* The other mails of the conversation: the stations of its line */
 .stops .entry { position: relative; padding-left: 2.2em; }
 .stops .entry::before { content: ""; position: absolute; left: .95em; top: 0; bottom: 0; width: 3px; background: var(--line); }

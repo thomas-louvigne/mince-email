@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 mod actions;
 mod acts;
+mod attachments;
 mod compose;
 mod contacts;
 mod drag;
@@ -34,9 +35,11 @@ const AUTOSAVE: Duration = Duration::from_secs(10);
 
 /// The interface, until the user quits.
 pub fn run(engine: Arc<Engine>, events: Receiver<Event>) -> std::io::Result<()> {
-    let mut terminal = terminal::init();
+    let (mut terminal, picker) = terminal::init();
     let mut app = App::new(engine, events);
     app.notify = crate::notify::show;
+    app.show_file = crate::reveal::show;
+    app.picker = picker;
     let result = (|| {
         let (mut draw, mut saved) = (true, Instant::now());
         while !app.quit {

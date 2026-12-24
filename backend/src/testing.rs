@@ -26,6 +26,36 @@ References: <r1@x> <r2@x>\r\nIn-Reply-To: <r2@x>\r\nMIME-Version: 1.0\r\nContent
 --R\r\nContent-Type: image/png\r\nContent-ID: <pic>\r\nContent-Transfer-Encoding: base64\r\n\r\naGk=\r\n--R--\r\n\
 --A\r\nContent-Type: text/plain; name=\"notes.txt\"\r\nContent-Disposition: attachment; filename=\"notes.txt\"\r\n\r\nnote\r\n--A--\r\n";
 
+/// A PDF of one page, 100 by 200, a black square of 20 in its bottom left corner.
+pub const PDF: &[u8] = b"%PDF-1.4
+1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]/Contents 4 0 R/Resources<<>>>> endobj
+4 0 obj <</Length 19>> stream
+0 g 0 0 20 20 re f
+
+endstream endobj
+trailer <</Root 1 0 R/Size 5>>
+%%EOF
+";
+
+/// A PNG of this size, green.
+pub fn picture(width: u32, height: u32) -> Vec<u8> {
+    let mut png = std::io::Cursor::new(vec![]);
+    image::RgbImage::from_pixel(width, height, image::Rgb([0, 200, 0])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
+}
+
+/// A mail `Photos` with an image, a PDF sent without its type, a broken image and a text.
+pub fn pictures() -> Vec<u8> {
+    use base64::Engine;
+    let part = |name: &str, mime: &str, content: &[u8]| format!("--P\r\nContent-Type: {mime}; name=\"{name}\"\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
+        base64::engine::general_purpose::STANDARD.encode(content));
+    let parts = [part("sea.png", "image/png", &picture(40, 20)), part("bill.pdf", "application/octet-stream", PDF), part("torn.png", "image/png", b"torn"), part("read.txt", "text/plain", b"read")].concat();
+    format!("From: Ann <ann@x.org>\r\nTo: me@x.org\r\nSubject: Photos\r\nDate: Thu, 17 Dec 2026 11:20:00 +0100\r\nMessage-ID: <p@x>\r\nMIME-Version: 1.0\r\n\
+        Content-Type: multipart/mixed; boundary=P\r\n\r\n--P\r\nContent-Type: text/plain\r\n\r\nLook\r\n{parts}--P--\r\n").into_bytes()
+}
+
 /// What the server holds: for each folder, its mails by number.
 #[derive(Default)]
 pub struct World {

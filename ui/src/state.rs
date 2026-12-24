@@ -18,7 +18,7 @@ use mince_core::tabs::Tabs;
 use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source};
 use mince_core::Settings;
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 
 /// The part with the keyboard.
@@ -70,6 +70,8 @@ pub struct Ctx {
     /// What is shown but not done yet on the server.
     pub pending: StoredValue<Vec<(HashSet<MailId>, Action)>>,
     pub opened: RwSignal<Option<Opened>>,
+    /// The attachments saved since the window opened, by mail and place there, and where.
+    pub saved: RwSignal<HashMap<(MailId, usize), String>>,
     pub writing: RwSignal<Option<Writing>>,
     pub editor: RwSignal<Option<Editor>, LocalStorage>,
     pub popup: RwSignal<Option<Popup>>,
@@ -99,7 +101,7 @@ impl Ctx {
         Self {
             setup, mails, unfolded, folders: RwSignal::new(vec![]), source: RwSignal::default(), listing: RwSignal::new(Listing::Loading), before_search: StoredValue::default(), drafts: RwSignal::new(vec![]),
             rows: Memo::new(move |_| mails.with(|m| unfolded.with(|u| rows(m, setup.with(|s| s.settings.conversations), u)))),
-            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), page: StoredValue::new(1), only_read: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(), drag: Drag::default(),
+            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), page: StoredValue::new(1), only_read: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), saved: RwSignal::default(), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(), drag: Drag::default(),
             focus: RwSignal::new(Focus::Mails), tabs: RwSignal::default(), writing_in: RwSignal::new(0), adding: RwSignal::new(false), status: RwSignal::default(), syncing: RwSignal::default(), failing: RwSignal::default(), chord: StoredValue::default(), refreshing: StoredValue::default(),
         }
     }

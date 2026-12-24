@@ -137,8 +137,11 @@ impl App {
             MailAction::Undo => self.undo(),
             MailAction::SaveAsFile => self.keep(),
             MailAction::SaveAttachments => self.save_attachments(),
+            MailAction::ShowInFolder => self.show_in_folder(),
             // The terminal shows the text of the mail: it has no images
             MailAction::LoadImages => {}
+            // But the window shares its settings
+            MailAction::AlwaysLoadImages => self.always_show_images(),
             MailAction::Find => self.app_action(AppAction::Search),
         }
     }

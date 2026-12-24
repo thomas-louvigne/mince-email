@@ -59,7 +59,8 @@ the password has to be typed again there, in the account's settings.
 | ~x~ ~Ctrl+A~     | select this mail, or all of them         |
 | ~Ctrl+Z~         | undo                                     |
 | ~Ctrl+S~         | keep it as an org-mode or Markdown file  |
-| ~Ctrl+Shift+S~   | save its attachments in your downloads   |
+| ~Ctrl+Shift+S~   | save its attachments, in a folder you choose |
+| ~Ctrl+Shift+O~   | show the saved attachment in its folder  |
 | ~/~ ~Ctrl+Shift+F~ | search the mails                       |
 | ~PageDown~ ~PageUp~ | a page of the list, or of the mail read |
 
@@ -69,12 +70,18 @@ While a mail is read, the arrows scroll it; the other keys of /Next mail/ and /P
 In three columns, the mail is read beside the list; in two, it takes the place of the
 list, and ~Escape~ or the /Back to the list/ button goes back to it.
 
+The attachments are beside the mail. An image, or the first page of a PDF, is drawn under
+its name; in the terminal, it takes the place of the mail while the cursor is on it. Saving
+one asks for the folder, starting from the last one chosen; a button beside it then opens
+that folder.
+
 Links open in the browser of the system, or in another one installed, chosen in the
 preferences.
 
 Scripts never run. Remote images are blocked, since they tell the sender you have
-read the mail: ~i~ shows those of the mail open, and a preference always shows
-them. The terminal shows the mails as text.
+read the mail: ~i~ shows those of the mail open, ~Shift+I~ or /Always show the images of this
+sender/ also those of the next mails from the same address, but in the spam. The preferences
+list these addresses, to change them, and can show the images of everyone. The terminal shows the mails as text.
 
 Deleting moves the mail to the trash; deleting from the trash is final, and asked first.
 

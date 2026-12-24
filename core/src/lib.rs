@@ -29,6 +29,7 @@ pub mod motion;
 pub mod names;
 pub mod options;
 pub mod org;
+pub mod preview;
 pub mod query;
 pub mod search;
 pub mod settings;

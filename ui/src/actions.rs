@@ -3,7 +3,7 @@
 use crate::api::ask;
 use crate::popup::{AskFor, Command, Popup};
 use crate::state::{Ctx, Focus};
-use crate::{compose, editor, frames, reader};
+use crate::{attachments, compose, editor, frames, reader};
 use leptos::prelude::*;
 use mince_core::keybindings::{AppAction, ComposeAction, ContactAction, EditorAction, MailAction, Place, ViAction};
 use mince_core::list::key_of;
@@ -108,14 +108,28 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::SelectAll => ctx.pick_all(),
         MailAction::Undo => ctx.undo(),
         MailAction::SaveAsFile => if let Some(e) = ctx.current() { save(ctx, "keep", json!({ "id": e.id })); },
-        MailAction::SaveAttachments => if let Some(e) = ctx.current() { save(ctx, "save_attachments", json!({ "id": e.id, "index": null })); },
+        MailAction::SaveAttachments => if let Some(e) = ctx.current() { attachments::save(ctx, e.id, None); },
+        MailAction::ShowInFolder => attachments::show_first(ctx),
         MailAction::LoadImages => if let Some(id) = ctx.opened.with_untracked(|o| o.as_ref().map(|o| o.mail.envelope.id.clone())) { ctx.run(ctx.read(id, true)); },
+        MailAction::AlwaysLoadImages => always_show_images(ctx),
         MailAction::Find => app(ctx, AppAction::Search),
     }
 }
 
+/// The images of who sent the mail in use shown, now and from now on.
+fn always_show_images(ctx: Ctx) {
+    let Some(id) = ctx.current().map(|e| e.id) else { return };
+    ctx.run(async move {
+        let sender: String = ask("always_show_images", json!({ "id": id })).await?;
+        ctx.load_setup().await?;
+        if ctx.opened.with_untracked(|o| o.as_ref().is_some_and(|o| o.mail.envelope.id == id)) { ctx.load(id, true).await?; }
+        ctx.succeed(ctx.with_values("images_always", &[("sender", &sender)]));
+        Ok(())
+    });
+}
+
 /// Files written by the command `cmd`, which says where.
-pub fn save(ctx: Ctx, cmd: &'static str, args: serde_json::Value) {
+fn save(ctx: Ctx, cmd: &'static str, args: serde_json::Value) {
     ctx.run(async move {
         let path: String = ask(cmd, args).await?;
         ctx.say(ctx.with_values("saved_in", &[("path", &path)]));

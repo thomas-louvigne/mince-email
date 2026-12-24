@@ -52,12 +52,14 @@ pub fn all(s: &Settings, own: &Own) -> Vec<Opt> {
         ("beside", switch(s.beside)),
         ("mark_read", switch(s.mark_read)),
         ("remote_images", switch(s.remote_images)),
+        ("image_senders", (Kind::Text, s.image_senders.join(", "))),
         ("browser", (with(&[""], &own.browsers), s.browser.clone())),
         ("link_feedback", switch(s.link_feedback)),
         ("notifications", switch(s.notifications)),
         ("sync_minutes", number(s.sync_minutes)),
         ("check_updates", switch(s.check_updates)),
         ("folder", (Kind::Text, s.folder.clone())),
+        ("downloads", (Kind::Text, s.downloads.clone())),
         ("recent_days", number(s.recent_days)),
         ("recent_format", (formats(), s.recent_format.id().into())),
     ].into_iter().map(|(id, (kind, value))| Opt { id, kind, value }).collect()
@@ -74,6 +76,8 @@ pub fn set(s: &mut Settings, id: &str, value: &str) -> bool {
         "keybindings" => put(&mut s.keybindings, text().filter(|v| !v.is_empty())),
         "browser" => put(&mut s.browser, text()),
         "folder" => put(&mut s.folder, text()),
+        "image_senders" => put(&mut s.image_senders, Some(value.split([',', ';', ' ']).filter(|a| !a.is_empty()).map(String::from).collect())),
+        "downloads" => put(&mut s.downloads, text()),
         "format" => put(&mut s.format, Format::from_id(value)),
         "recent_format" => put(&mut s.recent_format, Format::from_id(value)),
         "font_size" => put(&mut s.font_size, value.parse().ok()),
@@ -128,6 +132,14 @@ mod tests {
             assert!(set(&mut s, o.id, &o.value));
         }
         assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn a_list_of_senders() {
+        let mut s = Settings::default();
+        assert!(set(&mut s, "image_senders", " a@x.org, b@x.org ;"));
+        assert_eq!(s.image_senders, ["a@x.org", "b@x.org"]);
+        assert!(set(&mut s, "image_senders", "") && s.image_senders.is_empty());
     }
 
     #[test]

@@ -60,7 +60,8 @@ ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 | ~x~ ~Ctrl+A~      | sélectionner ce mail, ou tous                 |
 | ~Ctrl+Z~          | annuler                                       |
 | ~Ctrl+S~          | le garder en fichier org-mode ou Markdown     |
-| ~Ctrl+Maj+S~      | enregistrer ses pièces jointes (téléchargements) |
+| ~Ctrl+Maj+S~      | enregistrer ses pièces jointes, dans un dossier au choix |
+| ~Ctrl+Maj+O~      | montrer la pièce jointe enregistrée dans son dossier |
 | ~/~ ~Ctrl+Maj+F~  | chercher dans les mails                       |
 | ~PageBas~ ~PageHaut~ | une page de la liste, ou du mail lu        |
 
@@ -71,12 +72,19 @@ dessous ou du dessus.
 En trois colonnes, le mail se lit à côté de la liste ; en deux, il prend sa place, et
 ~Échap~ ou le bouton /Retour à la liste/ y revient.
 
+Les pièces jointes sont à côté du mail. Une image, ou la première page d'un PDF, est dessinée
+sous son nom ; dans le terminal, elle prend la place du mail tant que le curseur est dessus.
+Pour en enregistrer une, le dossier est demandé, à partir du dernier choisi ; un bouton à côté
+d'elle ouvre ensuite ce dossier.
+
 Les liens s'ouvrent dans le navigateur du système, ou dans un autre, installé, choisi
 dans les préférences.
 
 Aucun script ne s'exécute. Les images distantes sont bloquées, car elles disent à
-l'expéditeur que tu as lu le mail : ~i~ affiche celles du mail ouvert, et une
-préférence les affiche toujours. Le terminal montre les mails en texte.
+l'expéditeur que tu as lu le mail : ~i~ affiche celles du mail ouvert, ~Maj+I~ ou /Toujours
+afficher les images de cet expéditeur/ aussi celles des prochains mails de la même adresse,
+sauf dans les indésirables. Les préférences listent ces adresses, pour les changer, et peuvent
+afficher les images de tout le monde. Le terminal montre les mails en texte.
 
 Supprimer met le mail à la corbeille ; supprimer depuis la corbeille est définitif, et
 demandé avant.

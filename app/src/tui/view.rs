@@ -13,7 +13,7 @@ use mince_core::keybindings::{display, Place};
 use mince_core::layout::Column;
 use mince_core::line::{needs_names, nothing, titled};
 use mince_core::folders::{nested, Nested};
-use mince_core::mail::{join_addresses, size_shown, Folder, FolderKind};
+use mince_core::mail::{join_addresses, size_shown, Attachment, Folder, FolderKind};
 use mince_core::Frame as Part;
 use mince_core::tags::color;
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
@@ -23,6 +23,7 @@ use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, 
 use ratatui::Frame;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+mod attachment;
 mod contacts;
 mod over;
 
@@ -61,7 +62,12 @@ fn narrow(f: &mut Frame, app: &mut App, area: Rect) {
         Focus::Folders => frame(f, app, Part::Folders, area),
         Focus::Mails => frame(f, app, Part::Mails, area),
         Focus::Thread => frame(f, app, Part::Thread, area),
-        Focus::Attachments => frame(f, app, Part::Attachments, area),
+        Focus::Attachments => {
+            let below = if app.look() { Constraint::Fill(1) } else { Constraint::Length(0) };
+            let [list, picture] = Layout::vertical([if below == Constraint::Fill(1) { Constraint::Length(height(app, Part::Attachments)) } else { Constraint::Fill(1) }, below]).areas(area);
+            frame(f, app, Part::Attachments, list);
+            if picture.height > 0 { attachment::draw(f, app, picture); }
+        }
         Focus::Reader | Focus::Compose => center(f, app, area),
     }
 }
@@ -155,7 +161,8 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
             f.render_stateful_widget(List::new(lines).highlight_style(here), inside, &mut selected(r.thread_at));
         },
         Part::Attachments => if let Some(r) = &app.reading {
-            let lines = r.mail.attachments.iter().map(|a| cut(&format!("{} ({})", a.name, size_shown(a.size)), width));
+            let kept = |a: &Attachment| if app.saved.contains_key(&(r.mail.envelope.id.clone(), a.index)) { "✓ " } else { "" };
+            let lines = r.mail.attachments.iter().map(|a| cut(&format!("{}{} ({})", kept(a), a.name, size_shown(a.size)), width));
             f.render_stateful_widget(List::new(lines).highlight_style(if focused { HERE } else { Style::new() }), inside, &mut selected(r.attachment_at));
         },
         Part::Actions | Part::Shortcuts => {
@@ -267,6 +274,7 @@ fn mails(app: &App, width: usize) -> Option<Vec<ListItem<'static>>> {
 /// The mail written, else the one read.
 fn center(f: &mut Frame, app: &mut App, area: Rect) {
     if app.writing_here() { return compose(f, app, area); }
+    if app.look() { return attachment::draw(f, app, area); }
     let focused = app.focus == Focus::Reader;
     let colors: Vec<Option<Color>> = app.reading.iter().flat_map(|r| &r.mail.envelope.tags).map(|t| tag_color(app, t)).collect();
     let Some(r) = &mut app.reading else {

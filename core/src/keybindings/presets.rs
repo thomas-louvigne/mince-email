@@ -93,7 +93,9 @@ const MAIL: Pairs = &[
     ("toggle_star", &["s"]),
     ("save_as_file", &["ctrl+s"]),
     ("save_attachments", &["ctrl+shift+s"]),
+    ("show_in_folder", &["ctrl+shift+o"]),
     ("load_images", &["i"]),
+    ("always_load_images", &["shift+i"]),
     ("find_mail", &["/"]),
 ];
 

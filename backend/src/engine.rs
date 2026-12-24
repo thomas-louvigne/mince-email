@@ -126,7 +126,22 @@ impl Engine {
     /// The mail `id`; `images`: those of the Internet too.
     pub fn open(&self, id: &MailId, images: bool) -> Result<Mail> {
         let (e, raw) = self.source(id)?;
-        Ok(parse::mail(e, &raw, images || self.settings().remote_images))
+        let images = images || self.settings().remote_images || self.trusts_images(&e)?;
+        Ok(parse::mail(e, &raw, images))
+    }
+
+    /// Whether the user wants the images of this sender; not in the spam, where the sender is often a false one.
+    fn trusts_images(&self, e: &Envelope) -> Result<bool> {
+        Ok(self.settings().shows_images_of(&e.from) && !self.folders()?.iter().any(|f| f.kind == FolderKind::Junk && f.account == e.id.account && f.name == e.id.folder))
+    }
+
+    /// The remote images of who sent the mail `id` shown from now on; their address.
+    pub fn always_show_images(&self, id: &MailId) -> Result<String> {
+        let from = self.source(id)?.0.from;
+        if from.email.trim().is_empty() { return Err(Error::NotFound); }
+        let mut s = self.settings();
+        if !s.shows_images_of(&from) { s.image_senders.push(from.email.clone()); self.set_settings(s)?; }
+        Ok(from.email)
     }
 
     /// The mail `id` as Markdown, for the terminal.
@@ -162,6 +177,25 @@ impl Engine {
         }
     }
 
+    /// The folder proposed for the attachments.
+    pub fn downloads(&self) -> PathBuf { self.paths.saving(&self.settings()) }
+
+    /// The attachments saved in the folder `dir` the user chose, which is proposed for the next ones.
+    pub fn download(&self, id: &MailId, index: Option<usize>, dir: &std::path::Path) -> Result<Vec<PathBuf>> {
+        let saved = self.save_attachments(id, index, dir)?;
+        if dir != self.downloads() {
+            // They are saved, whether or not the folder can be remembered
+            let _ = self.set_settings(Settings { downloads: dir.display().to_string(), ..self.settings() });
+        }
+        Ok(saved)
+    }
+
+    /// The attachment `index` drawn: an image, or the first page of a PDF.
+    pub fn preview(&self, id: &MailId, index: usize) -> Result<image::DynamicImage> {
+        let (_, raw) = self.source(id)?;
+        let (kind, content) = parse::to_preview(&raw, index).ok_or(Error::Config("no_preview"))?;
+        crate::preview::draw(kind, content)
+    }
 }
 
 #[cfg(test)]

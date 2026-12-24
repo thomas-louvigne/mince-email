@@ -1,4 +1,4 @@
-//! The mail read: opened, answered, its attachments and conversation.
+//! The mail read: opened with its conversation, answered, kept.
 
 use super::state::{App, Focus, Reading, Source};
 use crate::writing;
@@ -50,16 +50,13 @@ impl App {
         if let Some(path) = self.ok(kept) { self.say_with("saved_in", &[("path", &path.display().to_string())]); }
     }
 
-    /// The attachments saved in the downloads: the chosen one from their frame, else all.
-    pub fn save_attachments(&mut self) {
+    /// The remote images of the sender shown from now on, in the window.
+    pub fn always_show_images(&mut self) {
         let Some(id) = self.current().map(|e| e.id.clone()) else { return };
-        let one = self.reading.as_ref().filter(|_| self.focus == Focus::Attachments).map(|r| r.attachment_at);
-        let dir = self.engine.paths.downloads.clone();
-        let saved = self.engine.save_attachments(&id, one, &dir);
-        if let Some(saved) = self.ok(saved) && let Some(first) = saved.first() {
-            let shown = if saved.len() == 1 { first } else { &dir };
-            self.say_with("saved_in", &[("path", &shown.display().to_string())]);
-        }
+        let sender = self.engine.always_show_images(&id);
+        let Some(sender) = self.ok(sender) else { return };
+        self.settings = self.engine.settings();
+        self.say_with("images_always", &[("sender", &sender)]);
     }
 
     /// The mails found for `query`.

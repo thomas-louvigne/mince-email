@@ -18,7 +18,7 @@ pub struct Paths {
     pub cache: PathBuf,
     /// The synced folder, when the settings name none.
     pub folder: PathBuf,
-    /// Where attachments are saved.
+    /// Where attachments are saved, when no other folder was chosen.
     pub downloads: PathBuf,
 }
 
@@ -35,10 +35,20 @@ impl Paths {
 
     /// The synced folder: that of the settings (`~` is the home folder), else the usual one.
     pub fn synced(&self, settings: &Settings) -> PathBuf {
-        let set = settings.folder.trim();
-        if set.is_empty() { return self.folder.clone(); }
-        match (set.strip_prefix("~/"), dirs::home_dir()) { (Some(rest), Some(home)) => home.join(rest), _ => PathBuf::from(set) }
+        typed(&settings.folder).unwrap_or_else(|| self.folder.clone())
     }
+
+    /// The folder proposed for the attachments: that of the settings while it is there, else the downloads.
+    pub fn saving(&self, settings: &Settings) -> PathBuf {
+        typed(&settings.downloads).filter(|d| d.is_dir()).unwrap_or_else(|| self.downloads.clone())
+    }
+}
+
+/// A folder typed by hand, where `~` is the home folder; none for an empty one.
+pub fn typed(folder: &str) -> Option<PathBuf> {
+    let folder = folder.trim();
+    if folder.is_empty() { return None; }
+    Some(match (if folder == "~" { Some("") } else { folder.strip_prefix("~/") }, dirs::home_dir()) { (Some(rest), Some(home)) => home.join(rest), _ => PathBuf::from(folder) })
 }
 
 /// The configuration files of a folder.

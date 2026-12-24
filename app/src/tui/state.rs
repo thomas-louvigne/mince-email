@@ -1,5 +1,6 @@
 //! What the terminal interface shows, and how it hears of the background.
 
+use super::attachments::{Look, Which};
 use super::{compose::Compose, contacts::Cards, drag::Held, popup::Popup, tabs::Kept};
 use crate::notify;
 use mince_backend::{Engine, Error, Event};
@@ -15,7 +16,9 @@ use mince_core::tabs::Tabs;
 use mince_core::{Format, Settings};
 use ratatui::layout::Rect;
 use ratatui::widgets::ListState;
-use std::collections::{BTreeSet, HashSet};
+use ratatui_image::picker::Picker;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Instant;
@@ -72,6 +75,11 @@ pub struct App {
     pub folder_list: ListState,
     pub mail_list: ListState,
     pub reading: Option<Reading>,
+    /// The attachments saved since the program started, and where.
+    pub saved: HashMap<Which, PathBuf>,
+    pub looked: Option<Look>,
+    /// How the terminal shows images.
+    pub picker: Picker,
     pub compose: Option<Compose>,
     pub popup: Option<Popup>,
     pub cards: Cards,
@@ -94,6 +102,7 @@ pub struct App {
     pub failing: BTreeSet<String>,
     pub clipboard: Option<String>,
     pub notify: fn(&str, &str),
+    pub show_file: fn(&Path) -> Result<(), Error>,
     pub quit: bool,
     /// Where each part was drawn last, for the mouse.
     pub areas: Vec<(Rect, Focus)>,
@@ -105,8 +114,8 @@ impl App {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, before_search: None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
-            notify: |_, _| (), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
+            reading: None, saved: HashMap::new(), looked: None, picker: Picker::halfblocks(), compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
+            notify: |_, _| (), show_file: |_| Ok(()), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();
         app.refresh();

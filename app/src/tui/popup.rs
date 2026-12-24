@@ -61,6 +61,8 @@ pub enum Ask {
     Folder(String, Option<String>),
     /// Another name for it.
     Rename(Folder),
+    /// The folder where to save this attachment of the mail, or all.
+    SaveIn(MailId, Option<usize>),
 }
 
 /// A list, shortened by typing.
@@ -138,7 +140,7 @@ impl App {
             }
             Popup::Ask { title, ask, mut input } => {
                 if key.code == KeyCode::Enter {
-                    return match ask { Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
+                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
                 }
                 input::press(&mut input, key);
                 self.popup = Some(Popup::Ask { title, ask, input });

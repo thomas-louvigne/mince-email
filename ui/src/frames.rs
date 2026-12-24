@@ -1,5 +1,6 @@
 //! The columns of frames, which the user moves, and the mail between them.
 
+use crate::attachments::Attachments;
 use crate::compose::Compose;
 use crate::mails::Mails;
 use crate::reader::Reader;
@@ -10,13 +11,12 @@ use crate::{actions, icons, keys};
 use leptos::prelude::*;
 use mince_core::account::mailboxes;
 use mince_core::folders::nested;
-use mince_core::keybindings::{display, AppAction, MailAction};
+use mince_core::keybindings::{display, AppAction};
 use mince_core::layout::Column;
 use mince_core::line::titled;
-use mince_core::mail::{size_shown, Folder, FolderKind};
+use mince_core::mail::{Folder, FolderKind};
 use mince_core::wire::Source;
 use mince_core::Frame;
-use serde_json::json;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
@@ -265,20 +265,6 @@ fn Thread() -> impl IntoView {
                 view! { <button class="entry" aria-current=(e.message_id == here).to_string() on:click=move |_| ctx.run(ctx.read(id.clone(), false))><i></i><span>{e.from.shown().to_string()}</span><span class="date">{short_date(e.date, &ctx.language())}</span></button> }
             }).collect_view())}
         </nav>
-    }
-}
-
-#[component]
-fn Attachments() -> impl IntoView {
-    let ctx = expect_context::<Ctx>();
-    view! {
-        <nav class="entries" aria-label=move || ctx.t("frame_attachments") data-focus="attachments" on:focusin=move |_| ctx.focus.set(Focus::Attachments)>
-            {move || ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), o.mail.attachments.clone()))).map(|(id, all)| all.into_iter().map(|a| {
-                let id = id.clone();
-                view! { <button class="entry" title=ctx.t("save") on:click=move |_| actions::save(ctx, "save_attachments", json!({ "id": id, "index": a.index }))>{icons::icon("attach")}<span>{a.name}</span><span class="date">{size_shown(a.size)}</span></button> }
-            }).collect_view())}
-        </nav>
-        <div class="buttons"><button title=move || ctx.shortcut("save_attachments") on:click=move |_| actions::mail(ctx, MailAction::SaveAttachments)>{icons::icon("save_attachments")}{move || ctx.t("action_save_attachments")}</button></div>
     }
 }
 

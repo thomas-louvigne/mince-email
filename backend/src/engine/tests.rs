@@ -31,6 +31,7 @@ fn lunch(b: &Bench) -> MailId { inbox(b).into_iter().find(|e| e.subject == "Lunc
 fn all(b: &Bench) -> MailId { inbox(b).into_iter().find(|e| e.subject == "All").unwrap().id }
 
 mod acts;
+mod attachments;
 mod connection;
 mod contacts;
 mod signatures;

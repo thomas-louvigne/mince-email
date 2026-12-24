@@ -56,7 +56,7 @@ actions! {
         Delete => "delete_mail", Archive => "archive", Move => "move_mail", Tag => "tag_mail", NotSpam => "not_spam", Spam => "spam", DeleteAllSpam => "delete_all_spam", NewFolder => "new_folder", FolderMenu => "folder_menu",
         Select => "select_mail", SelectAll => "select_all_mails", Undo => "undo_mail",
         ToggleRead => "toggle_read", ToggleStar => "toggle_star",
-        SaveAsFile => "save_as_file", SaveAttachments => "save_attachments", LoadImages => "load_images", Find => "find_mail",
+        SaveAsFile => "save_as_file", SaveAttachments => "save_attachments", ShowInFolder => "show_in_folder", LoadImages => "load_images", AlwaysLoadImages => "always_load_images", Find => "find_mail",
     }
 }
 

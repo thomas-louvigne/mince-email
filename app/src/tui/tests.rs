@@ -12,6 +12,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 mod acts;
+mod attachments;
 mod contacts;
 mod settings;
 mod sorting;
@@ -270,6 +271,7 @@ fn files_saved() {
     let mut b = bench();
     b.on("All");
     b.run("Save the attachments");
+    b.press("Enter");
     assert_eq!(std::fs::read(b.dir.path().join("Downloads/notes.txt")).unwrap(), b"note");
     b.app.mail_action(mince_core::keybindings::MailAction::SaveAsFile);
     b.sees(&["Saved in"]);

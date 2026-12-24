@@ -4,6 +4,7 @@
 
 mod dates;
 mod notify;
+mod reveal;
 mod tui;
 mod window;
 mod writing;

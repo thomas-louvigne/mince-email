@@ -4,6 +4,7 @@
 mod actions;
 mod acts;
 mod api;
+mod attachments;
 mod chime;
 mod compose;
 mod contacts;

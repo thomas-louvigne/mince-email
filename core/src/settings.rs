@@ -2,6 +2,7 @@
 
 use crate::contact::CardServer;
 use crate::layout::Layout;
+use crate::mail::Address;
 use crate::tags::Colors;
 use crate::Format;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,9 @@ pub struct Settings {
     /// The folder of the drafts, the mails sent, the signatures and the mails
     /// kept; empty: `Mails` in the user's documents.
     pub folder: String,
+    /// The folder attachments were last saved in, proposed for the next ones;
+    /// empty, or gone: the downloads of the system.
+    pub downloads: String,
     /// Minutes between two looks at the folders other than the inbox, which is watched.
     pub sync_minutes: u32,
     pub notifications: bool,
@@ -42,6 +46,8 @@ pub struct Settings {
     pub undo_send_seconds: u32,
     /// Show the images mails load from the Internet: it tells their senders they are read.
     pub remote_images: bool,
+    /// The addresses whose mails show them all the same.
+    pub image_senders: Vec<String>,
     /// The name of the browser that opens the links; empty, or no longer installed: that of the system.
     pub browser: String,
     /// A link of a mail followed is told: seen and heard.
@@ -78,8 +84,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
-            format: Format::Markdown, send_html: true, signature: String::new(), recent_days: 30, recent_format: Format::Org, folder: String::new(),
-            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, browser: String::new(), link_feedback: true, conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, beside: true, mark_read: true,
+            format: Format::Markdown, send_html: true, signature: String::new(), recent_days: 30, recent_format: Format::Org, folder: String::new(), downloads: String::new(),
+            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, image_senders: vec![], browser: String::new(), link_feedback: true, conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, beside: true, mark_read: true,
             line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(), tag_colors: Colors::new(),
         }
     }
@@ -96,6 +102,9 @@ impl Settings {
     }
 
     pub fn write(&self) -> Result<String, String> { serde_yaml_ng::to_string(self).map_err(|e| e.to_string()) }
+
+    /// Whether the mails of `sender` show their remote images.
+    pub fn shows_images_of(&self, sender: &Address) -> bool { self.image_senders.iter().any(|s| sender.same(s)) }
 
     /// Values typed by hand brought back to what the interface can show.
     pub fn fit(&mut self) {
@@ -128,6 +137,13 @@ mod tests {
         let (s, wrong) = Settings::read("recent_days: many");
         assert_eq!(s, Settings::default());
         assert!(wrong.unwrap().contains("recent_days"));
+    }
+
+    #[test]
+    fn senders_whose_images_are_shown() {
+        let (s, _) = Settings::read("image_senders: [Ann@x.org]");
+        let of = |email: &str| s.shows_images_of(&Address::new("Ann", email));
+        assert!(of("ann@X.org") && !of("ann@x.org.evil.com") && !of(""));
     }
 
     #[test]

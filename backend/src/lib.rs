@@ -11,6 +11,7 @@ pub mod folder;
 mod forwarded;
 pub mod html;
 pub mod parse;
+pub mod preview;
 pub mod secrets;
 pub mod server;
 pub mod smtp;

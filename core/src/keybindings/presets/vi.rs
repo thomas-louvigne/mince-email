@@ -75,7 +75,9 @@ pub(super) const MAIL: Pairs = &[
     ("toggle_star", &["shift+f"]),
     ("save_as_file", &["shift+c"]),
     ("save_attachments", &["v"]),
+    ("show_in_folder", &["shift+v"]),
     ("load_images", &["i"]),
+    ("always_load_images", &["shift+i"]),
     ("find_mail", &["/"]),
 ];
 

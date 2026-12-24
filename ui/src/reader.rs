@@ -136,7 +136,7 @@ pub fn Reader() -> impl IntoView {
                 <div class="notice"><span>{move || ctx.t("in_spam")}</span>{button(MailAction::NotSpam, "")}</div>
             </Show>
             <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| o.mail.blocked_images))>
-                <div class="notice"><span>{move || ctx.t("images_blocked")}</span><button title=move || ctx.shortcut("load_images") on:click=move |_| act(MailAction::LoadImages)>{move || name(MailAction::LoadImages)}</button></div>
+                <div class="notice"><span>{move || ctx.t("images_blocked")}</span>{[MailAction::LoadImages, MailAction::AlwaysLoadImages].map(|a| view! { <button title=move || ctx.shortcut(a.id()) on:click=move |_| act(a)>{move || name(a)}</button> }).collect_view()}</div>
             </Show>
             <div class="mail" node_ref=host on:click=move |ev| follow(ctx, &ev, flash) on:auxclick=move |ev| follow(ctx, &ev, flash)></div>
         </section>

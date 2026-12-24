@@ -2,7 +2,7 @@
 
 use super::*;
 use mince_backend::config::Paths;
-use mince_backend::testing::{message, Fake, Memory, MIXED};
+use mince_backend::testing::{message, pictures, Fake, Memory, MIXED, PDF};
 use mince_core::account::Account;
 use mince_core::compose::Draft;
 use mince_core::mail::{Envelope, Folder};
@@ -11,7 +11,7 @@ use mince_core::Settings;
 use serde::de::DeserializeOwned;
 use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
 
-struct Bench { dir: tempfile::TempDir, engine: Arc<Engine>, events: Receiver<Event>, window: tauri::WebviewWindow<MockRuntime>, _app: tauri::App<MockRuntime> }
+struct Bench { dir: tempfile::TempDir, fake: Fake, engine: Arc<Engine>, events: Receiver<Event>, window: tauri::WebviewWindow<MockRuntime>, _app: tauri::App<MockRuntime> }
 
 fn bench() -> Bench {
     let dir = tempfile::tempdir().unwrap();
@@ -20,10 +20,10 @@ fn bench() -> Bench {
     fake.world().put("INBOX", MIXED.to_vec());
     let at = |name: &str| dir.path().join(name);
     let (tx, events) = std::sync::mpsc::channel();
-    let engine = Engine::new(Paths { config: at("c"), cache: at("k"), folder: at("Mails"), downloads: at("Downloads") }, Box::new(Memory::default()), Box::new(fake), tx).unwrap();
+    let engine = Engine::new(Paths { config: at("c"), cache: at("k"), folder: at("Mails"), downloads: at("Downloads") }, Box::new(Memory::default()), Box::new(fake.clone()), tx).unwrap();
     let app = mock_builder().manage(engine.clone()).invoke_handler(commands::handler()).build(mock_context(noop_assets())).unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
-    let b = Bench { dir, engine, events, window, _app: app };
+    let b = Bench { dir, fake, engine, events, window, _app: app };
     b.engine.set_settings(Settings { undo_send_seconds: 0, ..Settings::default() }).unwrap();
     let account = Account { name: "work".into(), ..Account::guess("me@x.org") };
     b.ask::<()>("save_account", Args::new().with("was", None::<String>).with("account", &account).with("password", "secret")).unwrap();
@@ -84,8 +84,10 @@ fn a_mail_read_answered_and_sent() {
 fn files_and_folders() {
     let b = bench();
     let all = b.mails().into_iter().find(|e| e.subject == "All").unwrap().id;
-    let path: String = b.ask("save_attachments", Args::new().with("id", &all).with("index", 0)).unwrap();
-    assert_eq!(std::fs::read(path).unwrap(), b"note");
+    let paths: Vec<String> = b.ask("save_attachments", Args::new().with("id", &all).with("index", 0).with("dir", b.dir.path().join("Chosen"))).unwrap();
+    assert_eq!((std::fs::read(&paths[0]).unwrap(), paths.len()), (b"note".to_vec(), 1));
+    assert_eq!(b.ask::<()>("show_in_folder", Args::new().with("path", b.dir.path().join("gone"))).unwrap_err()["key"], "error_not_found");
+    assert_eq!(b.ask::<String>("preview_attachment", Args::new().with("id", &all).with("index", 0)).unwrap_err()["key"], "no_preview");
     assert!(std::path::Path::new(&b.ask::<String>("keep", Args::new().with("id", &all)).unwrap()).exists());
     let draft: Draft = b.ask("forward", Args::new().with("id", &all)).unwrap();
     assert_eq!(draft.attachments.len(), 1);
@@ -94,6 +96,26 @@ fn files_and_folders() {
     b.ask::<()>("delete_draft", Args::new().with("file", file)).unwrap();
     // A failure comes with the key of its text
     assert_eq!(b.ask::<()>("delete_draft", Args::new().with("file", "../x")).unwrap_err()["key"], "error_not_found");
+}
+
+#[test]
+fn the_images_of_a_sender() {
+    let b = bench();
+    let id = b.mails().into_iter().find(|e| e.subject == "All").unwrap().id;
+    assert_eq!(b.ask::<String>("always_show_images", Args::new().with("id", &id)).unwrap(), "ann@x.org");
+    assert!(!b.ask::<Opened>("read", Args::new().with("id", &id).with("images", false)).unwrap().mail.blocked_images);
+}
+
+#[test]
+fn an_attachment_drawn() {
+    let b = bench();
+    let mail = mince_backend::parse::mail(Default::default(), &pictures(), false);
+    assert_eq!(mail.attachments.iter().map(|a| a.preview().is_some()).collect::<Vec<_>>(), [true, true, true, false]);
+    b.fake.world().put("INBOX", pictures());
+    b.ask::<()>("sync", Args::new()).unwrap();
+    let id = b.mails().into_iter().find(|e| e.subject == "Photos").unwrap().id;
+    let address: String = b.ask("preview_attachment", Args::new().with("id", &id).with("index", 1)).unwrap();
+    assert!(address.starts_with("data:image/png;base64,"));
 }
 
 #[test]
@@ -174,6 +196,7 @@ fn answers_for_the_browser() {
     let all = serde_json::json!({
         "setup": ask("setup", Args::new()), "folders": ask("folders", Args::new()), "mails": mails, "read": read,
         "reply": ask("reply", on(&mails[0]).with("all", false)), "new_draft": ask("new_draft", Args::new().with("account", "work")),
+        "page": mince_backend::preview::draw(mince_core::preview::Preview::Pdf, PDF.to_vec()).and_then(|p| mince_backend::preview::address(&p)).unwrap(),
     });
     std::fs::write(std::env::var("ANSWERS").unwrap(), all.to_string()).unwrap();
 }

@@ -1,5 +1,6 @@
 // What a user does in the window, by the keyboard and the mouse.
 import { firstAccount } from './accounts.mjs';
+import { attachments } from './attachments.mjs';
 import { signatures } from './signatures.mjs';
 import { triage } from './triage.mjs';
 const TEXT = "document.querySelector('.edit-layer').value";
@@ -16,6 +17,10 @@ export default async function steps(b) {
     await b.check('nothing of it runs', "(() => { const m = document.querySelector('.mail').shadowRoot; return m.textContent.includes('Hello') && !m.querySelector('script, iframe, [onclick]') })()");
     await b.check('its remote images are blocked', "!document.querySelector('.mail').shadowRoot.innerHTML.includes('tracker') && !!document.querySelector('.notice')");
     await b.shot('read');
+    await b.click('.notice button:last-child');
+    await b.check('the images of the sender from now on', "wasAsked('always_show_images') && wasAsked('read', a => a.images) && document.querySelector('.status').textContent.includes('ann@x.org')");
+    await b.js('window.asked.length = 0');
+    await b.shot('images-always');
     await b.click('.notice button');
     await b.check('they are asked for', "wasAsked('read', a => a.images)");
     await b.js("Object.assign(ANSWERS.setup.keybindings.tables.mail, { next_mail: ['n', 'ArrowDown'], previous_mail: ['p', 'ArrowUp'] }); ANSWERS.reloaded = true; window.dispatchEvent(new Event('focus'))");
@@ -27,6 +32,7 @@ export default async function steps(b) {
     await b.check('the arrows stay on it', "document.querySelector('.reader h1')?.textContent === 'Lunch'");
     await b.key('n');
     await b.check('the mail below is read', "document.querySelector('.reader h1')?.textContent === 'All'");
+    await attachments(b);
 
     await b.key('shift+F5');
     await b.check('a new version is looked for', "wasAsked('new_version')");

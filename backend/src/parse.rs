@@ -3,6 +3,7 @@
 
 use mail_parser::{Address as Addresses, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
 use mince_core::mail::{extract, safe_file_name, Address, Attachment, Envelope, Flags, Mail, MailId};
+use mince_core::preview::Preview;
 
 use crate::html;
 use std::collections::HashMap;
@@ -35,10 +36,7 @@ pub fn mail(envelope: Envelope, raw: &[u8], images: bool) -> Mail {
     };
     let source = html_of(&message);
     let cleaned = source.as_deref().map(|h| html::clean(h, images, inline_images(&message)));
-    let attachments = attached(&message).into_iter().enumerate().map(|(index, part)| Attachment {
-        index, name: part_name(part), size: part.len(),
-        mime: part.content_type().map_or("application/octet-stream".into(), |c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("*"))),
-    }).collect();
+    let attachments = attached(&message).into_iter().enumerate().map(|(i, part)| described(i, part)).collect();
     let (html, blocked_images) = cleaned.map_or((None, false), |c| (Some(c.html), c.blocked));
     Mail { envelope, text: text_of(&message, source.as_deref()), html, blocked_images, attachments }
 }
@@ -50,6 +48,19 @@ pub fn text(raw: &[u8]) -> String {
 
 /// The HTML of the message as received: not to be shown, see `html::clean`.
 pub fn source_html(raw: &[u8]) -> Option<String> { read(raw).and_then(|m| html_of(&m)) }
+
+fn described(index: usize, part: &mail_parser::MessagePart) -> Attachment {
+    let mime = part.content_type().map_or("application/octet-stream".into(), |c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("*")));
+    Attachment { index, name: part_name(part), size: part.len(), mime }
+}
+
+/// How the attachment `index` can be shown, with its content.
+pub fn to_preview(raw: &[u8], index: usize) -> Option<(Preview, Vec<u8>)> {
+    let message = read(raw)?;
+    let parts = attached(&message);
+    let part = parts.get(index)?;
+    Some((described(index, part).preview()?, part.contents().to_vec()))
+}
 
 /// The content of the attachment `index`.
 pub fn attachment(raw: &[u8], index: usize) -> Option<(String, Vec<u8>)> {

@@ -11,6 +11,7 @@ use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::update::Update;
 use mince_core::wire::{Action, ConfigFile, Failure, Opened, Saved, Setup, Source, Suggestion, Undone};
 use mince_core::Settings;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{command, ipc::Invoke, AppHandle, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
@@ -19,7 +20,7 @@ type Answer<T> = Result<T, Failure>;
 type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
-    tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, save_attachments, new_draft, reply, forward, save_draft, delete_draft,
+    tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, choose_folder, save_attachments, preview_attachment, show_in_folder, always_show_images, new_draft, reply, forward, save_draft, delete_draft,
         send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, test_account, test_contacts, remove_account, save_signature, delete_signature, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
 }
 
@@ -83,13 +84,30 @@ pub fn undo(engine: E) -> Answer<Option<Undone>> { Ok(engine.undo()?) }
 #[command(async)]
 pub fn keep(engine: E, id: MailId) -> Answer<String> { Ok(engine.keep(&id, engine.settings().recent_format)?.display().to_string()) }
 
-/// The attachments saved in the downloads: one, or all. Where they are.
+/// The folder the user chooses to save in, from the last one; none when they give up.
 #[command(async)]
-pub fn save_attachments(engine: E, id: MailId, index: Option<usize>) -> Answer<String> {
-    let dir = &engine.paths.downloads;
-    let saved = engine.save_attachments(&id, index, dir)?;
-    Ok(match saved.as_slice() { [one] => one, _ => dir }.display().to_string())
+pub fn choose_folder<R: Runtime>(app: AppHandle<R>, engine: E) -> Option<String> {
+    let title = texts(&engine).get("save_where").to_string();
+    let chosen = app.dialog().file().set_title(title).set_directory(engine.downloads()).blocking_pick_folder()?;
+    Some(chosen.into_path().ok()?.display().to_string())
 }
+
+/// The attachments saved in `dir`: one, or all. Where each one is.
+#[command(async)]
+pub fn save_attachments(engine: E, id: MailId, index: Option<usize>, dir: PathBuf) -> Answer<Vec<String>> {
+    Ok(engine.download(&id, index, &dir)?.iter().map(|p| p.display().to_string()).collect())
+}
+
+/// An attachment drawn, as an address for an image.
+#[command(async)]
+pub fn preview_attachment(engine: E, id: MailId, index: usize) -> Answer<String> { Ok(mince_backend::preview::address(&engine.preview(&id, index)?)?) }
+
+/// The sender whose remote images are shown from now on.
+#[command(async)]
+pub fn always_show_images(engine: E, id: MailId) -> Answer<String> { Ok(engine.always_show_images(&id)?) }
+
+#[command(async)]
+pub fn show_in_folder(path: PathBuf) -> Answer<()> { Ok(crate::reveal::show(&path)?) }
 
 #[command(async)]
 pub fn new_draft(engine: E, account: String) -> Answer<Draft> { Ok(engine.new_draft(&account)?) }
