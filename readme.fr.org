@@ -26,6 +26,20 @@ les tests, pas encore avec ceux des grands fournisseurs : essaie-le sur un compt
 sans enjeu. OAuth2 n'est pas géré : les comptes qui refusent les mots de passe
 (Outlook, Microsoft 365) ne marchent pas.
 
+* Installer sur Arch Linux ou CachyOS
+
+Depuis un clone de ce dépôt :
+
+#+begin_src sh
+cd packaging/arch
+makepkg -si
+#+end_src
+
+Cela compile le dernier commit (les changements non commités n'y sont pas) et l'installe
+avec pacman, avec son entrée dans le menu des applications. Pour mettre à jour : ~git pull~,
+puis la même commande. Pour l'enlever : ~sudo pacman -R mince-email-git~. Le paquet est fait
+pour le processeur de la machine qui le compile.
+
 * Compiler
 
 Il faut Rust, [[https://trunkrs.dev][Trunk]], la cible WebAssembly et les bibliothèques de Tauri. Sur Debian ou Ubuntu :

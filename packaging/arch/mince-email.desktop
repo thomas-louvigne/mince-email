@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Mince Email
+GenericName=Mail Client
+GenericName[fr]=Client de messagerie
+Comment=Read and write mails in org-mode or Markdown
+Comment[fr]=Lire et écrire ses mails en org-mode ou en Markdown
+Exec=mince-email
+Icon=mince-email
+Categories=Network;Email;
+Keywords=mail;email;imap;org-mode;markdown;
+Terminal=false
