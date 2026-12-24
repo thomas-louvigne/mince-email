@@ -46,13 +46,14 @@ Say which one in a word when starting. The user may impose one ("petite" or
 - Check only what changed: `cargo test -p <crate> <module>` for the Rust code,
   `scripts/check-window.sh` for the window (about 40 s), then look at one screenshot
   in `target/window`.
-- No `check.sh`, even before a commit, no coverage, no release build unless asked.
+- Rust changed in several crates: `scripts/check.sh --quick` (file size, lints, tests).
+- No full `check.sh`, even before a commit, no coverage, no release build unless asked.
 
 **Large improvement**: a new feature, several modules, or anything touching the
 storage, the sync, the sending, the passwords or the cleaning of HTML, even in one line.
 
 - Say the plan in a few lines first.
-- `scripts/check.sh` before saying it is done.
+- `scripts/check.sh`, whole and not `--quick`, before saying it is done.
 
 In both: never several test suites at the same time: some tests wait for a
 limited time and fail on a busy computer.

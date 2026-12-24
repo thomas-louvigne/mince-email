@@ -6,7 +6,7 @@ The shortcuts given here are those of the classic profile. ~F1~ lists them all, 
 
 * Accounts
 
-Choose /Add an account/, under the folders, and type your address: the servers are
+Choose /Add an account/, in the settings (~Ctrl+,~), and type your address: the servers are
 found by themselves. The program knows the usual providers; for the others it asks
 the domain itself, then Mozilla (the list Thunderbird uses), then the DNS (through
 Cloudflare) to know who receives the mails of the domain. Only the domain is sent,

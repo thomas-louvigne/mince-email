@@ -83,6 +83,7 @@ button.tool.on path { fill: currentColor; }
 .frame h2 { flex: 1; min-width: 0; margin: 0; font-size: 1em; font-weight: 700; cursor: grab; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame_mails h2, .frame_actions h2 { font-size: 1.45em; font-weight: 800; letter-spacing: -.01em; }
 .frame_folders > header { display: none; }
+.frame + .frame_shortcuts { border-top: 1px solid var(--border); }
 .tools { display: flex; }
 .buttons { display: flex; flex-wrap: wrap; gap: .4em; padding: .5em 1em 1em; }
 .buttons { container-type: inline-size; }
@@ -106,7 +107,6 @@ button.tool.on path { fill: currentColor; }
 .entry[aria-current=true] { background: color-mix(in srgb, var(--accent) 45%, var(--bg2)); color: var(--fg); font-weight: 700; }
 .entry[aria-current=true] .date { color: inherit; }
 .badge { font-size: .9em; font-variant-numeric: tabular-nums; }
-.entry.add { width: auto; margin: .6em; }
 .date { color: var(--fg-dim); font-size: .88em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: .3em .8em; margin: 0; padding: .3em 1.2em 1em; font-size: .9em; }
 .keys dt { font-weight: 700; }

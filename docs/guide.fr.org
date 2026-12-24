@@ -6,7 +6,7 @@ Les raccourcis donnés ici sont ceux du profil classique. ~F1~ les liste tous, ~
 
 * Comptes
 
-Choisis /Ajouter un compte/, sous les dossiers, et tape ton adresse : les serveurs
+Choisis /Ajouter un compte/, dans les préférences (~Ctrl+,~), et tape ton adresse : les serveurs
 sont trouvés tout seuls. Le programme connaît les fournisseurs courants ; pour les
 autres, il demande au domaine lui-même, puis à Mozilla (la liste de Thunderbird),
 puis au DNS (par Cloudflare) pour savoir qui reçoit les mails du domaine. Seul le

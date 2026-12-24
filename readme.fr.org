@@ -76,7 +76,8 @@ Le [[file:docs/guide.fr.org][guide]] présente les comptes, le dossier synchroni
 
 =scripts/check.sh= contrôle tout : taille des fichiers, lints, tests et leur
 couverture, puis la fenêtre pilotée dans un Chrome sans écran (il faut
-=cargo-llvm-cov=, Node.js et Chrome). Les règles sont dans [[file:CLAUDE.md][CLAUDE.md]].
+=cargo-llvm-cov=, Node.js et Chrome). Avec =--quick=, il s'arrête après les lints et
+les tests, sans couverture ni navigateur. Les règles sont dans [[file:CLAUDE.md][CLAUDE.md]].
 
 * Licence
 

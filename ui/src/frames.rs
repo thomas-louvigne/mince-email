@@ -251,7 +251,6 @@ fn Folders() -> impl IntoView {
                     {nested(&folders).into_iter().map(|n| { let f = n.folder; let color = f.tag().and_then(|t| ctx.tag_color(t)); entry(None, if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { n.name }, f.unread, n.depth, color, Source::Folder { account: f.account, name: f.name }) }).collect_view()}</div> }
             }).collect_view()}
         </nav>
-        <button class="entry add" on:click=move |_| ctx.open_settings(true)>{icons::icon("add")}<span>{move || ctx.t("account_add")}</span></button>
     }
 }
 
