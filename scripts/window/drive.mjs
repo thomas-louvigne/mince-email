@@ -23,13 +23,19 @@ const server = http.createServer((request, response) => {
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 
-const chrome = spawn(process.env.CHROME ?? 'google-chrome',
+// The browser of $CHROME, or the first one installed
+const installed = name => process.env.PATH.split(path.delimiter).some(folder => fs.existsSync(path.join(folder, name)));
+const program = process.env.CHROME || ['google-chrome', 'chromium', 'helium-browser'].find(installed);
+if (!program) { console.error('Missing: google-chrome, chromium or helium-browser, or the path of another in $CHROME'); process.exit(1); }
+const chrome = spawn(program,
     ['--headless=new', '--remote-debugging-port=0', '--no-first-run', `--user-data-dir=${out}/profile`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const address = await new Promise(done => {
     let said = '';
     chrome.stderr.on('data', d => { said += d; const found = said.match(/ws:\/\/\S+/); if (found) done(new URL(found[0])); });
 });
 const pages = await (await fetch(`http://127.0.0.1:${address.port}/json`)).json();
+// An ad blocker built in the browser (Helium) reloads the page once it is ready, in the middle of the checks
+for (const p of pages.filter(p => p.type === 'background_page')) await fetch(`http://127.0.0.1:${address.port}/json/close/${p.id}`);
 const socket = new WebSocket(pages.find(p => p.type === 'page').webSocketDebuggerUrl);
 await new Promise(done => { socket.onopen = done; });
 

@@ -75,7 +75,7 @@ The [[file:docs/guide.org][guide]] covers accounts, the synced folder, shortcuts
 
 =scripts/check.sh= runs everything: file sizes, lints, tests with their coverage,
 then the window driven in a headless Chrome (it needs =cargo-llvm-cov=, Node.js
-and Chrome). With =--quick=, it stops after the lints and the tests, without coverage
+and Chrome, Chromium or Helium). With =--quick=, it stops after the lints and the tests, without coverage
 nor browser. The rules are in [[file:CLAUDE.md][CLAUDE.md]].
 
 * License
