@@ -1,5 +1,7 @@
 #+TITLE: Mince Email
 
+#+HTML: <p align="center"><img src="app/icons/icon.svg" alt="Mince Email" width="128"></p>
+
 [[file:readme.fr.org][Version française]]
 
 A mail client in Rust, with a window and a terminal interface. Mails are written
@@ -18,7 +20,7 @@ in org-mode or Markdown, sent as HTML or as text, and read as any other mail.
 
 * State
 
-Version 0.1.0. The IMAP and SMTP code is tested against small servers written for
+Version 0.1.1. The IMAP and SMTP code is tested against small servers written for
 the tests, not yet against those of the large providers: try it on an account you
 can afford to experiment with. OAuth2 is not supported, so accounts that refuse
 passwords (Outlook, Microsoft 365) do not work.

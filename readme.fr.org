@@ -1,5 +1,7 @@
 #+TITLE: Mince Email
 
+#+HTML: <p align="center"><img src="app/icons/icon.svg" alt="Mince Email" width="128"></p>
+
 [[file:readme.org][English version]]
 
 Un client mail en Rust, avec une fenêtre et une interface dans le terminal. Les
@@ -19,7 +21,7 @@ lisent comme n'importe quel mail.
 
 * État
 
-Version 0.1.0. Le code IMAP et SMTP est testé avec de petits serveurs écrits pour
+Version 0.1.1. Le code IMAP et SMTP est testé avec de petits serveurs écrits pour
 les tests, pas encore avec ceux des grands fournisseurs : essaie-le sur un compte
 sans enjeu. OAuth2 n'est pas géré : les comptes qui refusent les mots de passe
 (Outlook, Microsoft 365) ne marchent pas.

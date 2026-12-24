@@ -1,5 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#1f4e5f"/>
-  <path d="M212 344h600a36 36 0 0 1 36 36v300a36 36 0 0 1-36 36H212a36 36 0 0 1-36-36V380a36 36 0 0 1 36-36z" fill="#f6efe2"/>
-  <path d="M196 372l316 200 316-200" fill="none" stroke="#e0703f" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs><radialGradient id="orb" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#b48ef0"/>
+<stop offset="0.55" stop-color="#7650c4"/><stop offset="1" stop-color="#3d2378"/></radialGradient>
+<linearGradient id="ring" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a2f86"/><stop offset="1" stop-color="#1f1240"/></linearGradient>
+<clipPath id="in"><circle cx="512" cy="512" r="438"/></clipPath></defs>
+<circle cx="512" cy="512" r="470" fill="url(#ring)"/>
+<circle cx="512" cy="512" r="438" fill="url(#orb)"/>
+<ellipse cx="430" cy="270" rx="250" ry="120" fill="#fff" opacity="0.10"/>
+<g transform="translate(512 512) scale(.95) translate(-518 -500)"><path d="M276 640 C170 660 130 560 190 500 C230 462 236 420 206 380" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round"/>
+<g transform="rotate(-10 430 350)"><rect x="296" y="262" width="270" height="180" rx="18" fill="#f6efe2"/>
+<path d="M312 280 L431 368 L550 280" fill="none" stroke="#5a3aa0" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g fill="#fff"><path d="M250 610 C250 460 380 410 520 440 C580 400 670 410 726 470 C770 512 842 556 850 588 C852 616 800 628 744 632 C700 664 650 684 590 688 H340 C284 688 250 660 250 610 Z"/>
+<path d="M330 670 L296 738 M420 676 L446 742 M560 676 L534 742 M640 664 L686 728" stroke="#fff" stroke-width="38" stroke-linecap="round"/>
+<circle cx="622" cy="414" r="84"/></g><circle cx="622" cy="414" r="48" fill="#c9b3f2"/>
+<g fill="#5a3aa0"><ellipse cx="736" cy="530" rx="19" ry="24"/><ellipse cx="838" cy="584" rx="23" ry="20" fill="#e8566c"/></g><circle cx="742" cy="521" r="7" fill="#fff"/>
+<g fill="none" stroke="#5a3aa0" stroke-width="9" stroke-linecap="round"><path d="M770 596 C740 588 710 588 682 596"/><path d="M772 612 C746 614 722 622 700 634"/></g>
+<!-- the ribbon of Orgamnesia -->
+<g transform="translate(206 392) rotate(-8) scale(0.8)"><g stroke="#e8566c" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<path d="M-46 -18 C-20 6 22 6 46 -18"/><path d="M0 0 C-30 -70 -110 -60 -86 -4 C-70 30 -26 18 0 0 Z"/>
+<path d="M0 0 C30 -70 110 -60 86 -4 C70 30 26 18 0 0 Z"/><path d="M-4 6 C-20 50 -40 86 -70 118"/>
+<path d="M4 6 C20 50 44 80 78 104"/></g><circle r="21" fill="#e8566c"/></g>
+</g>
 </svg>
