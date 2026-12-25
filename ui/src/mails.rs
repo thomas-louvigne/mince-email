@@ -141,10 +141,12 @@ pub fn Mails() -> impl IntoView {
 #[component]
 fn Nothing() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
+    // Another phrase for each folder shown
+    let luck = Memo::new(move |_| { ctx.source.track(); (js_sys::Math::random() * 1e6) as usize });
     move || match ctx.listing.get() {
         Listing::Loading => view! { <p class="empty waits" role="status">{ctx.t("mails_loading")}</p> }.into_any(),
         Listing::Failed => view! { <div class="empty" role="alert"><p>{ctx.t("mails_failed")}</p><button on:click=move |_| { ctx.listing.set(Listing::Loading); ctx.run(ctx.refresh()); }>{ctx.t("try_again")}</button></div> }.into_any(),
-        Listing::Ready => view! { <p class="empty">{ctx.setup.with(|s| ctx.source.with(|source| ctx.folders.with(|f| nothing(&s.texts, source, f))))}</p> }.into_any(),
+        Listing::Ready => view! { <p class="empty">{ctx.setup.with(|s| ctx.source.with(|source| ctx.folders.with(|f| nothing(&s.texts, &s.phrases, luck.get(), source, f))))}</p> }.into_any(),
     }
 }
 

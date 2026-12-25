@@ -54,8 +54,8 @@ impl Compose {
     fn of_file(which: ConfigFile, name: String, text: String, kb: &Keybindings, settings: &Settings) -> Self {
         let draft = Draft { subject: name, body: text, format: Format::Markdown, ..Draft::default() };
         let mut c = Self { config: Some(which), field: None, ..Self::new(draft, None, kb, settings) };
-        // A theme is CSS, near enough to Markdown
-        c.editor.prefs.yaml = which != ConfigFile::Theme;
+        // A theme is CSS, the phrases are text: near enough to Markdown
+        c.editor.prefs.yaml = which.is_yaml();
         c
     }
 

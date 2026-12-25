@@ -17,6 +17,7 @@ fn told(engine: &Engine, event: Event, show: fn(&str, &str)) -> Told {
     match event {
         Event::Changed => Told::Changed,
         Event::Contacts => Told::Contacts,
+        Event::Importing(done, all) => Told::Importing(done, all),
         Event::Syncing(account, on) => Told::Syncing(account, on),
         Event::Failed(account, e) => Told::Failed(account, e.into()),
         Event::New(mails) => {

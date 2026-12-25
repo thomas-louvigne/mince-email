@@ -1,6 +1,8 @@
 // What a user does in the window, by the keyboard and the mouse.
 import { firstAccount } from './accounts.mjs';
 import { attachments } from './attachments.mjs';
+import { contacts } from './contacts.mjs';
+import { headings } from './headings.mjs';
 import { signatures } from './signatures.mjs';
 import { triage } from './triage.mjs';
 const TEXT = "document.querySelector('.edit-layer').value";
@@ -205,6 +207,7 @@ export default async function steps(b) {
     await sorting(b);
     await writing(b);
     await contacts(b);
+    await headings(b);
     await signatures(b);
 
     // A mail in a tab of its own
@@ -265,6 +268,14 @@ export default async function steps(b) {
     await b.check('saved as text', "wasAsked('save_file', a => a.was === 'beside: true\\n' && a.text === 'abeside: true\\n')");
     await b.click('.tab.front .tool');
     await b.check('closed, back to the settings', "!document.querySelector('.compose') && !!document.querySelector('.settings')");
+    await b.click('.tabs button:nth-child(2)');
+    await b.check('the phrases of the empty folders are files too', "document.querySelectorAll('.option button').length === 2");
+    await b.js("document.querySelectorAll('.option button')[1].scrollIntoView()");
+    await b.shot('settings-phrases');
+    await b.js("document.querySelectorAll('.option button')[1].click()");
+    await b.sleep(200);
+    await b.check('opened in the editor', "wasAsked('edit_file', a => a.which === 'SpamPhrases') && document.activeElement.matches('.edit-layer') && !document.querySelector('.hl-layer .y-key')");
+    await b.click('.tab.front .tool');
     await b.click('.tabs button:nth-child(5)');
     await b.click('.card:nth-child(4)');
     await b.check('a theme chosen', "wasAsked('set_settings', a => a.settings.theme === 'paper')");
@@ -284,86 +295,6 @@ export default async function steps(b) {
     await b.check('the button quits', "wasAsked('quit')");
 
     await firstAccount(b);
-}
-
-/** The tab of the contacts, from the first connection. */
-async function contacts(b) {
-    const NAME = "document.querySelector('.card-shown h1')?.textContent";
-    const fill = async (n, text, form = '.card-shown') => { await b.click(`${form} label:nth-of-type(${n}) input`); await b.key('ctrl+a'); await b.type(text); };
-    await b.js('window.noContacts = true');
-    const SERVER = '.contacts-server';
-    await b.key('F9');
-    await b.check('the login of the mails tried', "wasAsked('find_contacts') && !!document.querySelector('.toast.error')");
-    await b.key('c');
-    await b.check('the form of the server', "document.activeElement.matches('.contacts-server input') && document.querySelector('.contacts-server .help').textContent.includes('sync.infomaniak.com')");
-    await fill(1, 'sync.infomaniak.com', SERVER);
-    await fill(2, 'AB12345', SERVER);
-    await fill(3, 'wrong', SERVER);
-    await b.shot('contacts-server');
-    await b.key('Enter');
-    await b.check('a wrong password is told there', "!!document.querySelector('.toast.error') && !!document.querySelector('.contacts-server input')");
-    await b.click(`${SERVER} .try button`);
-    await b.check('the server of the contacts refuses', `document.querySelector('${SERVER} .try .bad')?.textContent.includes('CardDAV')`);
-    await fill(3, 'secret', SERVER);
-    await b.click(`${SERVER} .try button`);
-    await b.check('the server of the contacts works', `!!document.querySelector('${SERVER} .try .good') && !document.querySelector('${SERVER} .try .bad')`);
-    await b.click(`${SERVER} label:nth-of-type(3) input`);
-    await b.key('Enter');
-    await b.check('connected, in the account', "wasAsked('connect_contacts', a => a.server.account && a.server.login === 'AB12345') && document.querySelector('.contacts-server .danger') && document.querySelector('.contacts-server input').value.includes('sync.infomaniak.com') && !!document.querySelector('.toast.done')");
-    await b.shot('accounts');
-    await b.key('F9');
-    await b.check('the contacts are there', `document.querySelectorAll('.cards-list li').length === 4 && ${NAME} === 'Anaïs Gautier'`);
-    await b.check('the list has the keyboard', "document.activeElement.matches('.cards-list ul')");
-    await b.shot('contacts');
-    await b.key('ArrowDown');
-    await b.check('the next contact', `${NAME} === 'Inès Marchal'`);
-    await b.key('/');
-    await b.type('velos jon');
-    await b.check('looked for', `document.querySelectorAll('.cards-list li').length === 1 && ${NAME} === 'Jonas Petit'`);
-    await b.key('Escape');
-    await b.check('all of them again', "document.querySelectorAll('.cards-list li').length === 4");
-    await b.key('n');
-    await b.type('Zoé');
-    await fill(4, 'zoe@example.org');
-    await b.shot('contacts-form');
-    await b.key('Enter');
-    await b.check('a contact made', `${NAME} === 'Zoé' && wasAsked('save_contact', a => a.id === null && a.book === 'b1' && a.typed.emails === 'zoe@example.org')`);
-    await b.key('e');
-    await fill(2, 'Blanc');
-    await b.key('Enter');
-    await b.check('then changed', `${NAME} === 'Zoé Blanc' && document.querySelectorAll('.cards-list li').length === 5`);
-    await b.key('Delete');
-    await b.click('dialog .danger');
-    await b.check('then deleted', "wasAsked('delete_contact') && document.querySelectorAll('.cards-list li').length === 4");
-    await b.key('Home');
-    await b.key('Enter');
-    await b.shot('contacts-write');
-    await b.check('a mail to a contact', "document.querySelector('.compose input')?.value === 'Anaïs Gautier <anais@example.org>'");
-    const TO = "document.querySelector('.recipients input')";
-    const names = "document.querySelectorAll('.recipients .names li').length";
-    await b.js(`${TO}.focus(); ${TO}.setSelectionRange(99, 99)`);
-    await b.type(', gau');
-    await b.check('the other address of a contact is proposed', `${names} === 1`);
-    await b.type('zzz');
-    await b.check('nothing fits', `${names} === 0`);
-    for (let i = 0; i < 6; i++) await b.key('Backspace');
-    await b.type('s');
-    await b.check('several fit', `${names} > 1`);
-    await b.shot('names');
-    await b.key('ArrowDown');
-    await b.key('ArrowUp');
-    await b.key('Enter');
-    await b.check('one is taken, ready for another', `${TO}.value.startsWith('Anaïs Gautier <anais@example.org>, ') && ${TO}.value.endsWith('>, ') && ${names} === 0 && document.activeElement === ${TO}`);
-    await b.type('jon');
-    await b.key('Escape');
-    await b.check('hidden by Escape, the mail stays', `${names} === 0 && ${TO}.value.endsWith(', jon')`);
-    await b.key('ctrl+w');
-    await b.key('F9');
-    await b.key('Escape');
-    // The settings, where the server was set
-    await b.click('.tab:first-child [role=tab]');
-    await b.click('.tab:nth-child(2) .tool');
-    await b.check('the tab closed', "!document.querySelector('.contacts') && !!document.querySelector('.mails')");
 }
 
 /** Mails dragged to a folder, out of the spam, and folders in others. */
@@ -389,6 +320,8 @@ async function sorting(b) {
     await b.shot('spam');
     await b.click('.notice button');
     await b.check('not a spam', `${asked('NotSpam', 1)} && document.querySelectorAll('.mails .line').length === 0`);
+    await b.check('a joke in place of the spam', "document.querySelector('.mails').querySelector('.empty') && ANSWERS.setup.phrases.spam.includes(document.querySelector('.mails .empty').textContent)");
+    await b.shot('no-spam');
     await b.key('ctrl+z');
     await b.shot('all-spam');
     await b.click('.pills button');

@@ -2,6 +2,8 @@
 //! added, renamed, removed with what they leave.
 
 use super::*;
+use mince_core::i18n::Texts;
+use mince_core::phrases::{self, Phrases};
 
 impl Engine {
     // Settings and accounts
@@ -50,6 +52,7 @@ impl Engine {
             ConfigFile::Accounts => if read(&self.file(which))?.trim().is_empty() { self.files.save_accounts(&self.accounts())?; },
             ConfigFile::Keybindings => if PRESETS.contains(&self.settings().keybindings.as_str()) { self.set_keybindings(&self.files.keybindings(&self.settings().keybindings))?; },
             ConfigFile::Theme => if THEMES.contains(&self.settings().theme.as_str()) { self.set_theme(theme)?; },
+            ConfigFile::InboxPhrases | ConfigFile::SpamPhrases => if !self.file(which).exists() { write(&self.file(which), &phrases::built_in(&self.texts(), which))?; },
         }
         Ok(self.file(which))
     }
@@ -62,8 +65,15 @@ impl Engine {
             ConfigFile::Accounts => dir.join("accounts.yaml"),
             ConfigFile::Keybindings => dir.join("keybindings").join(format!("{}.yaml", s.keybindings)),
             ConfigFile::Theme => dir.join("themes").join(format!("{}.css", s.theme)),
+            ConfigFile::InboxPhrases => self.synced().0.join("phrases/inbox.txt"),
+            ConfigFile::SpamPhrases => self.synced().0.join("phrases/spam.txt"),
         }
     }
+
+    fn texts(&self) -> Texts { self.files.texts(&self.settings().language) }
+
+    /// What an empty inbox and an empty folder of spam say.
+    pub fn phrases(&self) -> Phrases { Phrases::read(&self.texts(), |which| std::fs::read_to_string(self.file(which)).ok()) }
 
     /// The name and the text of the file `which`, to be changed in the program.
     pub fn read_file(&self, which: ConfigFile, theme: &str) -> Result<(String, String)> {

@@ -75,6 +75,14 @@ mod tests {
     }
 
     #[test]
+    fn no_text_is_written_twice() {
+        for yaml in [ENGLISH, FRENCH] {
+            let mut seen = std::collections::HashSet::new();
+            for key in yaml.lines().filter(|l| !l.starts_with([' ', '#'])).filter_map(|l| l.split_once(':').map(|(k, _)| k)) { assert!(seen.insert(key), "{key}"); }
+        }
+    }
+
+    #[test]
     fn every_action_and_frame_has_a_name() {
         let t = Texts::default();
         for id in Place::ALL.into_iter().flat_map(Place::actions) {

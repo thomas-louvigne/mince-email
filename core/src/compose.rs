@@ -97,7 +97,7 @@ impl Draft {
 
 /// Kept small: many mail programs drop most of a stylesheet.
 const STYLE: &str = "body{font-family:sans-serif;line-height:1.5}blockquote{margin:0 0 0 .5em;padding-left:1em;border-left:3px solid #ccc;color:#555}\
-pre,code{font-family:monospace;background:#f4f4f4}pre{padding:.6em}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3em .6em}";
+pre,code{font-family:monospace;background:#f4f4f4}pre{padding:.6em}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3em .6em}.signature{color:#777}";
 
 /// `Re: ` before a subject, once: the prefixes of other programs and languages are dropped.
 fn prefixed(prefix: &str, subject: &str) -> String {

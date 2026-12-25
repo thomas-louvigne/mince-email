@@ -47,6 +47,8 @@ pub enum Event {
     Failed(String, Error),
     /// The contacts may have changed.
     Contacts,
+    /// How many cards of an import are written or taken away, out of how many.
+    Importing(usize, usize),
 }
 
 /// The name of the profile and of the theme made when a built-in one is changed.

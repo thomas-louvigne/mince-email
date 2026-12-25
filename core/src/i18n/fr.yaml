@@ -182,6 +182,7 @@ option_conversations: "Grouper les mails par conversation"
 option_tag_conversations: "Taguer toute une conversation comme son premier mail"
 option_unspam_conversations: "Sortir les réponses des indésirables quand le premier mail n'en est pas un"
 option_collect_contacts: "Ajouter aux contacts l'expéditeur de chaque mail reçu"
+option_contacts_by_label: "Contacts classés par libellé"
 option_mark_read: "Marquer un mail comme lu à l'ouverture"
 option_remote_images: "Toujours afficher les images distantes (l'expéditeur sait que tu lis)"
 option_image_senders: "Expéditeurs dont les images distantes sont toujours affichées"
@@ -194,11 +195,36 @@ option_folder: "Dossier synchronisé (vide : Mails, dans les documents)"
 option_downloads: "Dossier où enregistrer les pièces jointes"
 option_recent_days: "Jours de mails gardés en fichiers (0 : aucun)"
 option_recent_format: "Format de ces fichiers"
+option_inbox_phrases: "Phrases d'une boîte de réception vide, une par ligne"
+option_spam_phrases: "Phrases d'un dossier de spams vide, une par ligne"
 of_system: "par défaut du système"
 yes: "oui"
 no: "non"
 drafts: "Brouillons"
 no_mail: "Aucun mail ici."
+# One of these, at random, in an empty inbox or spam folder; the user changes them in a file
+phrases_inbox: |
+  Boîte vide. Tu peux officiellement faire semblant de travailler.
+  Plus rien à lire. Il paraît qu'il y a un monde dehors.
+  Zéro mail. Fais une capture d'écran, personne ne te croira.
+  Tout est trié. Qui es-tu, et qu'as-tu fait du vrai toi ?
+  Rien de neuf. C'est louche, mais profites-en.
+  Boîte vide. Le facteur est parti en vacances.
+  Aucun mail. Tes collègues ont peut-être appris à se parler.
+  Plus un mail. Va prendre un café, tu l'as mérité.
+  C'est vide. Respire. Ça ne va pas durer.
+  Rien à signaler. Même les newsletters retiennent leur souffle.
+phrases_spam: |
+  Aucun spam. Même les princes nigérians t'ont oublié.
+  Pas un spam. Tu n'as donc gagné aucune loterie aujourd'hui.
+  Rien ici. Ton compte bancaire n'a même pas été suspendu.
+  Zéro spam. Ton colis imaginaire est enfin arrivé.
+  Le vide. Les pilules miracles sont en rupture de stock.
+  Aucun spam. Personne ne veut racheter ta voiture, même en l'état.
+  C'est calme. Les arnaqueurs doivent être en séminaire.
+  Aucun héritage d'un oncle inconnu à signaler.
+  Pas de spam. Ton CPF peut dormir tranquille.
+  Désert total. Même les robots ont mieux à faire.
 no_account: "Aucun compte pour l'instant. Ajoutes-en un dans les préférences."
 no_mail_open: "Choisis un mail pour le lire."
 images_blocked: "Les images distantes sont bloquées."
@@ -391,6 +417,7 @@ action_write_to_contact: "Écrire au contact"
 action_new_contact: "Nouveau contact"
 action_edit_contact: "Modifier le contact"
 action_delete_contact: "Supprimer le contact"
+action_contacts_by_label: "Classer par libellé"
 action_contact_server: "Serveur des contacts"
 contacts_none: "Aucun contact ici."
 contacts_choose: "Choisis un contact."
@@ -418,6 +445,23 @@ contact_email: "Mail"
 contact_phone: "Téléphone"
 contact_address: "Adresse"
 contact_birthday: "Anniversaire"
+contact_labels: "Libellés"
+contacts_no_label: "Sans libellé"
+action_import_contacts: "Importer des contacts (CSV)"
+import_prompt: "Fichier CSV des contacts, de Google, Outlook ou un autre programme (son chemin)"
+import_found: "{count} contacts dans le fichier"
+import_without: "{count} lignes du fichier n'ont ni nom, ni adresse, ni téléphone : elles sont laissées de côté."
+import_add_to: "Ajouter {count} contacts à {name}, à côté des {there}"
+import_replace_in: "Remplacer les {there} de {name} par ces {count}"
+import_sure: "Supprimer du serveur les {there} contacts de {name}, et mettre ces {count} à leur place ? Ils sont enregistrés dans un fichier avant."
+import_add: "Les ajouter à ceux déjà là"
+import_replace: "Remplacer les {there} déjà là"
+import_help: "Remplacés, les contacts de ce carnet sont supprimés du serveur, une fois tous les nouveaux arrivés. Ils sont d'abord enregistrés dans un fichier .vcf, dans le dossier des téléchargements."
+import_starts: "Import…"
+import_progress: "Import : {done} sur {all}…"
+import_done: "{count} contacts importés."
+import_replaced: "{count} contacts importés à la place de {there}, enregistrés dans {path}."
+error_csv_unknown: "Aucun contact trouvé dans ce fichier. Il faut un fichier CSV dont la première ligne nomme les colonnes."
 contact_saved: "Contact enregistré."
 contact_deleted: "Contact supprimé."
 contact_delete: "Supprimer {name} ? Il est aussi supprimé du serveur."

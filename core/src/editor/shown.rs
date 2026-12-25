@@ -34,6 +34,28 @@ impl Editor {
         self.last = None;
     }
 
+    /// The word at `at`, else what stands there between two words; all as the text area counts.
+    pub fn word_shown(&self, at: usize) -> (usize, usize) {
+        let kind = |c: char| if c == '\n' { 0 } else if c.is_alphanumeric() || c == '_' { 1 } else if c.is_whitespace() { 2 } else { 3 };
+        self.around(at, |a, b| kind(a) == kind(b) && kind(a) != 0)
+    }
+
+    /// The line at `at`, as the text area counts.
+    pub fn line_shown(&self, at: usize) -> (usize, usize) { self.around(at, |a, b| a != '\n' && b != '\n') }
+
+    /// From `at`, as far as each char goes `with` the one there; at the end of a line, with the one before.
+    fn around(&self, at: usize, with: impl Fn(char, char) -> bool) -> (usize, usize) {
+        let text: Vec<char> = self.shown().chars().collect();
+        let units = |n: usize| text[..n].iter().map(|c| c.len_utf16()).sum::<usize>();
+        let mut here = 0;
+        while here < text.len() && units(here + 1) <= at { here += 1; }
+        if here > 0 && text.get(here).is_none_or(|c| *c == '\n') && text[here - 1] != '\n' { here -= 1; }
+        let Some(&c) = text.get(here).filter(|c| **c != '\n') else { return (at, at) };
+        let start = here - text[..here].iter().rev().take_while(|b| with(c, **b)).count();
+        let end = here + text[here..].iter().take_while(|b| with(c, **b)).count();
+        (units(start), units(end))
+    }
+
     /// The text area now shows `new` (a text dropped, an accent composed, a word
     /// corrected): what differs is changed in the text.
     pub fn retype(&mut self, new: &str) {
@@ -79,6 +101,15 @@ mod tests {
         let mut e = Editor::new(Format::Org, "aXa");
         e.retype("aa");
         assert_eq!((e.text().as_str(), e.cursor), ("aa", 1));
+    }
+
+    #[test]
+    fn words_and_lines() {
+        let e = Editor::new(Format::Org, "* Été 😀 ok\n\nun, deux");
+        assert_eq!([2, 4, 5, 6, 9, 10, 11].map(|at| e.word_shown(at)), [(2, 5), (2, 5), (5, 6), (6, 8), (9, 11), (9, 11), (9, 11)]);
+        assert_eq!([12, 14, 15, 21].map(|at| e.word_shown(at)), [(12, 12), (13, 15), (15, 16), (17, 21)]);
+        assert_eq!([0, 11, 12, 15, 21].map(|at| e.line_shown(at)), [(0, 11), (0, 11), (12, 12), (13, 21), (13, 21)]);
+        assert_eq!(Editor::new(Format::Org, "").word_shown(0), (0, 0));
     }
 
     #[test]

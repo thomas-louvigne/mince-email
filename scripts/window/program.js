@@ -5,13 +5,13 @@ const place = id => ANSWERS.mails.findIndex(m => m.id.uid === id.uid && m.id.fol
 let drafts = [];
 const done = [];
 let cards = { server: { url: '', login: '' }, books: [], all: [] };
-const contact = ([first, last, organization, emails, phones, note], i) => ({
-    id: { book: 'b1', href: `c${i}` }, name: `${first} ${last}`.trim(), first, last, organization, birthday: '', note, addresses: i ? [] : [{ kind: 'home', value: '12 rue des Lilas\n69001 Lyon' }],
+const contact = ([first, last, organization, emails, phones, note, labels = []], i) => ({
+    id: { book: 'b1', href: `c${i}` }, name: `${first} ${last}`.trim(), first, last, organization, birthday: '', note, labels, addresses: i ? [] : [{ kind: 'home', value: '12 rue des Lilas\n69001 Lyon' }],
     emails: emails.map((value, n) => ({ kind: n ? 'work' : 'home', value })), phones: phones.map(value => ({ kind: 'cell', value })),
 });
 const CARDS = [
-    ['Anaïs', 'Gautier', 'Atelier Kerven', ['anais@example.org', 'a.gautier@kerven.example'], ['+33 6 12 34 56 78'], 'Planning de janvier à confirmer.'],
-    ['Inès', 'Marchal', '', ['ines@example.org'], [], ''], ['Jonas', 'Petit', 'Vélos solidaires', ['jonas@velos.example'], ['01 23 45 67 89'], ''], ['', '', 'Mairie', [], ['04 00 00 00 00'], ''],
+    ['Anaïs', 'Gautier', 'Atelier Kerven', ['anais@example.org', 'a.gautier@kerven.example'], ['+33 6 12 34 56 78'], 'Planning de janvier à confirmer.', ['Équipe', 'Vélo']],
+    ['Inès', 'Marchal', '', ['ines@example.org'], [], '', ['Équipe']], ['Jonas', 'Petit', 'Vélos solidaires', ['jonas@velos.example'], ['01 23 45 67 89'], ''], ['', '', 'Mairie', [], ['04 00 00 00 00'], ''],
 ];
 window.asked = [];
 // The tests of the program leave no time to take a mail back: the window shows it
@@ -70,6 +70,8 @@ const COMMANDS = {
         cards.all = [...cards.all.filter(c => c.id.href !== saved.id.href), saved].sort((a, b) => (a.name || a.organization).localeCompare(b.name || b.organization));
         return saved.id;
     },
+    choose_import: () => ({ path: '/tmp/google.csv', count: 3, without: 1 }),
+    import_contacts: ({ replace }) => ({ added: 3, removed: replace ? 4 : 0, backup: replace ? '/tmp/before.vcf' : '' }),
     delete_contact: ({ id }) => { cards.all = cards.all.filter(c => c.id.href !== id.href); },
     save_signature: ({ was, name, text }) => {
         const all = ANSWERS.setup.signatures ?? [], file = `${name}.txt`;

@@ -6,6 +6,7 @@
 //! - `recent/`: the mails of the last days, written and removed by the program
 //! - `kept/`: the mails the user chose to keep, with their attachments
 //! - `signatures/`
+//! - `phrases/`: what an empty inbox and an empty folder of spam say
 
 use crate::store::Store;
 use crate::{config, html, parse, Error, Result};

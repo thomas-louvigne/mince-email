@@ -169,6 +169,10 @@ choisis dans les préférences ; ~Ctrl+Maj+M~ en change pour ce mail. ~Ctrl+Maj+
 (accompagné du texte, pour qui ne lit pas le HTML) et le texte seul. ~Ctrl+Maj+A~
 joint un fichier, ~Ctrl+Entrée~ envoie.
 
+Les titres sont plus grands dans le texte, jusqu'au troisième niveau (dans la fenêtre : un terminal
+n'a qu'une taille de lettres). Le mail part avec les retours à la ligne tels que tu les tapes ;
+plusieurs lignes vides de suite n'en font qu'une dans le HTML.
+
 Seul /À/ s'affiche au début : le bouton à côté, ou ~Ctrl+Maj+B~, ajoute Cc et Cci. La barre
 au-dessus du texte met en gras, en italique, en liste, en citation ou en lien, et insère une
 image (~Ctrl+Alt+I~), envoyée dans le mail.
@@ -216,12 +220,21 @@ trousseau du système.
 | ~/~          | en chercher un, par n'importe quel mot ou son numéro      |
 | ~Entrée~     | lui écrire                                                |
 | ~n~ ~e~ ~Suppr~ | un nouveau, le modifier, le supprimer                  |
+| ~l~          | les classer par libellé, ou non                           |
+| ~i~          | importer un fichier CSV                                   |
 | ~F5~         | mettre les contacts à jour maintenant                     |
 | ~c~          | le serveur ; une adresse vide le déconnecte               |
 
 Une préférence, désactivée au départ, ajoute aux contacts du serveur ceux qui t'écrivent : prénom,
 nom, adresse, et le numéro de téléphone de la signature s'il y en a un. Ceux qui y sont déjà et les
 adresses des programmes (=no-reply=…) sont laissés de côté. Un contact supprimé revient à son prochain mail.
+
+Classés par libellé, les contacts sont sous le nom de chacun de leurs libellés, avec leur nombre :
+~Entrée~ ou un clic l'ouvre. Les libellés viennent du serveur ou de l'import, et ne se modifient pas ici.
+
+L'import lit les fichiers CSV de Google, d'Outlook et d'autres programmes. Les contacts s'ajoutent à
+un carnet, ou remplacent les siens : ceux-ci sont d'abord enregistrés dans un fichier =.vcf=, dans le
+dossier des téléchargements. Ce qui n'a pas sa place dans un contact va dans sa note.
 
 Tous les carnets du serveur sont affichés, même si l'adresse donnée est celle d'un seul. Les contacts se lisent sans réseau ; pour en
 modifier un, il faut que le serveur réponde. Ce que d'autres logiciels ont changé arrive
@@ -238,10 +251,15 @@ Par défaut =Mails=, dans tes documents ; les préférences permettent d'en choi
 | =recent/=     | les mails des 30 derniers jours                            |
 | =kept/=       | les mails que tu as choisi de garder, avec leurs pièces jointes |
 | =signatures/= | tes signatures                                             |
+| =phrases/=    | ce que disent une réception et un dossier de spams vides   |
 
 Mince Email ne le synchronise pas : utilise Syncthing, git, Nextcloud ou autre
 chose. Le nombre de jours et le format de =recent/= sont des préférences ; avec
 0 jour, rien n'est écrit.
+
+Une boîte de réception vide et un dossier de spams vide affichent une phrase au hasard, une autre à
+chaque ouverture. Elles sont dans =inbox.txt= et =spam.txt=, une par ligne, autant que tu veux : les
+préférences les ouvrent dans l'éditeur. Sans ces fichiers, ce sont celles du programme.
 
 Un mail quitte =recent/= quand il devient trop vieux, mais il reste dans le cache et
 sur le serveur. Un fichier que tu as modifié n'est jamais retiré, et un fichier que tu

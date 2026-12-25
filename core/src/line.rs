@@ -4,8 +4,9 @@
 use crate::account::{mailboxes, Account, LINES};
 use crate::i18n::Texts;
 use crate::keybindings::MailAction;
-use crate::list::Row;
+use crate::list::{is_junk, Row};
 use crate::mail::{Envelope, Folder, FolderKind, MailId};
+use crate::phrases::{one, Phrases};
 use crate::threads::group;
 use crate::wire::Source;
 use std::collections::HashSet;
@@ -33,14 +34,15 @@ pub fn spoken(texts: &Texts, row: &Row, e: &Envelope, account: Option<&str>, dat
     ].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
-/// The text of a list without mails.
-pub fn nothing(texts: &Texts, source: &Source, folders: &[Folder]) -> String {
+/// The text of a list without mails; `luck`: a number at random, that chooses among the phrases.
+pub fn nothing(texts: &Texts, phrases: &Phrases, luck: usize, source: &Source, folders: &[Folder]) -> String {
     let inbox = |account: &str, name: &str| folders.iter().any(|f| f.kind == FolderKind::Inbox && f.account == account && f.name == name);
     match source {
         Source::Search(query) => texts.with("no_mail_found", &[("query", query)]),
-        Source::Inboxes => texts.get("no_mail_inbox").into(),
-        Source::Folder { account, name } if inbox(account, name) => texts.get("no_mail_inbox").into(),
+        Source::Inboxes => one(&phrases.inbox, luck).unwrap_or(texts.get("no_mail_inbox")).into(),
+        Source::Folder { account, name } if inbox(account, name) => one(&phrases.inbox, luck).unwrap_or(texts.get("no_mail_inbox")).into(),
         Source::Drafts => texts.get("no_draft").into(),
+        s if is_junk(folders, s) => one(&phrases.spam, luck).unwrap_or(texts.get("no_mail")).into(),
         _ => texts.get("no_mail").into(),
     }
 }
@@ -99,11 +101,17 @@ mod tests {
         let texts = Texts::default();
         let folder = |name: &str| Folder { account: "a".into(), name: name.into(), label: name.into(), kind: FolderKind::guess(name, &[]), unread: 0, sign: None };
         let of = |name: &str| Source::Folder { account: "a".into(), name: name.into() };
-        let said = |s: &Source| nothing(&texts, s, &[folder("INBOX"), folder("Bills")]);
+        let phrases = Phrases::read(&texts, |_| None);
+        let with = |phrases: &Phrases, luck: usize, s: &Source| nothing(&texts, phrases, luck, s, &[folder("INBOX"), folder("Bills"), folder("Spam")]);
+        let said = |s: &Source| with(&phrases, 1, s);
         assert_eq!(said(&of("INBOX")), said(&Source::Inboxes));
         assert_eq!(said(&of("Bills")), said(&Source::Starred));
         assert!(said(&Source::Search("zz".into())).contains("zz"));
-        assert_eq!([of("INBOX"), of("Bills"), Source::Drafts].iter().map(said).collect::<HashSet<_>>().len(), 3);
+        assert_eq!([of("INBOX"), of("Bills"), of("Spam"), Source::Drafts].iter().map(said).collect::<HashSet<_>>().len(), 4);
+        // Another phrase another time; none left by the user, a plain text
+        assert_ne!(with(&phrases, 0, &of("Spam")), said(&of("Spam")));
+        assert_eq!(with(&Phrases::default(), 1, &of("Spam")), said(&of("Bills")));
+        assert_eq!(with(&Phrases::default(), 1, &of("INBOX")), texts.get("no_mail_inbox"));
     }
 
     #[test]

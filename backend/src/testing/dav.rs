@@ -40,6 +40,7 @@ pub fn ask(cards: &mut Cards, r: &Request) -> Answer {
             many(&asked.descendants().filter(|n| n.has_tag_name("href")).filter_map(|n| n.text()).filter_map(|h| cards.get(h).map(|(n, card)| reply(h, &format!("<d:getetag>{}</d:getetag><card:address-data>{}</card:address-data>", etag(*n), mince_core::html::escape(card))))).collect::<String>())
         }
         ("PUT" | "DELETE", _) if !path.starts_with(BOOKS[0].0) => answer(403, String::new()),
+        ("PUT", _) if r.body.contains("REFUSED") => answer(415, String::new()),
         ("PUT", _) => {
             let known = cards.get(path).map(|(n, _)| *n);
             if header("If-None-Match").is_some() && known.is_some() || header("If-Match").is_some_and(|e| known.map(etag).as_deref() != Some(e)) { return answer(412, String::new()); }

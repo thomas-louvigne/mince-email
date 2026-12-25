@@ -80,6 +80,8 @@ const browser = {
         for (const type of ['mousePressed', 'mouseReleased']) await chromeDo('Input.dispatchMouseEvent', { type, x: place[0], y: place[1], button: 'left', clickCount: 1 });
         await sleep(150);
     },
+    /** The mouse at a place of the window. */
+    async mouse(type, x, y, clickCount = 1) { await chromeDo('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount }); await sleep(30); },
     /** The right button on `css`. */
     async right(css) {
         const [x, y] = await this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); if (e.dataset.folder) e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`);

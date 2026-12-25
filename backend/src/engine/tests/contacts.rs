@@ -143,3 +143,39 @@ fn who_writes_is_put_in_the_contacts() {
     b.engine.sync_all();
     assert_eq!(names(&b).len(), 3);
 }
+
+const MAIN: &str = "https://dav.org/books/me/main/";
+
+fn file(b: &Bench, text: &str) -> std::path::PathBuf { let path = b.engine.paths.config.join("in.csv"); std::fs::write(&path, text).unwrap(); path }
+
+#[test]
+fn imported_beside_or_in_place() {
+    let b = connected();
+    let path = file(&b, "First Name,Labels,E-mail 1 - Value\nBob,Amis ::: * myContacts,bob@x.org\nCid,,c@x.org\n,Amis,\n");
+    assert_eq!(b.engine.read_import(&path).unwrap(), mince_core::contact::ImportFile { path: path.display().to_string(), count: 2, without: 1 });
+    let done = b.engine.import_contacts(&path, MAIN, false).unwrap();
+    assert_eq!((done.added, done.removed, done.backup.as_str(), names(&b)), (2, 0, "", ["Ann", "Bob", "Cid", "Zoé"].map(String::from).to_vec()));
+    assert_eq!(b.engine.contacts().unwrap().all[1].labels, ["Amis"]);
+    // One changed elsewhere is seen before: it is saved as it is now. The other books are left alone
+    put(&b, ANN, card("Anna", "X-KEPT:2\r\n"));
+    let done = b.engine.import_contacts(&path, MAIN, true).unwrap();
+    assert_eq!((done.added, done.removed, names(&b)), (2, 3, ["Bob", "Cid", "Zoé"].map(String::from).to_vec()));
+    let saved = std::fs::read_to_string(done.backup).unwrap();
+    assert!(saved.contains("X-KEPT:2") && saved.contains("FN:Bob") && saved.matches("END:VCARD\r\n").count() == 3);
+    assert_eq!(b.fake.world().cards.len(), 3);
+}
+
+#[test]
+fn an_import_that_fails_changes_nothing() {
+    let b = connected();
+    let many: String = (0..40).map(|i| format!("N{i},{i}\n")).collect();
+    let path = file(&b, &format!("name,phone\n{many}REFUSED,1\n"));
+    let before = b.fake.world().cards.clone();
+    assert!(matches!(b.engine.import_contacts(&path, MAIN, true), Err(Error::Server(_))));
+    assert_eq!((&b.fake.world().cards, names(&b)), (&before, vec!["Ann".to_string(), "Zoé".into()]));
+    // Not a book that can be written, not a file of contacts, no file
+    assert_eq!(b.engine.import_contacts(&path, "https://dav.org/books/me/team/", true), Err(Error::Config("error_book_locked")));
+    assert_eq!(b.engine.import_contacts(&file(&b, "a,b\n1,2"), MAIN, true), Err(Error::Config("error_csv_unknown")));
+    assert!(matches!(b.engine.read_import(&b.engine.paths.config.join("none.csv")), Err(Error::Storage(_))));
+    assert_eq!(b.fake.world().cards, before);
+}

@@ -95,13 +95,13 @@ pub struct Ctx {
 impl Ctx {
     pub fn new() -> Self {
         let setup = RwSignal::new(Setup {
-            settings: Settings::default(), accounts: vec![], texts: Default::default(), keybindings: Default::default(), theme: String::new(), own: Own::default(), signatures: vec![], wrong: None,
+            settings: Settings::default(), accounts: vec![], texts: Default::default(), keybindings: Default::default(), theme: String::new(), own: Own::default(), signatures: vec![], phrases: Default::default(), wrong: None,
         });
         let (mails, unfolded) = (RwSignal::new(vec![]), RwSignal::new(HashSet::new()));
         Self {
             setup, mails, unfolded, folders: RwSignal::new(vec![]), source: RwSignal::default(), listing: RwSignal::new(Listing::Loading), before_search: StoredValue::default(), drafts: RwSignal::new(vec![]),
             rows: Memo::new(move |_| mails.with(|m| unfolded.with(|u| rows(m, setup.with(|s| s.settings.conversations), u)))),
-            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), page: StoredValue::new(1), only_read: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), saved: RwSignal::default(), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(), drag: Drag::default(),
+            row_at: RwSignal::new(0), picked: RwSignal::default(), anchor: StoredValue::default(), page: StoredValue::new(1), only_read: StoredValue::default(), pending: StoredValue::default(), opened: RwSignal::new(None), saved: RwSignal::default(), writing: RwSignal::new(None), editor: RwSignal::new_local(None), popup: RwSignal::new(None), cards: Cards::new(setup), drag: Drag::default(),
             focus: RwSignal::new(Focus::Mails), tabs: RwSignal::default(), writing_in: RwSignal::new(0), adding: RwSignal::new(false), status: RwSignal::default(), syncing: RwSignal::default(), failing: RwSignal::default(), chord: StoredValue::default(), refreshing: StoredValue::default(),
         }
     }

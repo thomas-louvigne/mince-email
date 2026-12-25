@@ -5,6 +5,7 @@ use crate::mail::{parse_addresses, Address};
 use crate::names::fold;
 use serde::{Deserialize, Serialize};
 
+pub mod labels;
 pub mod sender;
 pub mod suggest;
 
@@ -116,6 +117,9 @@ pub struct Contact {
     pub addresses: Vec<Labeled>,
     pub birthday: String,
     pub note: String,
+    /// The groups the user put it in, on the server.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 impl Contact {
@@ -138,7 +142,7 @@ impl Contact {
         let digits = |t: &str| t.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
         let number = digits(typed);
         if !number.is_empty() && typed.chars().all(|c| c.is_ascii_digit() || " +.-()/".contains(c)) && self.phones.iter().any(|p| digits(&p.value).contains(&number)) { return true; }
-        let all = [&self.name, &self.organization, &self.note].into_iter().chain(self.emails.iter().chain(&self.phones).chain(&self.addresses).map(|l| &l.value)).map(|t| fold(t)).collect::<Vec<_>>().join("\n");
+        let all = [&self.name, &self.organization, &self.note].into_iter().chain(self.emails.iter().chain(&self.phones).chain(&self.addresses).map(|l| &l.value)).chain(&self.labels).map(|t| fold(t)).collect::<Vec<_>>().join("\n");
         fold(typed).split_whitespace().all(|w| all.contains(w))
     }
 }
@@ -182,7 +186,22 @@ pub struct Contacts { pub server: CardServer, pub books: Vec<Book>, pub all: Vec
 impl Contacts {
     /// The books a new contact can go to.
     pub fn writable(&self) -> Vec<&Book> { self.books.iter().filter(|b| b.writable).collect() }
+
+    /// The same with how many contacts each has, the fullest first: an import goes there.
+    pub fn to_import(&self) -> Vec<(&Book, usize)> {
+        let mut books: Vec<_> = self.writable().into_iter().map(|b| (b, self.all.iter().filter(|c| c.id.book == b.url).count())).collect();
+        books.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        books
+    }
 }
+
+/// What a file to import holds: its contacts, and its rows without any.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportFile { pub path: String, pub count: usize, pub without: usize }
+
+/// What an import did; `backup`: where the contacts of before are kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imported { pub added: usize, pub removed: usize, pub backup: String }
 
 /// The key of the text of a kind; none when it is a name of the user's.
 pub fn kind_text(kind: &str) -> Option<&'static str> {
@@ -196,7 +215,7 @@ mod tests {
 
     fn l(value: &str) -> Labeled { Labeled { kind: String::new(), value: value.into() } }
 
-    fn ann() -> Contact { Contact { name: "Ann Élan".into(), organization: "Vélos".into(), emails: vec![l("ann@x.org")], phones: vec![l("+33 6 12 34 56 78")], ..Contact::default() } }
+    fn ann() -> Contact { Contact { name: "Ann Élan".into(), organization: "Vélos".into(), emails: vec![l("ann@x.org")], phones: vec![l("+33 6 12 34 56 78")], labels: vec!["Équipe".into()], ..Contact::default() } }
 
     #[test]
     fn the_password_stays_in_its_domain() {
@@ -213,12 +232,20 @@ mod tests {
     fn shown_and_found() {
         let c = ann();
         assert_eq!((c.shown(), c.detail(), c.recipient("ann@x.org").as_str()), ("Ann Élan", "Vélos", "Ann Élan <ann@x.org>"));
-        for (typed, found) in [("", true), ("elan ANN", true), ("velo", true), ("x.org", true), ("6123", true), ("06 12", false), ("33 6 12", true), ("bob", false), ("ann bob", false)] { assert_eq!(c.fits(typed), found, "{typed}"); }
+        for (typed, found) in [("", true), ("elan ANN", true), ("velo", true), ("x.org", true), ("equipe ann", true), ("6123", true), ("06 12", false), ("33 6 12", true), ("bob", false), ("ann bob", false)] { assert_eq!(c.fits(typed), found, "{typed}"); }
         let only = Contact { emails: vec![l("b@x.org")], ..Contact::default() };
         assert_eq!((only.shown(), only.detail(), only.recipient("b@x.org").as_str()), ("b@x.org", "", "b@x.org"));
         let mut all = [ann(), only, Contact { name: "Éric".into(), ..Contact::default() }, Contact::default()];
         sort(&mut all);
         assert_eq!(all.each_ref().map(|c| c.shown()), ["", "Ann Élan", "b@x.org", "Éric"]);
+    }
+
+    #[test]
+    fn the_fullest_book_first() {
+        let book = |url: &str, writable| Book { url: url.into(), writable, ..Book::default() };
+        let of = |book: &str| Contact { id: ContactId { book: book.into(), ..ContactId::default() }, ..Contact::default() };
+        let all = Contacts { books: vec![book("a", true), book("b", false), book("c", true)], all: vec![of("b"), of("b"), of("c")], ..Contacts::default() };
+        assert_eq!(all.to_import().iter().map(|(b, n)| (b.url.as_str(), *n)).collect::<Vec<_>>(), [("c", 1), ("a", 0)]);
     }
 
     #[test]

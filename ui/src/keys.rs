@@ -59,6 +59,7 @@ pub fn listen(ctx: Ctx) {
 }
 
 fn on_key(ctx: Ctx, ev: &KeyboardEvent) {
+    crate::editor::pressed(ctx, ev);
     // A popup has its own keys
     if ev.is_composing() || ev.default_prevented() || ctx.popup.with_untracked(Option::is_some) { return; }
     let Some(token) = token(ev) else { return };

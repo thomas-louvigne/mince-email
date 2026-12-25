@@ -2,6 +2,8 @@
 //! is not shown here (photos, fields of other programs) stays as it was.
 // shortcut: vCard 2.1 (quoted-printable) is read as it is written, to be decoded if a server still sends it
 
+pub mod csv;
+
 use crate::contact::{pieces, Contact, ContactId, Labeled, Typed};
 
 /// A property: `item1.TEL;TYPE=home:+33…`
@@ -52,11 +54,14 @@ fn escape(text: &str) -> String {
 }
 
 /// The parts of a value made of several, as they are written.
-fn parts(value: &str) -> Vec<String> {
+fn parts(value: &str) -> Vec<String> { cut(value, ';') }
+
+/// `value` cut at each `mark` that is not escaped.
+fn cut(value: &str, mark: char) -> Vec<String> {
     let mut all = vec![String::new()];
     let mut escaped = false;
     for c in value.chars() {
-        if c == ';' && !escaped { all.push(String::new()); } else if let Some(p) = all.last_mut() { p.push(c); }
+        if c == mark && !escaped { all.push(String::new()); } else if let Some(p) = all.last_mut() { p.push(c); }
         escaped = c == '\\' && !escaped;
     }
     all
@@ -110,7 +115,12 @@ pub fn read(id: ContactId, card: &str) -> Option<Contact> {
     let name = if name.is_empty() { format!("{first} {last}").trim().to_string() } else { name };
     let emails = |l: &Line| l.shown().split(":::").flat_map(pieces).collect::<Vec<_>>();
     let address = |l: &Line| vec![parts(&l.value).iter().map(|p| unescape(p).trim().to_string()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")];
-    Some(Contact { id, name, first, last, organization, emails: labeled("EMAIL", emails), phones: labeled("TEL", several), addresses: labeled("ADR", address), birthday: text("BDAY"), note: text("NOTE") })
+    let mut labels: Vec<String> = vec![];
+    for l in all.iter().filter(|l| l.name == "CATEGORIES").flat_map(|l| cut(&l.value, ',')) {
+        let l = unescape(&l).trim().to_string();
+        if !l.is_empty() && !labels.contains(&l) { labels.push(l); }
+    }
+    Some(Contact { id, name, first, last, organization, emails: labeled("EMAIL", emails), phones: labeled("TEL", several), addresses: labeled("ADR", address), birthday: text("BDAY"), note: text("NOTE"), labels })
 }
 
 /// A new card.
@@ -203,6 +213,15 @@ ADR;TYPE=home:;;1 rue\\nHaute;Lyon;;69001;France\r\nBDAY:1980-02-03\r\nNOTE:Deux
         assert_eq!(card("BEGIN:VCARD\nFN:Bob\nEND:VCARD").first, "Bob");
         assert_eq!(card("BEGIN:VCARD\nFN:Shop\nORG:Shop\nEND:VCARD").first, "");
         for not in ["", "BEGIN:VCARD\nX-ADDRESSBOOKSERVER-KIND:group\nEND:VCARD", "BEGIN:VCALENDAR\nEND:VCALENDAR"] { assert!(read(ContactId::default(), not).is_none()); }
+    }
+
+    #[test]
+    fn labels() {
+        let c = CARD.replace("X-OTHER:keep", "CATEGORIES:Amis,Vélo\\, club, ,Amis\r\nitem2.categories:Famille");
+        assert_eq!(card(&c).labels, ["Amis", "Vélo, club", "Famille"]);
+        assert!(card(CARD).labels.is_empty());
+        // They stay on the server when something else changes
+        assert_eq!(card(&edit(&c, &Typed { first: "Zoé".into(), ..Typed::of(&card(&c)) })).labels, card(&c).labels);
     }
 
     #[test]

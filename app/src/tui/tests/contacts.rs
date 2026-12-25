@@ -93,6 +93,59 @@ fn made_changed_and_deleted() {
 }
 
 #[test]
+fn under_their_labels() {
+    let mut b = connected();
+    for (name, labels) in [("Ann Lee", "Work,Club"), ("Cid", "Work")] { b.fake.world().cards.insert(format!("/books/me/main/{name}.vcf"), (7, format!("BEGIN:VCARD\r\nFN:{name}\r\nCATEGORIES:{labels}\r\nEND:VCARD\r\n"))); }
+    b.press("F5");
+    b.wait();
+    b.press("l");
+    assert!(b.app.settings.contacts_by_label);
+    b.sees(&["Contacts (3)", "▸ Club (1)", "▸ Work (2)", "▸ No label (1)", "Choose a contact."]);
+    b.press("Down");
+    b.press("Enter");
+    b.sees(&["▾ Work (2)", "  Ann Lee", "  Cid"]);
+    b.press("Down");
+    b.sees(&["Labels: Work, Club"]);
+    // Looked for: everything is open, on the first contact, then the same one stays
+    b.press("/");
+    b.write("bob");
+    b.press("Enter");
+    b.sees(&["▾ No label (1)", "Phone (mobile): 06 12"]);
+    b.press("Escape");
+    assert_eq!((b.app.cards.rows().len(), b.app.cards.at), (5, 4));
+    b.press("Up");
+    b.press("l");
+    b.sees(&["Contacts (3)"]);
+    assert!(!b.app.cards.by_label && b.app.cards.current().unwrap().name == "Cid" && !b.screen().contains("Club (1)"));
+}
+
+#[test]
+fn imported_from_a_file() {
+    let mut b = connected();
+    let path = b.app.engine.paths.config.join("in.csv");
+    std::fs::write(&path, "First Name,E-mail 1 - Value\nCid,c@x.org\n,\n").unwrap();
+    for (replace, seen) in [("Add", "1 contacts imported."), ("Replace", "in the place of 3")] {
+        b.press("i");
+        b.app.paste(&path.display().to_string());
+        b.press("Enter");
+        b.wait();
+        b.sees(&["1 contacts in the file", "Mine & co"]);
+        b.write(replace);
+        b.press("Enter");
+        if replace == "Replace" { b.sees(&["Delete the 3 contacts of Mine & co"]); b.press("y"); }
+        b.wait();
+        b.sees(&[seen]);
+    }
+    b.sees(&["Contacts (1)", "Cid"]);
+    std::fs::write(&path, "a,b\n1,2").unwrap();
+    b.press("i");
+    b.app.paste(&path.display().to_string());
+    b.press("Enter");
+    b.wait();
+    b.sees(&["No contact was found in this file"]);
+}
+
+#[test]
 fn disconnected() {
     let mut b = connected();
     b.press("c");

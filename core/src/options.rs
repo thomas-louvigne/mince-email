@@ -3,6 +3,7 @@
 
 use crate::i18n::LANGUAGES;
 use crate::keybindings::PRESETS;
+use crate::wire::ConfigFile;
 use crate::{Format, Settings};
 
 /// The themes built in.
@@ -16,6 +17,8 @@ pub enum Kind {
     Choice(Vec<String>),
     Number,
     Text,
+    /// A file, changed as text.
+    File(ConfigFile),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +52,7 @@ pub fn all(s: &Settings, own: &Own) -> Vec<Opt> {
         ("tag_conversations", switch(s.tag_conversations)),
         ("unspam_conversations", switch(s.unspam_conversations)),
         ("collect_contacts", switch(s.collect_contacts)),
+        ("contacts_by_label", switch(s.contacts_by_label)),
         ("beside", switch(s.beside)),
         ("mark_read", switch(s.mark_read)),
         ("remote_images", switch(s.remote_images)),
@@ -62,6 +66,8 @@ pub fn all(s: &Settings, own: &Own) -> Vec<Opt> {
         ("downloads", (Kind::Text, s.downloads.clone())),
         ("recent_days", number(s.recent_days)),
         ("recent_format", (formats(), s.recent_format.id().into())),
+        ("inbox_phrases", (Kind::File(ConfigFile::InboxPhrases), "phrases/inbox.txt".into())),
+        ("spam_phrases", (Kind::File(ConfigFile::SpamPhrases), "phrases/spam.txt".into())),
     ].into_iter().map(|(id, (kind, value))| Opt { id, kind, value }).collect()
 }
 
@@ -90,6 +96,7 @@ pub fn set(s: &mut Settings, id: &str, value: &str) -> bool {
         "tag_conversations" => put(&mut s.tag_conversations, value.parse().ok()),
         "unspam_conversations" => put(&mut s.unspam_conversations, value.parse().ok()),
         "collect_contacts" => put(&mut s.collect_contacts, value.parse().ok()),
+        "contacts_by_label" => put(&mut s.contacts_by_label, value.parse().ok()),
         "beside" => put(&mut s.beside, value.parse().ok()),
         "mark_read" => put(&mut s.mark_read, value.parse().ok()),
         "remote_images" => put(&mut s.remote_images, value.parse().ok()),
@@ -110,7 +117,7 @@ pub fn next(o: &Opt, forward: bool) -> Option<String> {
             let at = values.iter().position(|v| *v == o.value).unwrap_or(0);
             values.get((at + if forward { 1 } else { values.len() - 1 }) % values.len()).cloned()
         }
-        Kind::Number | Kind::Text => None,
+        Kind::Number | Kind::Text | Kind::File(_) => None,
     }
 }
 
@@ -125,6 +132,7 @@ mod tests {
         for o in all(&s.clone(), &Own::default()) {
             let key = format!("option_{}", o.id);
             assert_ne!(texts.get(&key), key);
+            if matches!(o.kind, Kind::File(_)) { continue; }
             let other = match o.kind { Kind::Number => "12".to_string(), Kind::Text => "/x".into(), _ => next(&o, true).unwrap() };
             assert!(set(&mut s, o.id, &other), "{}", o.id);
             let now = all(&s, &Own::default()).into_iter().find(|p| p.id == o.id).unwrap();

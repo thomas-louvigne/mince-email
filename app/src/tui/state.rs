@@ -4,6 +4,7 @@ use super::attachments::{Look, Which};
 use super::{compose::Compose, contacts::Cards, drag::Held, popup::Popup, tabs::Kept};
 use crate::notify;
 use mince_backend::{Engine, Error, Event};
+use mince_core::phrases::Phrases;
 use mince_core::i18n::Texts;
 use mince_core::folders::nested;
 use mince_core::keybindings::{Chord, Keybindings};
@@ -17,6 +18,7 @@ use mince_core::{Format, Settings};
 use ratatui::layout::Rect;
 use ratatui::widgets::ListState;
 use ratatui_image::picker::Picker;
+use std::hash::{BuildHasher, RandomState};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -54,6 +56,9 @@ pub struct App {
 
     pub settings: Settings,
     pub texts: Texts,
+    pub phrases: Phrases,
+    /// The number at random that chooses among them, another for each folder shown.
+    pub luck: usize,
     pub kb: Keybindings,
     pub chord: Chord,
 
@@ -112,7 +117,7 @@ pub struct App {
 impl App {
     pub fn new(engine: Arc<Engine>, events: Receiver<Event>) -> Self {
         let mut app = Self {
-            events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), kb: Keybindings::default(), chord: Chord::default(),
+            events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), phrases: Phrases::default(), luck: 0, kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, before_search: None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
             reading: None, saved: HashMap::new(), looked: None, picker: Picker::halfblocks(), compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
             notify: |_, _| (), show_file: |_| Ok(()), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
@@ -129,6 +134,7 @@ impl App {
     pub fn load_settings(&mut self) {
         self.settings = self.engine.settings();
         self.texts = self.engine.files.texts(&self.settings.language);
+        self.phrases = self.engine.phrases();
         self.kb = self.engine.files.keybindings(&self.settings.keybindings);
         self.chord = Chord::default();
         if let Some(c) = &mut self.compose { c.follow(&self.kb, &self.settings); }
@@ -175,6 +181,7 @@ impl App {
             match e {
                 Event::Changed => changed = true,
                 Event::Contacts => self.load_contacts(),
+                Event::Importing(done, all) => if self.cards.importing { self.say_with("import_progress", &[("done", &done.to_string()), ("all", &all.to_string())]); },
                 Event::Syncing(account, true) => { self.failing.remove(&account); self.syncing.insert(account); }
                 Event::Syncing(account, false) => { self.syncing.remove(&account); changed = true; }
                 Event::New(mails) => { self.tell_new(&mails); changed = true; }
@@ -254,6 +261,8 @@ impl App {
             _ => None,
         };
         self.source = source;
+        // Each one has keys of its own, made at random
+        self.luck = RandomState::new().hash_one(0) as usize;
         self.row_at = 0;
         self.mails.clear();
         self.rows.clear();

@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod compose;
+pub mod csv;
 pub mod drag;
 pub mod edit;
 pub mod editor;
@@ -33,6 +34,7 @@ pub mod preview;
 pub mod query;
 pub mod search;
 pub mod settings;
+pub mod phrases;
 pub mod signature;
 pub mod table;
 pub mod tags;

@@ -149,7 +149,7 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
         }
         Part::Mails => {
             let Some(items) = mails(app, width) else {
-                let empty = if app.engine.accounts().is_empty() { app.t("no_account") } else { nothing(&app.texts, &app.source, &app.folders().cloned().collect::<Vec<_>>()) };
+                let empty = if app.engine.accounts().is_empty() { app.t("no_account") } else { nothing(&app.texts, &app.phrases, app.luck, &app.source, &app.folders().cloned().collect::<Vec<_>>()) };
                 return f.render_widget(Paragraph::new(empty).style(DIM).wrap(Wrap { trim: true }), inside);
             };
             app.mail_list.select(Some(app.row_at));

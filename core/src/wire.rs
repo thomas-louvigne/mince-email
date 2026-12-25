@@ -68,9 +68,14 @@ pub struct Suggestion {
     pub sure: bool,
 }
 
-/// A file of the configuration the user may change as text.
+/// A file of the configuration the user may change as text; the phrases are in the synced folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ConfigFile { Settings, Accounts, Keybindings, Theme }
+pub enum ConfigFile { Settings, Accounts, Keybindings, Theme, InboxPhrases, SpamPhrases }
+
+impl ConfigFile {
+    /// Written in YAML; a theme is CSS, the phrases are text.
+    pub fn is_yaml(self) -> bool { matches!(self, Self::Settings | Self::Accounts | Self::Keybindings) }
+}
 
 /// A mail opened, with those of its conversation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,6 +99,8 @@ pub enum Told {
     Failed(String, Failure),
     /// The contacts may have changed.
     Contacts,
+    /// How many cards of an import are written or taken away, out of how many.
+    Importing(usize, usize),
     /// The window is asked to close: what is written is to be saved first.
     Closing,
 }
@@ -109,6 +116,7 @@ pub struct Setup {
     pub theme: String,
     pub own: Own,
     pub signatures: Vec<crate::signature::Signature>,
+    pub phrases: crate::phrases::Phrases,
     /// What is wrong with the file of the settings.
     pub wrong: Option<String>,
 }

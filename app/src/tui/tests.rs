@@ -243,6 +243,7 @@ fn what_is_done_to_mails() {
     b.write("tra");
     b.press("Enter");
     assert!(b.app.mails.is_empty());
+    b.app.luck = 3;
     b.sees(&["All sorted"]);
     b.click("Trash");
     b.app.mail_action(mince_core::keybindings::MailAction::Delete);

@@ -61,6 +61,8 @@ const CONTACTS: Pairs = &[
     ("new_contact", &["n"]),
     ("edit_contact", &["e"]),
     ("delete_contact", &["Delete"]),
+    ("contacts_by_label", &["l"]),
+    ("import_contacts", &["i"]),
     ("contact_server", &["c"]),
 ];
 

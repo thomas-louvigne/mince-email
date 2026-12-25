@@ -44,6 +44,13 @@ impl Store {
         Ok(q.query_map([book], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The cards of `book` as the server has them.
+    pub fn cards(&self, book: &str) -> Result<Vec<Card>> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT href, etag, card FROM cards WHERE book = ? ORDER BY href")?;
+        Ok(q.query_map([book], |r| Ok(Card { href: r.get(0)?, etag: r.get(1)?, text: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn card(&self, id: &ContactId) -> Result<Option<Card>> {
         Ok(self.db().query_row("SELECT href, etag, card FROM cards WHERE book = ? AND href = ?", [&id.book, &id.href], |r| Ok(Card { href: r.get(0)?, etag: r.get(1)?, text: r.get(2)? })).optional()?)
     }

@@ -70,7 +70,7 @@ actions! {
     ContactAction {
         Next => "next_contact", Previous => "previous_contact", First => "first_contact", Last => "last_contact",
         Find => "find_contact", Write => "write_to_contact", New => "new_contact", Edit => "edit_contact",
-        Delete => "delete_contact", Server => "contact_server",
+        Delete => "delete_contact", ByLabel => "contacts_by_label", Import => "import_contacts", Server => "contact_server",
     }
 }
 

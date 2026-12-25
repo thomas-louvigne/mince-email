@@ -48,10 +48,10 @@ impl Ctx {
         let (name, text): (String, String) = ask("edit_file", json!({ "which": which })).await?;
         // A profile or a theme of the user's may have been made for it
         self.load_setup().await?;
-        // A theme is CSS, near enough to Markdown
+        // A theme is CSS, the phrases are text: near enough to Markdown
         let mut e = Editor::new(Format::Markdown, &text);
         self.setup.with_untracked(|s| editor::follow(&mut e, s));
-        e.prefs.yaml = which != ConfigFile::Theme;
+        e.prefs.yaml = which.is_yaml();
         let at = self.tabs.try_update(|t| t.add(Kind::File(name.clone()), None)).unwrap_or(0);
         self.writing_in.set(self.tabs.with_untracked(|t| t.id_at(at)).unwrap_or_default());
         self.editor.set(Some(e));

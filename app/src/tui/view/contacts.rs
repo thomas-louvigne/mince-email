@@ -5,6 +5,7 @@ use super::over::{form, PROMPT};
 use crate::tui::contacts::Cards;
 use crate::tui::input;
 use crate::tui::state::App;
+use mince_core::contact::labels::Row;
 use mince_core::contact::{kind_text, Contact, Labeled};
 use mince_core::keybindings::display;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -22,7 +23,7 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
     let text = cards.current().map_or_else(|| vec![Line::styled(app.t(if cards.data.server.is_set() { "contacts_choose" } else { "contacts_connect" }), DIM)], |c| card(app, c));
     let [text_area, help] = Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(inside);
     f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), text_area);
-    let keys = ["write_to_contact", "new_contact", "edit_contact", "delete_contact", "find_contact", "contact_server"].map(|id| format!("{} {}", app.kb.of(id).first().map(|k| display(k)).unwrap_or_default(), app.t(&format!("action_{id}"))));
+    let keys = ["write_to_contact", "new_contact", "edit_contact", "delete_contact", "find_contact", "contacts_by_label", "contact_server"].map(|id| format!("{} {}", app.kb.of(id).first().map(|k| display(k)).unwrap_or_default(), app.t(&format!("action_{id}"))));
     f.render_widget(Paragraph::new(Line::styled(keys.join("  ·  "), DIM)).wrap(Wrap { trim: true }), help);
     if let Some(it) = &cards.form {
         let title = if it.id.is_none() { "action_new_contact" } else { "action_edit_contact" };
@@ -41,9 +42,17 @@ fn list(f: &mut Frame, app: &App, cards: &Cards, area: Rect) {
     if filtered { input::draw(f, filter, PROMPT, &cards.filter, cards.finding && cards.form.is_none()); }
     if found.is_empty() { f.render_widget(Line::styled(app.t("contacts_none"), DIM), lines); return; }
     let width = lines.width as usize;
-    let names = found.iter().map(|c| {
+    let names = cards.rows().into_iter().map(|row| {
+        let c = match row {
+            Row::Label { label, count, open } => {
+                let name = if label.is_empty() { app.t("contacts_no_label") } else { label };
+                return Line::from(vec![Span::styled(format!("{} {}", if open { '▾' } else { '▸' }, cut(&name, width.saturating_sub(10))), BOLD), Span::styled(format!(" ({count})"), DIM)]);
+            }
+            Row::Contact { contact, .. } => contact,
+        };
         let half = width * 55 / 100;
-        Line::from(vec![Span::raw(format!("{:<half$}", cut(c.shown(), half.saturating_sub(1)))), Span::styled(cut(c.detail(), width.saturating_sub(half)), DIM)])
+        let margin = if cards.by_label { "  " } else { "" };
+        Line::from(vec![Span::raw(format!("{:<half$}", format!("{margin}{}", cut(c.shown(), half.saturating_sub(1 + margin.len()))))), Span::styled(cut(c.detail(), width.saturating_sub(half)), DIM)])
     });
     f.render_stateful_widget(List::new(names).highlight_style(HERE), lines, &mut selected(cards.at));
 }
@@ -57,6 +66,7 @@ fn card<'a>(app: &App, c: &'a Contact) -> Vec<Line<'a>> {
         for l in all { lines.push(Line::from(vec![Span::styled(format!("{}: ", name(key, l)), DIM), Span::raw(l.value.replace('\n', ", "))])); }
     }
     if !c.birthday.is_empty() { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t("contact_birthday")), DIM), Span::raw(c.birthday.as_str())])); }
+    if !c.labels.is_empty() { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t("contact_labels")), DIM), Span::raw(c.labels.join(", "))])); }
     if let [_, _, ..] = app.cards.data.books.as_slice() && let Some(b) = app.cards.data.books.iter().find(|b| b.url == c.id.book) { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t("contact_book")), DIM), Span::raw(b.name.clone())])); }
     if !c.note.is_empty() { lines.push(Line::raw("")); lines.extend(c.note.lines().map(Line::raw)); }
     lines

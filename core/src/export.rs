@@ -56,6 +56,9 @@ struct Doc {
     notes: std::cell::RefCell<Vec<(String, Option<String>)>>,
 }
 
+/// Each end of line shown, once.
+fn breaks(html: &str) -> String { html.replace("<br>\n", "\n").replace('\n', "<br>\n") }
+
 impl Doc {
     /// A Markdown page.
     fn md(&self) -> bool {
@@ -74,6 +77,15 @@ impl Doc {
             let t = line.trim();
             if t.is_empty() || is_structure(line, self.format) { self.paragraph(&mut out, &mut para); }
             if t.is_empty() { i += 1; continue; }
+            // The signature, down to an empty line, under the mark that mail programs know
+            if line == "-- " {
+                self.paragraph(&mut out, &mut para);
+                let n = lines[i + 1..].iter().take_while(|l| !l.trim().is_empty()).count();
+                let text: Vec<&str> = lines[i + 1..i + 1 + n].iter().map(|l| l.trim()).collect();
+                out.push_str(&format!("<p class='signature'>-- <br>\n{}</p>", self.broken(&text)));
+                i += n + 1;
+                continue;
+            }
             if self.md() && let Some((html, n)) = self.markdown_block(lines, i) {
                 out.push_str(&html);
                 i += n;
@@ -184,9 +196,14 @@ impl Doc {
     /// The lines of text gathered so far, as a paragraph.
     fn paragraph(&self, out: &mut String, para: &mut Vec<&str>) {
         if para.is_empty() { return; }
-        // Read whole: an emphasis may close on another line than its own
-        out.push_str(&format!("<p>{}</p>", self.inline(&para.join("\n"))));
+        out.push_str(&format!("<p>{}</p>", self.broken(para)));
         para.clear();
+    }
+
+    /// Lines of text one under the other, as they were typed.
+    fn broken(&self, lines: &[&str]) -> String {
+        // Read whole: an emphasis may close on another line than its own. Some breaks are written already
+        breaks(&self.inline(&lines.join("\n")))
     }
 
     fn headline(&self, line: &str, level: usize) -> String {
@@ -243,7 +260,7 @@ impl Doc {
             match list_item(line, self.format) {
                 Some((indent, ordered, text)) => items.push((indent, ordered, text.to_string())),
                 None => if let Some(last) = items.last_mut() {
-                    last.2.push(' ');
+                    last.2.push('\n');
                     last.2.push_str(line.trim());
                 },
             }
@@ -267,7 +284,7 @@ impl Doc {
                 open.push((*indent, *ordered));
                 out.push_str(&format!("<{}>", tag(*ordered)));
             }
-            out.push_str(&format!("<li>{}", self.item(text.trim())));
+            out.push_str(&format!("<li>{}", breaks(&self.item(text.trim()))));
         }
         while let Some((_, o)) = open.pop() { out.push_str(&format!("</li></{}>", tag(o))); }
         out

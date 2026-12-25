@@ -9,6 +9,11 @@
 .cards-list li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cards-list li strong { font-weight: 400; }
 .cards-list li span { min-height: 1.4em; color: var(--fg-dim); font-size: .92em; }
+.cards-list li.label { display: flex; align-items: center; gap: .6em; contain-intrinsic-height: auto 2.6em; }
+.cards-list li.label strong { flex: 1; font-weight: 700; }
+.cards-list li.label .icon { flex: none; width: .8em; height: .8em; color: var(--fg-dim); transition: transform .12s; }
+.cards-list li.label.open .icon { transform: rotate(90deg); }
+.cards-list li.label span { min-height: 0; font-variant-numeric: tabular-nums; }
 .cards-list li:hover { background: color-mix(in srgb, var(--bg3) 55%, transparent); }
 .cards-list li[aria-selected=true] { background: var(--bg3); }
 .cards-list li[aria-selected=true] strong { font-weight: 700; }
@@ -31,3 +36,4 @@
 .card-shown .option > :is(input, select, textarea) { flex: 0 1 22em; min-width: 0; padding: .5em .7em; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); }
 .card-shown textarea { font: inherit; color: inherit; resize: vertical; }
 .card-shown form > .danger { margin-top: 1.4em; }
+.import .toolbar { margin: 1.4em 0 .8em; }

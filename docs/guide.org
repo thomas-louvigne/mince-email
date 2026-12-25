@@ -161,6 +161,10 @@ choose so in the preferences; ~Ctrl+Shift+M~ changes it for this mail. ~Ctrl+Shi
 HTML (with the text beside it, for readers without HTML) and text alone.
 ~Ctrl+Shift+A~ attaches a file, ~Ctrl+Enter~ sends.
 
+Headings are bigger in the text, down to the third level (in the window: a terminal has letters of
+one size only). The mail leaves with its line breaks as you type them; several empty lines in a row
+make only one in the HTML.
+
 Only /To/ is shown at first: the button beside it, or ~Ctrl+Shift+B~, adds Cc and Bcc. The
 bar over the text makes it bold, italic, a list, a quote or a link, and puts in an image
 (~Ctrl+Alt+I~), which is sent inside the mail.
@@ -206,12 +210,21 @@ contacts: it does not work. The password goes to the keyring of the system.
 | ~/~          | find one, by any of its words or its number           |
 | ~Enter~      | write to it                                           |
 | ~n~ ~e~ ~Delete~ | a new one, change it, delete it                   |
+| ~l~          | sort them by label, or not                            |
+| ~i~          | import a CSV file                                     |
 | ~F5~         | bring the contacts up to date now                     |
 | ~c~          | the server; an empty address disconnects it           |
 
 A preference, off at first, adds who writes to you to the contacts of the server: first and last
 names, address, and the phone number of the signature when there is one. Those already there and the
 addresses of programs (=no-reply=…) are left out. A contact deleted comes back with its next mail.
+
+Sorted by label, the contacts are under the name of each of their labels, with their number: ~Enter~
+or a click opens it. The labels come from the server or from the import, and are not changed here.
+
+The import reads the CSV files of Google, Outlook and other programs. The contacts are added to an
+address book, or replace its own: these are saved first in a =.vcf= file, in the folder of the
+downloads. What has no place in a contact goes to its note.
 
 Every address book of the server is shown, even when the address given is that of one of them. The contacts can be read without a network;
 to change one, the server must answer. What other programs changed comes within five
@@ -227,6 +240,7 @@ By default =Mails=, in your documents; another one can be chosen in the preferen
 | =recent/=     | the mails of the last 30 days                              |
 | =kept/=       | the mails you chose to keep, with their attachments        |
 | =signatures/= | your signatures                                            |
+| =phrases/=    | what an empty inbox and an empty spam folder say           |
 
 Mince Email does not sync it: use Syncthing, git, Nextcloud or anything else. The
 number of days and the format of =recent/= are preferences; 0 days writes nothing.
@@ -237,6 +251,10 @@ back. Changing a file of =recent/= does not change the mail.
 
 The cache (=mince-email= in the cache folder of the system) belongs to one
 computer. Do not sync it. It can be deleted: it is downloaded again.
+
+An empty inbox and an empty spam folder show a phrase at random, another each time they are opened.
+They are in =inbox.txt= and =spam.txt=, one on each line, as many as you want: the preferences open
+them in the editor. Without these files, they are those of the program.
 
 * Configuration files
 

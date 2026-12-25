@@ -70,7 +70,11 @@ fn marked(lines: impl Iterator<Item = Vec<Run>>, marks: &Marks) -> Vec<Vec<Run>>
         let mut out = vec![];
         let mut at = start;
         for p in pieces { at = cut(p, at, &edges, marks, &mut out); }
-        if marks.caret == Some(at) { out.push(Run { class: "caret".into(), text: String::new() }); }
+        if marks.caret == Some(at) {
+            // At the end of a heading, as high as its letters
+            let heading = out.first().and_then(|r: &Run| r.class.split(' ').find(|c| ["h1", "h2", "h3"].contains(c)).map(|c| format!("{c} "))).unwrap_or_default();
+            out.push(Run { class: format!("{heading}caret"), text: String::new() });
+        }
         start = at + 1;
         out
     }).collect()
@@ -121,6 +125,7 @@ mod tests {
     fn marks_cut_the_pieces() {
         let marks = Marks { found: vec![(0, 2), (6, 8)], current: Some((6, 8)), region: Some((1, 4)), caret: Some(5) };
         assert_eq!(shown("ab cd\nab", Format::Org, &marks), ["found[a]found region[b]region[ c][d]caret[]", "found current[ab]"]);
+        assert_eq!(shown("** T", Format::Org, &Marks { caret: Some(4), ..Marks::default() })[0].split("h2 caret[").count(), 2);
         assert_eq!(shown("é\n", Format::Org, &Marks { caret: Some(2), ..Marks::default() }), ["[é]", "caret[]"]);
     }
 }

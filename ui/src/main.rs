@@ -52,6 +52,7 @@ fn App() -> impl IntoView {
             ctx.failing.update(|f| { f.insert(account, reason); });
         }
         Told::Contacts => ctx.run(ctx.load_contacts()),
+        Told::Importing(done, all) => if ctx.cards.importing.get_untracked() { ctx.say(ctx.with_values("import_progress", &[("done", &done.to_string()), ("all", &all.to_string())])); },
         Told::Closing => ctx.run(ctx.quit()),
     });
     keys::listen(ctx);

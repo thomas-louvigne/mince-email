@@ -35,8 +35,8 @@ fn headlines_with_keyword_and_tags() {
 #[test]
 fn paragraphs_lists_and_blocks() {
     let out = org("* Page\nune\nligne\n\n- a\n  suite\n  - b\n- [X] c\n1. un\n#+BEGIN_SRC rust\nlet x = 1 < 2;\n#+END_SRC\n:PROPERTIES:\n:ID: x\n:END:\n# commentaire\n-----");
-    assert_eq!(out, "<h1>Page</h1><p>une\nligne</p>\
-        <ul><li>a suite<ul><li>b</li></ul></li><li>☑ c</li></ul><ol><li>un</li></ol>\
+    assert_eq!(out, "<h1>Page</h1><p>une<br>\nligne</p>\
+        <ul><li>a<br>\nsuite<ul><li>b</li></ul></li><li>☑ c</li></ul><ol><li>un</li></ol>\
         <pre>let x = 1 &lt; 2;</pre><hr>");
 }
 
@@ -63,6 +63,14 @@ fn emphasis_as_org_reads_it() {
 
 #[test]
 fn emphasis_over_several_lines() {
-    assert_eq!(md("# Page\nun **gras\net\nfin** x"), "<h1>Page</h1><p>un <b>gras\net\nfin</b> x</p>");
-    assert_eq!(org("* Page\nun /a\nb/ x \\\\\n=c\nd= +e\nf\ng+"), "<h1>Page</h1><p>un <i>a\nb</i> x<br>\n<code>c\nd</code> +e\nf\ng+</p>");
+    assert_eq!(md("# Page\nun **gras\net\nfin** x"), "<h1>Page</h1><p>un <b>gras<br>\net<br>\nfin</b> x</p>");
+    assert_eq!(org("* Page\nun /a\nb/ x \\\\\n=c\nd= +e\nf\ng+"), "<h1>Page</h1><p>un <i>a<br>\nb</i> x<br>\n<code>c<br>\nd</code> +e<br>\nf<br>\ng+</p>");
+}
+
+#[test]
+fn a_mail_as_it_was_typed() {
+    let end = "<p class='signature'>-- <br>\nAnn<br>\nMail : a@x.org</p>";
+    assert_eq!(html("_a_\n/b/\n\n\n-- \nAnn\nMail : a@x.org\n", Format::Org), format!("<p><u>a</u><br>\n<i>b</i></p>{end}"));
+    // Under a text without an empty line, and over a mail sent on
+    assert_eq!(html("a\n-- \nAnn\nMail : a@x.org\n\nbelow", Format::Markdown), format!("<p>a</p>{end}<p>below</p>"));
 }

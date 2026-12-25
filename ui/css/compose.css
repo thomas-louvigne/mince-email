@@ -22,26 +22,30 @@
 .attached { display: flex; flex-wrap: wrap; gap: .4em; margin: 0; padding: 0 1.2em; list-style: none; }
 .attached li { margin-top: .5em; display: flex; align-items: center; padding: 0 .1em 0 .8em; background: var(--bg3); border-radius: 8px; }
 
-.editor { flex: 1; min-height: 0; overflow-y: auto; }
+.editor { flex: 1; min-height: 0; overflow-y: auto; container-type: size; }
 .layers { position: relative; min-height: 100%; font-family: 'JetBrains Mono', monospace; line-height: 1.6; font-variant-ligatures: none; tab-size: 4; }
 .hl-layer, .edit-layer { margin: 0; padding: 1em 1.2em 6em; border: 0; font: inherit; line-height: inherit; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
-.hl-layer { pointer-events: none; }
-.edit-layer { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; background: none; color: transparent; caret-color: var(--accent2); outline: 0; }
-.edit-layer::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
+.hl-layer { min-height: 100cqh; -webkit-user-select: text; user-select: text; }
+/* As high as what is seen, and always in view: it is only there for the keyboard and the mouse */
+.edit-layer { position: sticky; z-index: 1; top: 0; display: block; width: 100%; height: 100cqh; margin-bottom: -100cqh; resize: none; overflow: hidden; background: none; color: transparent; caret-color: transparent; outline: 0; }
+.edit-layer::selection { background: transparent; color: transparent; }
+.pointed .edit-layer { pointer-events: none; }
+.layers:focus-within .caret::before { content: ""; position: absolute; width: 2px; height: 1.35em; margin: .12em 0 0 -1px; background: var(--accent2); animation: caret 1.1s step-end infinite; }
+@keyframes caret { 60% { opacity: 0; } }
 .numbers .hl-layer, .numbers .edit-layer { padding-left: 4em; }
 .ln { position: relative; }
 .numbers .ln::before { content: attr(data-n); position: absolute; left: -3.6em; width: 2.6em; text-align: right; color: var(--fg-dim); }
 .folded::after { content: " …"; position: absolute; color: var(--fg-dim); }
 /* Vi's normal mode: a block on the letter */
-.commands .edit-layer { caret-color: transparent; }
+.commands .layers .caret::before { content: none; }
 .commands .caret { background: var(--accent2); color: var(--bg); }
 .commands .caret:empty::after { content: ""; position: absolute; width: .6em; height: 1.4em; background: var(--accent2); }
 .mode { padding: 0 1.2em; font-size: .85em; font-weight: 600; color: var(--accent2); }
 
 /* The classes of mince_core::highlight */
-.h1 { color: var(--red); font-weight: 700; }
-.h2 { color: var(--link); font-weight: 700; }
-.h3 { color: var(--yellow); font-weight: 700; }
+.h1 { color: var(--red); font-size: 1.6em; font-weight: 700; line-height: 1.4; }
+.h2 { color: var(--link); font-size: 1.35em; font-weight: 700; line-height: 1.45; }
+.h3 { color: var(--yellow); font-size: 1.15em; font-weight: 700; line-height: 1.5; }
 .h4, .tbl, .y-key { color: var(--cyan); }
 .h5, .md-code, .y-str { color: var(--green); }
 .h6, .ts-date, .y-num { color: var(--orange); }

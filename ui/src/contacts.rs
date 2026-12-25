@@ -1,5 +1,7 @@
 //! The tab of the contacts: their list, the one chosen, and the forms in its place.
 
+mod import;
+
 use crate::api::ask;
 use crate::compose::focus_soon;
 use crate::icons::icon;
@@ -7,41 +9,70 @@ use crate::popup::{Command, Popup};
 use crate::state::{Answer, Ctx};
 use leptos::prelude::*;
 use mince_core::compose::Draft;
-use mince_core::contact::{kind_text, Contact, ContactId, Contacts, Labeled, Typed};
+use mince_core::contact::labels::{grouped, place, plain, Row, Spot};
+use mince_core::contact::{kind_text, Contact, ContactId, Contacts, ImportFile, Labeled, Typed};
 use mince_core::keybindings::{AppAction, ContactAction};
 use mince_core::tabs::Kind;
+use mince_core::wire::Setup;
+use mince_core::Settings;
 use serde_json::json;
+use std::collections::BTreeSet;
 
 /// What the tab shows, kept while another is in front.
 #[derive(Clone, Copy)]
 pub struct Cards {
     data: RwSignal<Contacts>,
     filter: RwSignal<String>,
-    at: RwSignal<Option<ContactId>>,
+    at: RwSignal<Option<Spot>>,
+    /// The labels whose contacts are shown.
+    open: RwSignal<BTreeSet<String>>,
     /// The contact changed, or a new one, in place of the one chosen.
     form: RwSignal<Option<Option<Contact>>>,
+    /// The file to import, in the same place, and whether it is being imported.
+    import: RwSignal<Option<ImportFile>>,
+    pub importing: RwSignal<bool>,
     /// The form of the server is asked for, in the settings.
     pub connecting: RwSignal<bool>,
     /// The login of the mails was tried: once is enough.
     tried: StoredValue<bool>,
-    /// The contacts of the filter.
-    found: Memo<Vec<Contact>>,
+    /// The lines of the list, with the contacts of the filter: it opens every label.
+    rows: Memo<Vec<Row<Contact>>>,
 }
 
 impl Cards {
-    pub fn new() -> Self {
-        let (data, filter) = (RwSignal::new(Contacts::default()), RwSignal::new(String::new()));
-        let found = Memo::new(move |_| data.with(|d| filter.with(|f| d.all.iter().filter(|c| c.fits(f)).cloned().collect())));
-        Self { data, filter, found, at: RwSignal::new(None), form: RwSignal::new(None), connecting: RwSignal::new(false), tried: StoredValue::new(false) }
+    pub fn new(setup: RwSignal<Setup>) -> Self {
+        let (data, filter, open) = (RwSignal::new(Contacts::default()), RwSignal::new(String::new()), RwSignal::new(BTreeSet::new()));
+        let by_label = Memo::new(move |_| setup.with(|s| s.settings.contacts_by_label));
+        let rows = Memo::new(move |_| data.with(|d| filter.with(|f| {
+            let found: Vec<&Contact> = d.all.iter().filter(|c| c.fits(f)).collect();
+            let rows = if by_label.get() { open.with(|o| grouped(&found, f.is_empty().then_some(o))) } else { plain(&found) };
+            rows.into_iter().map(Row::owned).collect()
+        })));
+        Self { data, filter, rows, open, at: RwSignal::new(None), form: RwSignal::new(None), import: RwSignal::new(None), importing: RwSignal::new(false), connecting: RwSignal::new(false), tried: StoredValue::new(false) }
     }
 
     /// What `f` finds in all of them.
     pub fn proposed<T>(&self, f: impl FnOnce(&[Contact]) -> T) -> T { self.data.with_untracked(|d| f(&d.all)) }
 
-    /// The place in the list of the contact chosen, else the first one.
-    fn place(&self) -> usize { self.at.with(|at| self.found.with(|f| at.as_ref().and_then(|id| f.iter().position(|c| c.id == *id)))).unwrap_or(0) }
+    /// The place in the list of what is chosen, else the first line.
+    fn place(&self) -> usize { let looked_for = self.filter.with(|f| !f.is_empty()); self.at.with(|at| self.rows.with(|r| place(r, at.as_ref(), looked_for))) }
 
-    fn current(&self) -> Option<Contact> { let at = self.place(); self.found.with(|f| f.get(at).cloned()) }
+    fn spot(&self) -> Option<Spot> { let at = self.place(); self.rows.with(|r| r.get(at).map(Row::spot)) }
+
+    fn current(&self) -> Option<Contact> { let at = self.place(); self.rows.with(|r| r.get(at).and_then(|r| r.contact().cloned())) }
+
+    /// The contact just saved, its label open.
+    fn show(&self, id: ContactId) {
+        let label = self.data.with_untracked(|d| d.all.iter().find(|c| c.id == id).and_then(|c| c.labels.first().cloned())).unwrap_or_default();
+        self.open.update(|o| { o.insert(label); });
+        self.at.set(Some((String::new(), Some(id))));
+    }
+
+    /// The contacts of `label` folded or shown.
+    fn turn(&self, label: String) {
+        self.at.set(Some((label.clone(), None)));
+        if self.filter.with_untracked(String::is_empty) { self.open.update(|o| if !o.remove(&label) { o.insert(label); }); }
+    }
 }
 
 impl Ctx {
@@ -77,9 +108,9 @@ impl Ctx {
     pub async fn load_contacts(self) -> Answer<()> { self.cards.data.set(ask("contacts", json!({})).await?); Ok(()) }
 
     fn step_contact(&self, n: isize) {
-        let last = self.cards.found.with_untracked(Vec::len).saturating_sub(1) as isize;
+        let last = self.cards.rows.with_untracked(Vec::len).saturating_sub(1) as isize;
         let to = (untrack(|| self.cards.place()) as isize).saturating_add(n).clamp(0, last) as usize;
-        self.cards.at.set(self.cards.found.with_untracked(|f| f.get(to).map(|c| c.id.clone())));
+        self.cards.at.set(self.cards.rows.with_untracked(|r| r.get(to).map(Row::spot)));
     }
 
     pub fn contact(self, action: ContactAction) {
@@ -91,14 +122,21 @@ impl Ctx {
             ContactAction::First => self.step_contact(isize::MIN),
             ContactAction::Last => self.step_contact(isize::MAX),
             ContactAction::Find => focus_soon(".cards-list input"),
-            ContactAction::Write => if let Some(c) = here {
+            ContactAction::Write => if let Some((label, None)) = untrack(|| cards.spot()) { cards.turn(label) } else if let Some(c) = here {
                 match c.emails.first() { Some(e) => self.write_to(c.recipient(&e.value)), None => self.fail_with("error_contact_no_email", "") }
             },
+            ContactAction::ByLabel => {
+                let s = self.setup.with_untracked(|s| Settings { contacts_by_label: !s.settings.contacts_by_label, ..s.settings.clone() });
+                // Under the labels, from the first one
+                if s.contacts_by_label { cards.at.set(None); }
+                self.run(self.set_settings(s));
+            }
+            ContactAction::Import if cards.data.with_untracked(|d| d.server.is_set()) => return self.choose_import(),
             ContactAction::New if cards.data.with_untracked(|d| d.server.is_set()) => {
                 if cards.data.with_untracked(|d| d.writable().is_empty()) { return self.fail_with("error_book_locked", ""); }
                 cards.form.set(Some(None));
             }
-            ContactAction::New | ContactAction::Server => { cards.connecting.set(true); return self.open_settings(false); }
+            ContactAction::New | ContactAction::Import | ContactAction::Server => { cards.connecting.set(true); return self.open_settings(false); }
             ContactAction::Edit => if here.is_some() { cards.form.set(Some(here)); },
             ContactAction::Delete => if let Some(c) = here { self.popup.set(Some(Popup::Confirm(self.with_values("contact_delete", &[("name", c.shown())]), Command::DeleteContact(c.id)))); },
         }
@@ -131,7 +169,8 @@ impl Ctx {
 
     /// Escape: out of the form, then of the filter; false when there is neither.
     pub fn leave_contact(&self) -> bool {
-        if self.cards.form.with_untracked(Option::is_some) { self.cards.form.set(None); }
+        if self.cards.import.with_untracked(Option::is_some) { if !self.cards.importing.get_untracked() { self.cards.import.set(None); } }
+        else if self.cards.form.with_untracked(Option::is_some) { self.cards.form.set(None); }
         else if self.cards.filter.with_untracked(|f| !f.is_empty()) { self.cards.filter.set(String::new()); }
         else if crate::keys::active::<web_sys::HtmlElement>(".cards-list input").is_none() { return false; }
         focus_soon(".cards-list ul");
@@ -156,39 +195,49 @@ pub fn ContactsView() -> impl IntoView {
             e.scroll_into_view_with_scroll_into_view_options(&nearest);
         });
     });
-    let chosen = Memo::new(move |_| cards.found.with(|f| f.get(cards.place()).map(|c| c.id.clone())));
+    let chosen = Memo::new(move |_| cards.spot());
+    let by_label = move || ctx.setup.with(|s| s.settings.contacts_by_label);
     let filter_key = move |ev: web_sys::KeyboardEvent| {
         match ev.key().as_str() { "ArrowDown" => ctx.step_contact(1), "ArrowUp" => ctx.step_contact(-1), "Enter" => focus_soon(".cards-list ul"), _ => return }
         ev.prevent_default();
     };
-    let shown = move || match cards.form.get() {
+    let shown = move || if let Some(file) = cards.import.get() { view! { <import::Import file=file/> }.into_any() } else { match cards.form.get() {
         Some(was) => view! { <ContactForm was=was/> }.into_any(),
         None => match cards.current() {
             Some(c) => view! { <Card contact=c/> }.into_any(),
             None if cards.data.with(|d| d.server.is_set()) => view! { <p class="empty">{ctx.t("contacts_choose")}</p> }.into_any(),
             None => view! { <div class="empty"><p>{ctx.t("contacts_connect")}</p><button class="main" on:click=move |_| ctx.contact(ContactAction::Server)>{ctx.t("contacts_do_connect")}</button></div> }.into_any(),
         },
-    };
+    } };
     view! {
         <main class="contacts">
             <section class="cards-list">
                 <header><h2>{move || ctx.t("action_open_contacts")}</h2><div class="tools">
                     {tool("sync", "sync", |c| crate::actions::app(c, AppAction::Sync))}
+                    <button class="tool" class:on=by_label aria-pressed=move || by_label().to_string() aria-label=move || ctx.t("action_contacts_by_label") title=move || format!("{} ({})", ctx.t("action_contacts_by_label"), ctx.shortcut("contacts_by_label")) on:click=move |_| ctx.contact(ContactAction::ByLabel)>{icon("tag_mail")}</button>
+                    {tool("import_contacts", "import", |c| c.contact(ContactAction::Import))}
                     {tool("contact_server", "open_settings", |c| c.contact(ContactAction::Server))}
                     {tool("new_contact", "add", |c| c.contact(ContactAction::New))}
                 </div></header>
                 <input type="search" aria-label=move || ctx.t("action_find_contact") placeholder=move || ctx.t("action_find_contact") prop:value=cards.filter on:input=move |ev| cards.filter.set(event_target_value(&ev)) on:keydown=filter_key/>
                 <ul role="listbox" tabindex="0" aria-label=move || ctx.t("action_open_contacts")>
-                    <For each=move || cards.found.get() key=|c| c.clone() let:c>
+                    <For each=move || cards.rows.get() key=|r| r.clone() let:row>
                         {
-                            let (id, here) = (c.id.clone(), c.id.clone());
-                            view! { <li role="option" aria-selected=move || (chosen.with(|at| at.as_ref() == Some(&here))).to_string() on:click=move |_| { cards.form.set(None); cards.at.set(Some(id.clone())); }>
-                                <strong>{c.shown().to_string()}</strong><span>{c.detail().to_string()}</span>
-                            </li> }
+                            let (spot, here) = (row.spot(), row.spot());
+                            let selected = move || chosen.with(|at| at.as_ref() == Some(&here)).to_string();
+                            match row {
+                                Row::Label { label, count, open } => {
+                                    let name = if label.is_empty() { ctx.t("contacts_no_label") } else { label.clone() };
+                                    view! { <li role="option" class="label" class:open=open aria-selected=selected on:click=move |_| { cards.form.set(None); cards.turn(label.clone()); }>{icon("fold")}<strong>{name}</strong><span>{count}</span></li> }.into_any()
+                                }
+                                Row::Contact { contact: c, .. } => view! { <li role="option" aria-selected=selected on:click=move |_| { cards.form.set(None); cards.at.set(Some(spot.clone())); }>
+                                    <strong>{c.shown().to_string()}</strong><span>{c.detail().to_string()}</span>
+                                </li> }.into_any(),
+                            }
                         }
                     </For>
                 </ul>
-                {move || (cards.found.with(Vec::is_empty) && cards.data.with(|d| d.server.is_set())).then(|| view! { <p class="empty">{ctx.t("contacts_none")}</p> })}
+                {move || (cards.rows.with(Vec::is_empty) && cards.data.with(|d| d.server.is_set())).then(|| view! { <p class="empty">{ctx.t("contacts_none")}</p> })}
             </section>
             <section class="card-shown">{shown}</section>
         </main>
@@ -223,6 +272,7 @@ fn Card(contact: Contact) -> impl IntoView {
             {emails}{phones}{addresses}
             {(!c.birthday.is_empty()).then(|| row("contact_birthday", String::new(), c.birthday.clone().into_any()))}
             {(!c.note.is_empty()).then(|| row("contact_note", String::new(), c.note.clone().into_any()))}
+            {(!c.labels.is_empty()).then(|| row("contact_labels", String::new(), c.labels.join(", ").into_any()))}
             {book.map(|b| row("contact_book", String::new(), b.into_any()))}
         </dl>
     }
@@ -258,7 +308,7 @@ fn ContactForm(was: Option<Contact>) -> impl IntoView {
             let id = saved?;
             ctx.load_contacts().await?;
             ctx.cards.form.set(None);
-            ctx.cards.at.set(Some(id));
+            ctx.cards.show(id);
             focus_soon(".cards-list ul");
             ctx.say(ctx.t("contact_saved"));
             Ok(())

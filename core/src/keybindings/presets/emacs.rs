@@ -45,6 +45,8 @@ pub(super) const CONTACTS: Pairs = &[
     ("new_contact", &["a"]),
     ("edit_contact", &["e"]),
     ("delete_contact", &["d", "Delete"]),
+    ("contacts_by_label", &["l"]),
+    ("import_contacts", &["i"]),
     ("contact_server", &["c"]),
 ];
 

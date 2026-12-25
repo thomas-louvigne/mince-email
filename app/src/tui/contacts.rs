@@ -1,14 +1,18 @@
 //! The tab of the contacts in the terminal: their list, the one of the cursor, and
 //! the forms over them.
 
+mod import;
+
 use super::input::{self, Fields, Input};
 use super::keys;
 use super::popup::{Choice, Command, Popup};
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
+use mince_core::contact::labels::{grouped, place, plain, Row, Spot};
 use mince_core::contact::{Book, Contact, ContactId, Contacts, Typed};
 use mince_core::keybindings::{ContactAction, Place, Resolution};
 use mince_core::tabs::Kind;
+use std::collections::BTreeSet;
 
 /// A contact changed, or a new one with the books it can go to and the one chosen.
 #[derive(Clone)]
@@ -47,7 +51,12 @@ pub struct Cards {
     /// The filter has the keys.
     pub finding: bool,
     pub at: usize,
+    /// The contacts are under their labels, those of `open` shown.
+    pub by_label: bool,
+    pub open: BTreeSet<String>,
     pub form: Option<ContactForm>,
+    /// A file is being imported: its progress is told.
+    pub importing: bool,
     /// What a form asks is being done.
     busy: bool,
     /// The login of the mails was tried: once is enough.
@@ -58,9 +67,32 @@ impl Cards {
     /// The contacts of the filter.
     pub fn found(&self) -> Vec<&Contact> { self.data.all.iter().filter(|c| c.fits(self.filter.value())).collect() }
 
-    pub fn current(&self) -> Option<&Contact> { self.found().get(self.at).copied() }
+    fn filtered(&self) -> bool { !self.filter.value().is_empty() }
 
-    fn select(&mut self, id: &ContactId) { if let Some(at) = self.found().iter().position(|c| c.id == *id) { self.at = at; } }
+    /// The lines of the list: every label is open when some contacts are looked for.
+    pub fn rows(&self) -> Vec<Row<&Contact>> {
+        let found = self.found();
+        if self.by_label { grouped(&found, (!self.filtered()).then_some(&self.open)) } else { plain(&found) }
+    }
+
+    pub fn current(&self) -> Option<&Contact> { match self.rows().get(self.at) { Some(Row::Contact { contact, .. }) => Some(*contact), _ => None } }
+
+    fn spot(&self) -> Option<Spot> { self.rows().get(self.at).map(Row::spot) }
+
+    fn select(&mut self, spot: Option<&Spot>) { self.at = place(&self.rows(), spot, self.filtered()); }
+
+    /// The contact just saved, its labels open.
+    fn show(&mut self, id: ContactId) {
+        if let Some(c) = self.data.all.iter().find(|c| c.id == id) { self.open.insert(c.labels.first().cloned().unwrap_or_default()); }
+        self.select(Some(&(String::new(), Some(id))));
+    }
+
+    /// The label under the cursor folded or opened; false on a contact.
+    fn turn(&mut self) -> bool {
+        let Some((label, None)) = self.spot() else { return false };
+        if !self.filtered() && !self.open.remove(&label) { self.open.insert(label); }
+        true
+    }
 
     pub fn paste(&mut self, text: &str) {
         match &mut self.form { Some(f) => f.paste(text), None if self.finding => input::paste(&mut self.filter, text), None => {} }
@@ -93,11 +125,11 @@ impl App {
 
     /// The contacts of the cache read again, the cursor on the same one.
     pub fn load_contacts(&mut self) {
-        let here = self.cards.current().map(|c| c.id.clone());
+        let here = self.cards.spot();
         let read = self.engine.contacts();
         if let Some(data) = self.ok(read) { self.cards.data = data; }
-        self.cards.at = self.cards.at.min(self.cards.found().len().saturating_sub(1));
-        if let Some(id) = here { self.cards.select(&id); }
+        self.cards.by_label = self.settings.contacts_by_label;
+        self.cards.select(here.as_ref());
     }
 
     pub fn contacts_key(&mut self, key: &KeyEvent) {
@@ -111,9 +143,9 @@ impl App {
         }
         if self.cards.finding {
             match key.code {
-                KeyCode::Esc => { self.cards.finding = false; self.cards.filter = Input::default(); }
+                KeyCode::Esc => { self.cards.finding = false; self.unfilter(); }
                 KeyCode::Enter | KeyCode::Down | KeyCode::Tab => self.cards.finding = false,
-                _ => { input::press(&mut self.cards.filter, key); self.cards.at = 0; }
+                _ => { input::press(&mut self.cards.filter, key); self.cards.select(None); }
             }
             return;
         }
@@ -127,7 +159,7 @@ impl App {
             Resolution::Pending(keys) => self.status = (format!("{keys} …"), false),
             Resolution::Aborted => self.status = Default::default(),
             Resolution::None => match key.code {
-                KeyCode::Esc if !self.cards.filter.value().is_empty() => self.cards.filter = Input::default(),
+                KeyCode::Esc if self.cards.filtered() => self.unfilter(),
                 KeyCode::Esc => self.close_tab(),
                 KeyCode::PageDown => self.step_contact(10),
                 KeyCode::PageUp => self.step_contact(-10),
@@ -136,8 +168,15 @@ impl App {
         }
     }
 
+    /// All the contacts again, the cursor on the same one.
+    fn unfilter(&mut self) {
+        let here = self.cards.spot();
+        self.cards.filter = Input::default();
+        self.cards.select(here.as_ref());
+    }
+
     fn step_contact(&mut self, n: isize) {
-        let last = self.cards.found().len().saturating_sub(1) as isize;
+        let last = self.cards.rows().len().saturating_sub(1) as isize;
         self.cards.at = (self.cards.at as isize).saturating_add(n).clamp(0, last) as usize;
     }
 
@@ -150,13 +189,22 @@ impl App {
             ContactAction::First => self.step_contact(isize::MIN),
             ContactAction::Last => self.step_contact(isize::MAX),
             ContactAction::Find => self.cards.finding = true,
+            ContactAction::Write if self.cards.turn() => {}
             ContactAction::Write => if let Some(c) = here { self.write_to(&c); },
+            ContactAction::ByLabel => {
+                let (s, here) = (self.settings.clone(), self.cards.spot());
+                self.keep_settings(mince_core::Settings { contacts_by_label: !s.contacts_by_label, ..s });
+                self.cards.by_label = self.settings.contacts_by_label;
+                // Under the labels, from the first one
+                self.cards.select(here.filter(|_| !self.cards.by_label).as_ref());
+            }
+            ContactAction::Import if connected => self.ask_import(),
             ContactAction::New if connected => {
                 let books: Vec<Book> = self.cards.data.writable().into_iter().cloned().collect();
                 if books.is_empty() { return self.error_text("error_book_locked", ""); }
                 self.cards.form = Some(ContactForm::new(None, books, &Typed::default()));
             }
-            ContactAction::New | ContactAction::Server => self.open_server_form(None),
+            ContactAction::New | ContactAction::Import | ContactAction::Server => self.open_server_form(None),
             ContactAction::Edit => if let Some(c) = here { self.cards.form = Some(ContactForm::new(Some(c.id.clone()), vec![], &Typed::of(&c))); },
             ContactAction::Delete => if let Some(c) = here { self.popup = Some(Popup::Confirm { text: self.texts.with("contact_delete", &[("name", c.shown())]), then: Command::DeleteContact(c.id) }); },
         }
@@ -196,7 +244,7 @@ impl App {
         self.job(move |e| e.save_contact(id.as_ref(), &book, &typed), |app, r| if let Some(id) = app.form_done(r) {
             app.say("contact_saved");
             app.load_contacts();
-            app.cards.select(&id);
+            app.cards.show(id);
         });
     }
 

@@ -1,6 +1,8 @@
 //! The contacts: the server of the address books, followed in the background, and
 //! what is changed there.
 
+mod import;
+
 use super::{Engine, Event};
 use crate::carddav::{join, Client};
 use crate::{Error, Result};

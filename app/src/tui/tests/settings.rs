@@ -272,3 +272,21 @@ fn contacts_not_connected_are_offered() {
     b.press("Enter");
     b.sees(&["Server of the contacts"]);
 }
+
+#[test]
+fn the_phrases_of_an_empty_inbox_changed() {
+    let mut b = bench();
+    to(&mut b, 1, "empty inbox");
+    b.press("Enter");
+    b.sees(&["inbox.txt", "Empty inbox."]);
+    let e = &mut b.app.compose.as_mut().unwrap().editor;
+    let all = e.text().chars().count();
+    e.put(0, all, "Go home.\n");
+    b.press("ctrl+s");
+    b.app.close_tab();
+    assert_eq!(b.app.phrases.inbox, ["Go home."]);
+    b.app.close_tab();
+    b.app.mails.clear();
+    b.app.rows.clear();
+    b.sees(&["Go home."]);
+}

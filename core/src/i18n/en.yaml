@@ -182,6 +182,7 @@ option_conversations: "Group mails by conversation"
 option_tag_conversations: "Tag a whole conversation like its first mail"
 option_unspam_conversations: "Take the answers out of the spam when the first mail is not one"
 option_collect_contacts: "Add the sender of each mail received to the contacts"
+option_contacts_by_label: "Contacts sorted by label"
 option_mark_read: "Mark a mail as read when opened"
 option_remote_images: "Always show remote images (senders know you read them)"
 option_image_senders: "Senders whose remote images are always shown"
@@ -194,11 +195,36 @@ option_folder: "Synced folder (empty: Mails, in the documents)"
 option_downloads: "Folder where attachments are saved"
 option_recent_days: "Days of mails kept as files (0: none)"
 option_recent_format: "Format of those files"
+option_inbox_phrases: "Phrases of an empty inbox, one on each line"
+option_spam_phrases: "Phrases of an empty spam folder, one on each line"
 of_system: "default of the system"
 yes: "yes"
 no: "no"
 drafts: "Drafts"
 no_mail: "No mail here."
+# One of these, at random, in an empty inbox or spam folder; the user changes them in a file
+phrases_inbox: |
+  Empty inbox. You may officially pretend to work.
+  Nothing left to read. They say there is a world outside.
+  Zero mail. Take a screenshot, nobody will believe you.
+  All sorted. Who are you, and what did you do with the real you?
+  Nothing new. Suspicious, but enjoy it.
+  Empty inbox. The mail carrier is on holiday.
+  No mail. Maybe your colleagues learned to talk to each other.
+  Not a mail left. Go and have a coffee, you earned it.
+  It is empty. Breathe. It will not last.
+  Nothing to report. Even the newsletters hold their breath.
+phrases_spam: |
+  No spam. Even the Nigerian princes forgot you.
+  Not one spam. So you won no lottery today.
+  Nothing here. Your bank account was not even suspended.
+  Zero spam. Your imaginary parcel has arrived at last.
+  Emptiness. The miracle pills are out of stock.
+  No spam. Nobody wants to extend your car's warranty.
+  All quiet. The scammers must be on a team retreat.
+  No inheritance from an unknown uncle to report.
+  No spam. The single people near you have found someone.
+  A desert. Even the robots have better things to do.
 no_account: "No account yet. Add one in the settings."
 no_mail_open: "Choose a mail to read it."
 images_blocked: "Remote images are blocked."
@@ -391,6 +417,7 @@ action_write_to_contact: "Write to the contact"
 action_new_contact: "New contact"
 action_edit_contact: "Change the contact"
 action_delete_contact: "Delete the contact"
+action_contacts_by_label: "Sort by label"
 action_contact_server: "Server of the contacts"
 contacts_none: "No contact here."
 contacts_choose: "Choose a contact."
@@ -418,6 +445,23 @@ contact_email: "Mail"
 contact_phone: "Phone"
 contact_address: "Address"
 contact_birthday: "Birthday"
+contact_labels: "Labels"
+contacts_no_label: "No label"
+action_import_contacts: "Import contacts (CSV)"
+import_prompt: "CSV file of the contacts, from Google, Outlook or another program (its path)"
+import_found: "{count} contacts in the file"
+import_without: "{count} rows of the file have no name, address nor phone: they are left out."
+import_add_to: "Add {count} to {name}, beside its {there}"
+import_replace_in: "Replace the {there} of {name} with these {count}"
+import_sure: "Delete the {there} contacts of {name} from the server, and put these {count} in their place? They are saved in a file first."
+import_add: "Add them to those there"
+import_replace: "Replace the {there} there"
+import_help: "Replaced, the contacts of this address book are deleted from the server, once the new ones are all there. They are saved first in a .vcf file, in the folder of the downloads."
+import_starts: "Import…"
+import_progress: "Import: {done} of {all}…"
+import_done: "{count} contacts imported."
+import_replaced: "{count} contacts imported in the place of {there}, which are saved in {path}."
+error_csv_unknown: "No contact was found in this file. It must be a CSV file whose first row names its columns."
 contact_saved: "Contact saved."
 contact_deleted: "Contact deleted."
 contact_delete: "Delete {name}? It is also deleted from the server."

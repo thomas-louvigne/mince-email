@@ -1,5 +1,8 @@
 //! The text of the mail written: a text area over the same text in colour, both
-//! showing what the editor of `mince_core` holds.
+//! showing what the editor of `mince_core` holds. The area has the keyboard; the cursor and
+//! the selection seen are those of the text in colour, whose headings are bigger.
+
+mod mouse;
 
 use crate::popup::{AskFor, Popup};
 use crate::state::Ctx;
@@ -18,7 +21,33 @@ pub fn follow(e: &mut Editor, s: &Setup) {
     if s.keybindings.is_vi() != e.vi.is_some() { e.vi = s.keybindings.is_vi().then(Vi::default); }
 }
 
+/// The room left around the cursor when the text scrolls to it, in pixels.
+const AROUND: f64 = 8.0;
+
 fn area() -> Option<HtmlTextAreaElement> { keys::active(".edit-layer") }
+
+thread_local! {
+    /// The key just pressed: the text area may have moved its cursor by itself.
+    static KEY: std::cell::RefCell<Option<web_sys::KeyboardEvent>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The key just pressed was left to the text area.
+fn left_to_area(key: Option<&web_sys::KeyboardEvent>) -> bool { key.is_some_and(|k| !k.default_prevented()) }
+
+/// The selection of the text area, when it is another one.
+fn select(area: &HtmlTextAreaElement, mark: usize, cursor: usize) {
+    let (from, to) = (mark.min(cursor) as u32, mark.max(cursor) as u32);
+    if (area.selection_start().ok().flatten(), area.selection_end().ok().flatten()) == (Some(from), Some(to)) { return; }
+    let _ = area.set_selection_range_with_direction(from, to, if cursor < mark { "backward" } else { "forward" });
+}
+
+/// The editor and the text area made the same. The editor is right, but for a key the area has
+/// just done: WebKit forgets a selection of the area once the text in colour is drawn again.
+fn settle(ctx: Ctx, area: &HtmlTextAreaElement) {
+    if KEY.with_borrow(|k| left_to_area(k.as_ref())) { return look(ctx, area); }
+    let at = ctx.editor.with_untracked(|e| e.as_ref().map(|e| (e.to_shown(e.mark.filter(|_| !e.prefs.emacs_mark).unwrap_or(e.cursor)), e.to_shown(e.cursor))));
+    if let Some((mark, cursor)) = at { select(area, mark, cursor); }
+}
 
 /// The cursor and the selection of the text area given to the editor.
 fn look(ctx: Ctx, area: &HtmlTextAreaElement) {
@@ -32,16 +61,35 @@ fn look(ctx: Ctx, area: &HtmlTextAreaElement) {
     if !kept { ctx.editor.update(|e| if let Some(e) = e { e.select_shown(mark as usize, cursor as usize); }); }
 }
 
+/// A key pressed in the text, before it does its work; then what the area made of it, without
+/// waiting for the key to be let go: it may be held down.
+pub fn pressed(ctx: Ctx, ev: &web_sys::KeyboardEvent) {
+    let Some(a) = area() else { return };
+    settle(ctx, &a);
+    KEY.set(Some(ev.clone()));
+    request_animation_frame(move || if left_to_area(KEY.take().as_ref()) { look(ctx, &a); });
+}
+
 /// The lines in view, to go a page down.
 fn page(area: &HtmlTextAreaElement) -> usize {
     let height = area.closest(".editor").ok().flatten().map_or(400, |e| e.client_height());
     (f64::from(height) / 24.0).max(2.0) as usize
 }
 
+/// The text scrolled as little as needed to see the cursor. The browser does not: at the end
+/// of a line it is an empty piece, whose height it forgets.
+fn keep_in_view() {
+    let Ok(Some(caret)) = document().query_selector(".hl-layer .caret") else { return };
+    let Ok(Some(view)) = caret.closest(".editor") else { return };
+    let (c, v) = (caret.get_bounding_client_rect(), view.get_bounding_client_rect());
+    let by = if c.top() < v.top() { c.top() - v.top() - AROUND } else if c.bottom() > v.bottom() { c.bottom() - v.bottom() + AROUND } else { return };
+    view.set_scroll_top(view.scroll_top() + by as i32);
+}
+
 /// `f` done by the editor, then what it changed shown.
 pub fn change<T: Default>(ctx: Ctx, f: impl FnOnce(&mut Editor) -> T) -> T {
     let area = area();
-    if let Some(a) = &area { look(ctx, a); }
+    if let Some(a) = &area { settle(ctx, a); }
     let mut result = T::default();
     let mut said = (None, None);
     ctx.editor.update(|e| if let Some(e) = e { result = f(e); said = (e.clipboard.take(), e.message.take()); });
@@ -90,7 +138,7 @@ pub fn act(ctx: Ctx, action: EditorAction, token: &str) -> bool {
 
 /// The text in colour, a block for each line not folded.
 fn drawn(e: &Editor) -> String {
-    let marks = Marks { found: e.matches(), current: e.search.as_ref().and_then(|s| s.current), region: e.vi_selected().or(e.region().filter(|_| e.prefs.emacs_mark)), caret: Some(e.cursor) };
+    let marks = Marks { found: e.matches(), current: e.search.as_ref().and_then(|s| s.current), region: e.vi_selected().or(e.region()), caret: Some(e.cursor) };
     e.runs(&marks).iter().zip(e.lines_shown()).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).map(|(n, (line, (_, folded)))| {
         let line: String = line.iter().map(|r| piece(&r.class, &r.text)).collect();
         format!("<div class=\"ln{}\" data-n=\"{}\">{line}<br></div>", if folded { " folded" } else { "" }, n + 1)
@@ -107,26 +155,24 @@ pub fn EditorView() -> impl IntoView {
         let shown = ctx.editor.with(|e| e.as_ref().map(|e| (e.shown(), e.to_shown(e.cursor), e.mark.filter(|_| !e.prefs.emacs_mark).map(|m| e.to_shown(m)))));
         let (Some(area), Some((text, cursor, mark))) = (node.get(), shown) else { return };
         if area.value() != text { area.set_value(&text); }
-        let mark = mark.unwrap_or(cursor);
-        let now = (area.selection_start().ok().flatten(), area.selection_end().ok().flatten());
-        if now != (Some(mark.min(cursor) as u32), Some(mark.max(cursor) as u32)) {
-            let _ = area.set_selection_range_with_direction(mark.min(cursor) as u32, mark.max(cursor) as u32, if cursor < mark { "backward" } else { "forward" });
-        }
-        request_animation_frame(|| if let Ok(Some(caret)) = document().query_selector(".hl-layer .caret") {
-            let nearest = web_sys::ScrollIntoViewOptions::new();
-            nearest.set_block(web_sys::ScrollLogicalPosition::Nearest);
-            caret.scroll_into_view_with_scroll_into_view_options(&nearest);
-        });
+        select(&area, mark.unwrap_or(cursor), cursor);
+        request_animation_frame(keep_in_view);
     });
-    let moved = move || if let Some(a) = area() { look(ctx, &a); };
+    let mouse = mouse::Mouse::default();
+    // All of it, by the menu of the right button
+    let selected = move |_| if let Some(a) = area() && a.selection_start() != a.selection_end() { look(ctx, &a); };
     let mode = move || ctx.editor.with(|e| e.as_ref().and_then(Editor::vi_mode)).map(|m| ctx.t(match m { Mode::Normal => "mode_normal", Mode::Insert => "mode_insert", _ => "mode_visual" }));
     view! {
         <div class="editor" class:numbers=move || ctx.setup.with(|s| s.settings.line_numbers) class:commands=move || ctx.editor.with(|e| e.as_ref().is_some_and(Editor::commands))>
             <div class="layers">
-                <div class="hl-layer" aria-hidden="true" inner_html=colours></div>
                 <textarea class="edit-layer" node_ref=node spellcheck="false" aria-label=move || ctx.t(if ctx.editing_file() { "file_text" } else { "mail_text" })
                     on:input=move |ev| { let text = event_target_value(&ev); ctx.editor.update(|e| if let Some(e) = e { e.retype(&text); }); }
-                    on:keyup=move |_| moved() on:mouseup=move |_| moved()></textarea>
+                    on:pointerdown=move |ev| if let Some(a) = node.get_untracked() { let _ = a.set_pointer_capture(ev.pointer_id()); }
+                    on:mousedown=move |ev| if let Some(a) = node.get_untracked() { mouse.press(ctx, &a, &ev); }
+                    on:mousemove=move |ev| if let Some(a) = node.get_untracked() { mouse.drag(ctx, &a, &ev); }
+                    on:paste=move |ev| if let Some(a) = node.get_untracked() { mouse.paste(ctx, &a, &ev); }
+                    on:select=selected on:mouseup=move |_| mouse.release()></textarea>
+                <div class="hl-layer" aria-hidden="true" inner_html=colours></div>
             </div>
         </div>
         <div class="mode">{mode}</div>

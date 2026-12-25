@@ -73,6 +73,7 @@ fn Options() -> impl IntoView {
                 </select>
             }.into_any(),
             Kind::Number => view! { <input type="number" min="0" prop:value=o.value on:change=move |ev| set(id, event_target_value(&ev))/> }.into_any(),
+            Kind::File(which) => view! { <button on:click=move |_| ctx.run(ctx.edit_file(which))>{icon("edit")}{ctx.t("edit_file")}</button> }.into_any(),
             Kind::Text => view! { <input type="text" prop:value=o.value on:change=move |ev| set(id, event_target_value(&ev))/> }.into_any(),
         }
     };

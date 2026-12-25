@@ -34,6 +34,7 @@ mod acts;
 mod attachments;
 mod connection;
 mod contacts;
+mod phrases;
 mod signatures;
 mod conversations;
 mod update;

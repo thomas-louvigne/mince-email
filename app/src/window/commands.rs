@@ -5,7 +5,7 @@ use crate::writing;
 use mince_backend::{Engine, Error};
 use mince_core::account::{Account, Service};
 use mince_core::compose::Draft;
-use mince_core::contact::{CardServer, ContactId, Contacts, Typed};
+use mince_core::contact::{CardServer, ContactId, Contacts, ImportFile, Imported, Typed};
 use mince_core::keybindings::Keybindings;
 use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::update::Update;
@@ -21,7 +21,7 @@ type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, choose_folder, save_attachments, preview_attachment, show_in_folder, always_show_images, new_draft, reply, forward, save_draft, delete_draft,
-        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, test_account, test_contacts, remove_account, save_signature, delete_signature, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, open_link, edit_file, save_file, reload, quit]
+        send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, test_account, test_contacts, remove_account, save_signature, delete_signature, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, choose_import, import_contacts, open_link, edit_file, save_file, reload, quit]
 }
 
 /// The themes built in.
@@ -37,7 +37,7 @@ pub fn setup(engine: E) -> Setup {
     let built_in = |name: &str| THEMES.iter().find(|(n, _)| *n == name).map(|(_, css)| css.to_string());
     Setup {
         theme: built_in(&settings.theme).or_else(|| engine.files.theme(&settings.theme)).unwrap_or_else(|| THEMES[0].1.into()),
-        texts: texts(&engine), keybindings: engine.files.keybindings(&settings.keybindings), signatures: engine.signatures(), accounts: engine.accounts(), own: engine.own(),
+        texts: texts(&engine), keybindings: engine.files.keybindings(&settings.keybindings), signatures: engine.signatures(), phrases: engine.phrases(), accounts: engine.accounts(), own: engine.own(),
         wrong: engine.files.settings().1, settings,
     }
 }
@@ -196,6 +196,17 @@ pub fn save_contact(engine: E, id: Option<ContactId>, book: String, typed: Typed
 
 #[command(async)]
 pub fn delete_contact(engine: E, id: ContactId) -> Answer<()> { Ok(engine.delete_contact(&id)?) }
+
+/// The file of contacts the user chooses, read; none when they give up.
+#[command(async)]
+pub fn choose_import<R: Runtime>(app: AppHandle<R>, engine: E) -> Answer<Option<ImportFile>> {
+    let title = texts(&engine).get("action_import_contacts").to_string();
+    let Some(path) = app.dialog().file().set_title(title).add_filter("CSV", &["csv", "CSV", "txt"]).blocking_pick_file().and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    Ok(Some(engine.read_import(&path)?))
+}
+
+#[command(async)]
+pub fn import_contacts(engine: E, path: PathBuf, book: String, replace: bool) -> Answer<Imported> { Ok(engine.import_contacts(&path, &book, replace)?) }
 
 /// The name and the text of a file of the configuration, to be changed in a tab.
 #[command(async)]

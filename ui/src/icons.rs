@@ -37,6 +37,7 @@ fn path(name: &str) -> &'static str {
         "open_settings" => "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
         "sync" => "M20 6v5h-5M4 18v-5h5M19 11a7.5 7.5 0 0 0-13.5-3M5 13a7.5 7.5 0 0 0 13.5 3",
         "toggle_beside" => "M4 5h16v14H4zM10 5v14",
+        "import" => "M14 3H6v18h12V7zM14 3v4h4M12 10v7M9 14l3 3 3-3",
         "save_attachments" => "M12 4v11M7 10l5 5 5-5M5 20h14",
         "show_in_folder" => "M3 6h6l2 3h10v10H3zM9 14h6M12.5 11.5L15 14l-2.5 2.5",
         "edit" => "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",

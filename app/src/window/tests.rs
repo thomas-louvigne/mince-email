@@ -143,12 +143,16 @@ fn contacts_of_a_server() {
     assert_eq!(connect("no").unwrap_err()["key"], "error_login");
     assert_eq!(connect("secret"), Ok(0));
     let typed = Typed { first: "Ann".into(), emails: "ann@x.org".into(), ..Typed::default() };
+    let path = b.engine.paths.config.join("in.csv");
+    std::fs::write(&path, "name\nZoé").unwrap();
+    let done: mince_core::contact::Imported = b.ask("import_contacts", Args::new().with("path", &path).with("book", "https://dav.org/books/me/main/").with("replace", false)).unwrap();
+    assert_eq!((done.added, done.removed), (1, 0));
     let id: ContactId = b.ask("save_contact", Args::new().with("id", None::<ContactId>).with("book", "").with("typed", &typed)).unwrap();
     b.ask::<()>("sync_contacts", Args::new()).unwrap();
     let all: Contacts = b.ask("contacts", Args::new()).unwrap();
     assert_eq!((all.all[0].name.as_str(), &all.all[0].id, all.books.len()), ("Ann", &id, 2));
     b.ask::<()>("delete_contact", Args::new().with("id", &id)).unwrap();
-    assert!(b.ask::<Contacts>("contacts", Args::new()).unwrap().all.is_empty());
+    assert_eq!(b.ask::<Contacts>("contacts", Args::new()).unwrap().all.len(), 1);
     assert!(b.events.try_iter().any(|e| told(&b.engine, e, |_, _| ()) == Told::Contacts));
 }
 

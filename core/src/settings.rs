@@ -60,6 +60,8 @@ pub struct Settings {
     pub unspam_conversations: bool,
     /// Who writes to the user is put in the contacts.
     pub collect_contacts: bool,
+    /// The contacts under their labels, else one after the other.
+    pub contacts_by_label: bool,
     /// The mail read beside the list (three columns), else in its place (two).
     pub beside: bool,
     /// A mail is marked read when it is opened.
@@ -85,7 +87,7 @@ impl Default for Settings {
         Self {
             language: String::new(), theme: "metro".into(), keybindings: "classic".into(),
             format: Format::Markdown, send_html: true, signature: String::new(), recent_days: 30, recent_format: Format::Org, folder: String::new(), downloads: String::new(),
-            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, image_senders: vec![], browser: String::new(), link_feedback: true, conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, beside: true, mark_read: true,
+            sync_minutes: 5, notifications: true, check_updates: true, skipped_version: String::new(), undo_send_seconds: 10, remote_images: false, image_senders: vec![], browser: String::new(), link_feedback: true, conversations: true, tag_conversations: false, unspam_conversations: false, collect_contacts: false, contacts_by_label: false, beside: true, mark_read: true,
             line_numbers: false, font_size: 15, widths: [18, 30, 17], layout: Layout::usual(), contacts: CardServer::default(), tag_colors: Colors::new(),
         }
     }

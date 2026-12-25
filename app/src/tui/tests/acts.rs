@@ -10,6 +10,7 @@ fn several_selected_then_archived_then_back() {
     b.keys(&["x", "x"]);
     b.sees(&["2 selected", "✓"]);
     b.press("e");
+    b.app.luck = 3;
     b.sees(&["All sorted", "2 mails archived.", "Ctrl+Z to undo"]);
     b.press("ctrl+z");
     assert_eq!(b.app.mails.len(), 2);

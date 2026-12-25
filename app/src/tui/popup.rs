@@ -29,6 +29,8 @@ pub enum Command {
     RemoveAccount(String),
     Contact(ContactAction),
     DeleteContact(ContactId),
+    /// The contacts of this file put in this book, in the place of its own or not.
+    Import(std::path::PathBuf, String, bool),
     /// A mail to this recipient.
     WriteTo(String),
     /// A new tag for these mails, its place asked.
@@ -56,7 +58,7 @@ impl New {
 /// What the line typed is for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
-    Search, Attach, Image, Link,
+    Search, Attach, Image, Link, Import,
     /// Its name, in this account and this tag.
     Folder(String, Option<String>),
     /// Another name for it.
@@ -140,7 +142,7 @@ impl App {
             }
             Popup::Ask { title, ask, mut input } => {
                 if key.code == KeyCode::Enter {
-                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
+                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Import => self.read_import(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
                 }
                 input::press(&mut input, key);
                 self.popup = Some(Popup::Ask { title, ask, input });
@@ -173,6 +175,7 @@ impl App {
             }
             Command::Contact(a) => self.contact_action(a),
             Command::DeleteContact(id) => self.delete_contact(id),
+            Command::Import(path, book, replace) => self.import(path, book, replace),
             Command::NewTag(ids, name) => self.place_folder(New::Tag(ids), &name),
             Command::CreateFolder(account, name) => self.job({ let name = name.clone(); move |e| e.create_folder(&account, &name) }, move |app, r| if app.ok(r).is_some() { app.refresh(); app.say_with("folder_created", &[("name", &name)]); }),
             Command::Color(tag, color) => self.color_tag(tag, color),

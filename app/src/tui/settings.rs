@@ -137,6 +137,10 @@ impl App {
                 self.popup = Some(Popup::Settings(panel));
                 return self.edit_file(which);
             }
+            KeyCode::Enter | KeyCode::Char(' ') if panel.tab == Tab::Options && let Some(Kind::File(which)) = self.options().get(panel.at).map(|o| o.kind.clone()) => {
+                self.popup = Some(Popup::Settings(panel));
+                return self.edit_file(which);
+            }
             KeyCode::Up => panel.at = panel.at.saturating_sub(1),
             KeyCode::Down => panel.at = (panel.at + 1).min(last),
             KeyCode::PageUp => panel.at = panel.at.saturating_sub(10),
@@ -191,6 +195,8 @@ impl App {
         let forward = match key.code { KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right => true, KeyCode::Left => false, _ => return };
         match options::next(&o, forward) {
             Some(value) => self.set_option(o.id, &value),
+            // Opened by Enter
+            None if matches!(o.kind, Kind::File(_)) => {}
             None => panel.over = Some(Over::Value(o.id, Input::from(o.value.as_str()))),
         }
     }
