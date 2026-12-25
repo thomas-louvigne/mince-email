@@ -5,6 +5,8 @@ use crate::mail::{parse_addresses, Address};
 use crate::names::fold;
 use serde::{Deserialize, Serialize};
 
+pub mod birthday;
+pub mod label_field;
 pub mod labels;
 pub mod sender;
 pub mod suggest;
@@ -104,6 +106,21 @@ pub struct ContactId { pub book: String, pub href: String }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Labeled { pub kind: String, pub value: String }
 
+/// An address in its parts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Place { pub street: String, pub code: String, pub city: String, pub region: String, pub country: String }
+
+impl Place {
+    /// The keys of the texts that name its parts, in their order.
+    pub const NAMES: [&'static str; 5] = ["place_street", "place_code", "place_city", "place_region", "place_country"];
+
+    pub fn parts(&self) -> [&str; 5] { [&self.street, &self.code, &self.city, &self.region, &self.country] }
+
+    pub fn parts_mut(&mut self) -> [&mut String; 5] { [&mut self.street, &mut self.code, &mut self.city, &mut self.region, &mut self.country] }
+
+    pub fn is_empty(&self) -> bool { self.parts().iter().all(|p| p.trim().is_empty()) }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Contact {
     pub id: ContactId,
@@ -117,6 +134,16 @@ pub struct Contact {
     pub addresses: Vec<Labeled>,
     pub birthday: String,
     pub note: String,
+    #[serde(default)]
+    pub nickname: String,
+    /// What it does in its organization.
+    #[serde(default)]
+    pub job: String,
+    #[serde(default)]
+    pub websites: Vec<Labeled>,
+    /// Its addresses again, in their parts.
+    #[serde(default)]
+    pub places: Vec<Place>,
     /// The groups the user put it in, on the server.
     #[serde(default)]
     pub labels: Vec<String>,
@@ -142,7 +169,7 @@ impl Contact {
         let digits = |t: &str| t.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
         let number = digits(typed);
         if !number.is_empty() && typed.chars().all(|c| c.is_ascii_digit() || " +.-()/".contains(c)) && self.phones.iter().any(|p| digits(&p.value).contains(&number)) { return true; }
-        let all = [&self.name, &self.organization, &self.note].into_iter().chain(self.emails.iter().chain(&self.phones).chain(&self.addresses).map(|l| &l.value)).chain(&self.labels).map(|t| fold(t)).collect::<Vec<_>>().join("\n");
+        let all = [&self.name, &self.organization, &self.note, &self.nickname, &self.job].into_iter().chain(self.emails.iter().chain(&self.phones).chain(&self.addresses).map(|l| &l.value)).chain(&self.labels).map(|t| fold(t)).collect::<Vec<_>>().join("\n");
         fold(typed).split_whitespace().all(|w| all.contains(w))
     }
 }
@@ -159,6 +186,15 @@ pub struct Typed {
     /// Separated by commas.
     pub emails: String,
     pub phones: String,
+    pub nickname: String,
+    pub job: String,
+    pub websites: String,
+    /// As `birthday` reads it.
+    pub birthday: String,
+    /// In the order of those of the card; one emptied is taken away.
+    pub places: Vec<Place>,
+    /// As `label_field` writes them.
+    pub labels: String,
     pub note: String,
 }
 
@@ -168,13 +204,17 @@ pub fn pieces(field: &str) -> Vec<String> { field.split([',', ';', '\n']).map(st
 impl Typed {
     pub fn of(c: &Contact) -> Self {
         let join = |all: &[Labeled]| all.iter().map(|l| l.value.as_str()).collect::<Vec<_>>().join(", ");
-        Self { first: c.first.clone(), last: c.last.clone(), organization: c.organization.clone(), emails: join(&c.emails), phones: join(&c.phones), note: c.note.clone() }
+        Self { first: c.first.clone(), last: c.last.clone(), organization: c.organization.clone(), emails: join(&c.emails), phones: join(&c.phones), nickname: c.nickname.clone(), job: c.job.clone(), websites: join(&c.websites), birthday: c.birthday.clone(), places: c.places.clone(), labels: label_field::joined(&c.labels), note: c.note.clone() }
     }
 
     /// What is wrong with it, as the key of its text.
-    pub fn check(&self) -> Result<(), &'static str> {
+    pub fn check(&self) -> Result<(), &'static str> { self.check_from(&Self::default()) }
+
+    /// The same for what was `was`: a birthday the card had is left as it is.
+    pub fn check_from(&self, was: &Self) -> Result<(), &'static str> {
         if [&self.first, &self.last, &self.organization, &self.emails, &self.phones].iter().all(|f| f.trim().is_empty()) { return Err("error_contact_empty"); }
         if pieces(&self.emails).iter().any(|e| parse_addresses(e).is_err()) { return Err("error_contact_email"); }
+        if !self.birthday.trim().is_empty() && self.birthday != was.birthday && birthday::read(&self.birthday).is_none() { return Err("error_contact_birthday"); }
         Ok(())
     }
 }
@@ -216,6 +256,13 @@ mod tests {
     fn l(value: &str) -> Labeled { Labeled { kind: String::new(), value: value.into() } }
 
     fn ann() -> Contact { Contact { name: "Ann Élan".into(), organization: "Vélos".into(), emails: vec![l("ann@x.org")], phones: vec![l("+33 6 12 34 56 78")], labels: vec!["Équipe".into()], ..Contact::default() } }
+
+    #[test]
+    fn a_birthday_checked() {
+        let typed = |b: &str| Typed { first: "Ann".into(), birthday: b.into(), ..Typed::default() };
+        assert_eq!((typed("1980-02-03").check(), typed("").check(), typed("3/2/80").check()), (Ok(()), Ok(()), Err("error_contact_birthday")));
+        assert_eq!(typed("circa 1800").check_from(&typed("circa 1800")), Ok(()));
+    }
 
     #[test]
     fn the_password_stays_in_its_domain() {

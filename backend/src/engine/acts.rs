@@ -74,6 +74,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Every mail of the folder marked read, or not, however many: how many changed, and whether
+    /// it can be undone.
+    pub fn mark_all(&self, account: &str, folder: &str, read: bool) -> Result<(usize, bool)> {
+        let ids: Vec<MailId> = self.store.list(account, folder, i32::MAX as usize)?.into_iter().filter(|e| e.flags.seen != read).map(|e| e.id).collect();
+        if ids.is_empty() { return Ok((0, false)); }
+        Ok((ids.len(), self.act(&ids, &Action::Seen(read))?))
+    }
+
     /// The last action undone, none when there is nothing left to undo.
     pub fn undo(&self) -> Result<Option<Undone>> {
         let _one = self.history.undoing.lock().unwrap_or_else(PoisonError::into_inner);

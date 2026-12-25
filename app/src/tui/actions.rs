@@ -124,6 +124,8 @@ impl App {
             MailAction::Forward => self.forward(),
             MailAction::Archive => self.do_to_targets(|_| Action::Archive),
             MailAction::ToggleRead => self.do_to_targets(|m| Action::Seen(m.iter().any(|e| !e.flags.seen))),
+            MailAction::MarkRead => self.do_to_targets(|_| Action::Seen(true)),
+            MailAction::MarkUnread => self.do_to_targets(|_| Action::Seen(false)),
             MailAction::ToggleStar => self.do_to_targets(|m| Action::Star(!m.iter().any(|e| e.flags.starred))),
             MailAction::Move => self.choose_folder(),
             MailAction::Tag => self.choose_tag(),
@@ -132,6 +134,7 @@ impl App {
             MailAction::Spam => self.do_to_targets(|_| Action::Spam),
             MailAction::NotSpam => self.not_spam(),
             MailAction::DeleteAllSpam => self.delete_all_spam(&self.source.clone()),
+            MailAction::EmptyTrash => self.empty_trash(&self.source.clone()),
             MailAction::Select => self.pick(),
             MailAction::SelectAll => self.pick_all(),
             MailAction::Undo => self.undo(),
@@ -252,7 +255,11 @@ impl App {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let n = if m.kind == MouseEventKind::ScrollDown { 3 } else { -3 };
                 match (focus, &mut self.compose) {
-                    (Focus::Compose, Some(c)) => c.editor.scroll(n, c.height),
+                    (Focus::Compose, Some(c)) => {
+                        // Among images, the cursor stays on the first line: the others may be out of view
+                        let height = if c.pictures.any() { 1 } else { c.height };
+                        c.editor.scroll(n, height);
+                    }
                     _ => { let was = std::mem::replace(&mut self.focus, focus); self.step(n); self.focus = was; }
                 }
             }
@@ -306,7 +313,7 @@ impl App {
                 else if row >= head {
                     c.field = None;
                     let gutter = c.editor.gutter();
-                    c.editor.click(row - head + c.editor.top, (column + c.editor.left).saturating_sub(gutter));
+                    c.editor.click(c.pictures.line_at(c.editor.top, row - head), (column + c.editor.left).saturating_sub(gutter));
                 }
             },
             Focus::Reader => {}

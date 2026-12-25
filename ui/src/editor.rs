@@ -3,6 +3,7 @@
 //! the selection seen are those of the text in colour, whose headings are bigger.
 
 mod mouse;
+mod pictures;
 
 use crate::popup::{AskFor, Popup};
 use crate::state::Ctx;
@@ -29,6 +30,15 @@ fn area() -> Option<HtmlTextAreaElement> { keys::active(".edit-layer") }
 thread_local! {
     /// The key just pressed: the text area may have moved its cursor by itself.
     static KEY: std::cell::RefCell<Option<web_sys::KeyboardEvent>> = const { std::cell::RefCell::new(None) };
+    /// An accent waits for its letter, or a word is being chosen: the area holds what is not written yet.
+    /// Nothing may touch it until then: the accent would be written alone, before the letter that has it.
+    static COMPOSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The text of the area given to the editor, when it is another one.
+fn retype(ctx: Ctx, text: &str) {
+    if !ctx.editor.with_untracked(|e| e.as_ref().is_some_and(|e| e.shown() != text)) { return; }
+    ctx.editor.update(|e| if let Some(e) = e { e.retype(text); });
 }
 
 /// The key just pressed was left to the text area.
@@ -44,6 +54,7 @@ fn select(area: &HtmlTextAreaElement, mark: usize, cursor: usize) {
 /// The editor and the text area made the same. The editor is right, but for a key the area has
 /// just done: WebKit forgets a selection of the area once the text in colour is drawn again.
 fn settle(ctx: Ctx, area: &HtmlTextAreaElement) {
+    if COMPOSING.get() { return; }
     if KEY.with_borrow(|k| left_to_area(k.as_ref())) { return look(ctx, area); }
     let at = ctx.editor.with_untracked(|e| e.as_ref().map(|e| (e.to_shown(e.mark.filter(|_| !e.prefs.emacs_mark).unwrap_or(e.cursor)), e.to_shown(e.cursor))));
     if let Some((mark, cursor)) = at { select(area, mark, cursor); }
@@ -51,6 +62,7 @@ fn settle(ctx: Ctx, area: &HtmlTextAreaElement) {
 
 /// The cursor and the selection of the text area given to the editor.
 fn look(ctx: Ctx, area: &HtmlTextAreaElement) {
+    if COMPOSING.get() { return; }
     let (Ok(Some(a)), Ok(Some(b))) = (area.selection_start(), area.selection_end()) else { return };
     let backward = area.selection_direction().ok().flatten().as_deref() == Some("backward");
     let (mark, cursor) = if backward { (b, a) } else { (a, b) };
@@ -137,11 +149,12 @@ pub fn act(ctx: Ctx, action: EditorAction, token: &str) -> bool {
 }
 
 /// The text in colour, a block for each line not folded.
-fn drawn(e: &Editor) -> String {
+fn drawn(e: &Editor, files: &[String], pictures: pictures::Pictures) -> String {
+    let mut images = e.pictures(files);
     let marks = Marks { found: e.matches(), current: e.search.as_ref().and_then(|s| s.current), region: e.vi_selected().or(e.region()), caret: Some(e.cursor) };
     e.runs(&marks).iter().zip(e.lines_shown()).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).map(|(n, (line, (_, folded)))| {
         let line: String = line.iter().map(|r| piece(&r.class, &r.text)).collect();
-        format!("<div class=\"ln{}\" data-n=\"{}\">{line}<br></div>", if folded { " folded" } else { "" }, n + 1)
+        format!("<div class=\"ln{}\" data-n=\"{}\">{line}<br>{}</div>", if folded { " folded" } else { "" }, n + 1, pictures.under(std::mem::take(&mut images[n]).into_iter().map(|i| files[i].clone())))
     }).collect()
 }
 
@@ -149,11 +162,14 @@ fn drawn(e: &Editor) -> String {
 pub fn EditorView() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     let node = NodeRef::<leptos::html::Textarea>::new();
-    let colours = move || ctx.editor.with(|e| e.as_ref().map(drawn).unwrap_or_default());
+    let pictures = pictures::Pictures::new(ctx);
+    let files = Memo::new(move |_| ctx.writing.with(|w| w.as_ref().map(|w| w.draft.attachments.clone()).unwrap_or_default()));
+    let colours = move || files.with(|files| ctx.editor.with(|e| e.as_ref().map(|e| drawn(e, files, pictures)).unwrap_or_default()));
     // The text area follows the editor
     Effect::new(move |_| {
         let shown = ctx.editor.with(|e| e.as_ref().map(|e| (e.shown(), e.to_shown(e.cursor), e.mark.filter(|_| !e.prefs.emacs_mark).map(|m| e.to_shown(m)))));
         let (Some(area), Some((text, cursor, mark))) = (node.get(), shown) else { return };
+        if COMPOSING.get() { return; }
         if area.value() != text { area.set_value(&text); }
         select(&area, mark.unwrap_or(cursor), cursor);
         request_animation_frame(keep_in_view);
@@ -164,9 +180,13 @@ pub fn EditorView() -> impl IntoView {
     let mode = move || ctx.editor.with(|e| e.as_ref().and_then(Editor::vi_mode)).map(|m| ctx.t(match m { Mode::Normal => "mode_normal", Mode::Insert => "mode_insert", _ => "mode_visual" }));
     view! {
         <div class="editor" class:numbers=move || ctx.setup.with(|s| s.settings.line_numbers) class:commands=move || ctx.editor.with(|e| e.as_ref().is_some_and(Editor::commands))>
+            <style>{move || pictures.style()}</style>
             <div class="layers">
                 <textarea class="edit-layer" node_ref=node spellcheck="false" aria-label=move || ctx.t(if ctx.editing_file() { "file_text" } else { "mail_text" })
-                    on:input=move |ev| { let text = event_target_value(&ev); ctx.editor.update(|e| if let Some(e) = e { e.retype(&text); }); }
+                    on:input=move |ev| if !COMPOSING.get() { retype(ctx, &event_target_value(&ev)); }
+                    on:compositionstart=move |_| COMPOSING.set(true)
+                    on:compositionend=move |ev| { COMPOSING.set(false); retype(ctx, &event_target_value(&ev)); }
+                    on:blur=move |_| COMPOSING.set(false)
                     on:pointerdown=move |ev| if let Some(a) = node.get_untracked() { let _ = a.set_pointer_capture(ev.pointer_id()); }
                     on:mousedown=move |ev| if let Some(a) = node.get_untracked() { mouse.press(ctx, &a, &ev); }
                     on:mousemove=move |ev| if let Some(a) = node.get_untracked() { mouse.drag(ctx, &a, &ev); }

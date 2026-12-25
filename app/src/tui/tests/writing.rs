@@ -57,3 +57,31 @@ fn a_mail_opened_puts_away_the_one_written() {
     assert_eq!(b.app.engine.drafts()[0].draft.to, "ann@x.org");
     b.sees(&["Draft saved"]);
 }
+
+#[test]
+fn an_image_seen_under_its_line() {
+    let mut b = bench();
+    let path = b.dir.path().join("sea.png");
+    std::fs::write(&path, mince_backend::testing::picture(60, 40)).unwrap();
+    b.press("ctrl+n");
+    b.app.insert_image(path.to_str().unwrap());
+    let green = |b: &mut Bench| { b.screen(); b.terminal.backend().buffer().content().iter().filter(|c| [c.fg, c.bg].contains(&ratatui::style::Color::Rgb(0, 200, 0))).count() };
+    assert_eq!(green(&mut b), 0);
+    b.wait();
+    assert!(green(&mut b) > 10, "{}", b.screen());
+    // The line after it is under it, and a click there finds it
+    b.press("Enter");
+    b.write("under");
+    let (link, under) = (b.place("sea.png"), b.place("under"));
+    assert!(under.1 > link.1 + 5, "{link:?} {under:?}");
+    b.press("ctrl+Home");
+    b.click("under");
+    assert_eq!(b.app.compose.as_ref().unwrap().editor.line(), 1);
+    // One that can't be read says so
+    let wrong = b.dir.path().join("wrong.png");
+    std::fs::write(&wrong, "x").unwrap();
+    b.app.insert_image(wrong.to_str().unwrap());
+    b.screen();
+    b.wait();
+    b.sees(&["No preview of this file"]);
+}

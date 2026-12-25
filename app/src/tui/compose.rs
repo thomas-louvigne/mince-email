@@ -39,13 +39,15 @@ pub struct Compose {
     pub editor: Editor,
     /// Lines of the text shown, to go a page down.
     pub height: usize,
+    /// The images it shows.
+    pub pictures: super::pictures::Pictures,
 }
 
 impl Compose {
     pub fn new(draft: Draft, file: Option<String>, kb: &Keybindings, settings: &Settings) -> Self {
         let fields = [&draft.to, &draft.cc, &draft.bcc, &draft.subject].map(|f| Input::from(f.as_str()));
         let copies = !draft.cc.is_empty() || !draft.bcc.is_empty();
-        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, config: None, names: Default::default(), height: 10 };
+        let mut c = Self { copies, field: draft.to.is_empty().then_some(0), editor: Editor::new(draft.format, &draft.body), fields, saved: draft.clone(), draft, file, config: None, pictures: Default::default(), names: Default::default(), height: 10 };
         c.follow(kb, settings);
         c
     }

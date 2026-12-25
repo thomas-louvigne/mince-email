@@ -56,6 +56,7 @@ the password has to be typed again there, in the account's settings.
 | ~Shift+F10~      | menu of the folder: new, rename, delete  |
 | ~Shift+J~ ~!~    | spam, not spam                           |
 | ~r~ ~s~          | read or unread, star                     |
+| ~Shift+R~ ~Shift+U~ | mark as read, as unread               |
 | ~x~ ~Ctrl+A~     | select this mail, or all of them         |
 | ~Ctrl+Z~         | undo                                     |
 | ~Ctrl+S~         | keep it as an org-mode or Markdown file  |
@@ -106,8 +107,14 @@ Mails can also be dragged to a folder, in the window and in the terminal: all th
 selected, or the one under the mouse. The folders that can not take them are dimmed, and
 ~Escape~ lets go. On the trash they are deleted, on the archive archived.
 
+A right click marks as read or unread the mails selected, or those of a whole folder or tag: the
+message that says so undoes it.
+
 In the spam folder, the button over the list deletes all of it; so does ~Shift+Delete~, or a
 right click on the folder. The mails go to the trash, and the message that says so undoes it.
+
+In the trash, /Empty the trash/ is in the same places, and on ~Ctrl+Shift+Delete~. The mails are
+deleted for good: it is asked first, with their number.
 
 A mail of the spam folder goes back to the inbox with ~!~ or the button over its text,
 and is marked as not spam for the server (=$NotJunk=). Many servers learn from it, none
@@ -167,7 +174,7 @@ make only one in the HTML.
 
 Only /To/ is shown at first: the button beside it, or ~Ctrl+Shift+B~, adds Cc and Bcc. The
 bar over the text makes it bold, italic, a list, a quote or a link, and puts in an image
-(~Ctrl+Alt+I~), which is sent inside the mail.
+(~Ctrl+Alt+I~), which is sent inside the mail and shown under its line as you write.
 
 The contacts whose name or address fits are proposed as you type a recipient: the arrows
 choose one, ~Enter~ or ~Tab~ takes it, ~Escape~ hides them.
@@ -220,7 +227,13 @@ names, address, and the phone number of the signature when there is one. Those a
 addresses of programs (=no-reply=…) are left out. A contact deleted comes back with its next mail.
 
 Sorted by label, the contacts are under the name of each of their labels, with their number: ~Enter~
-or a click opens it. The labels come from the server or from the import, and are not changed here.
+or a click opens it. The labels are changed with the contact (~e~), with commas between:
+those in use are proposed under the field, the arrows then ~Enter~ take one, and one that does not
+exist yet is made.
+
+The form of a contact holds its names, nickname, organisation, job, mail addresses, phones, websites,
+birthday, labels, postal addresses and note. An address emptied is taken away; a button adds one, and
+in the terminal the empty one after the others does. What an address or a phone is (home, work…) stays as it was.
 
 The import reads the CSV files of Google, Outlook and other programs. The contacts are added to an
 address book, or replace its own: these are saved first in a =.vcf= file, in the folder of the

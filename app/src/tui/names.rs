@@ -1,4 +1,4 @@
-//! The contacts proposed under a recipient being typed.
+//! What is proposed under a field being typed: contacts, labels.
 
 use super::compose::Compose;
 use super::state::App;
@@ -11,49 +11,66 @@ use ratatui::widgets::{Clear, Paragraph};
 use ratatui::Frame;
 
 /// Those of one field, and the one chosen.
-#[derive(Default)]
-pub struct Names { field: usize, list: Vec<String>, at: Option<usize> }
+#[derive(Clone, Default)]
+pub struct Names { pub field: usize, pub list: Vec<String>, pub at: Option<usize> }
 
-impl Compose {
-    /// Those shown: of the field with the cursor.
-    fn names_shown(&mut self) -> Option<&mut Names> { let field = self.field; Some(&mut self.names).filter(|n| !n.list.is_empty() && Some(n.field) == field) }
+/// What a key did to the list.
+pub enum Pressed {
+    /// It is not for the list.
+    Not,
+    Done,
+    /// This one is taken; `then`: the key also goes on, to the next field.
+    Taken { name: String, then: bool },
+}
 
-    /// The one chosen put in the field; false when there is none.
-    pub fn take_name(&mut self) -> bool {
-        let Some(n) = self.names_shown() else { return false };
-        let (field, name) = (n.field, n.at.and_then(|at| n.list.get(at).cloned()));
-        self.names = Names::default();
-        let Some(name) = name else { return false };
-        self.fields[field] = completed(self.fields[field].value(), &name).into();
-        true
-    }
+impl Names {
+    pub fn is_shown(&self, field: usize) -> bool { !self.list.is_empty() && self.field == field }
 
-    /// A key of the list; false when it is not for it.
-    pub fn names_key(&mut self, key: &KeyEvent) -> bool {
-        let Some(n) = self.names_shown() else { return false };
-        let last = n.list.len() - 1;
+    /// A key while they are shown.
+    pub fn key(&mut self, key: &KeyEvent) -> Pressed {
+        let Some(last) = self.list.len().checked_sub(1) else { return Pressed::Not };
         match key.code {
-            KeyCode::Down => n.at = Some(n.at.map_or(0, |at| if at == last { 0 } else { at + 1 })),
-            KeyCode::Up => n.at = Some(n.at.map_or(last, |at| at.checked_sub(1).unwrap_or(last))),
-            KeyCode::Esc => self.names = Names::default(),
-            KeyCode::Enter => return self.take_name(),
-            // Then to the next field
-            KeyCode::Tab => { self.take_name(); return false; }
-            _ => return false,
+            KeyCode::Down => self.at = Some(self.at.map_or(0, |at| if at == last { 0 } else { at + 1 })),
+            KeyCode::Up => self.at = Some(self.at.map_or(last, |at| at.checked_sub(1).unwrap_or(last))),
+            KeyCode::Esc => *self = Names::default(),
+            KeyCode::Enter | KeyCode::Tab => {
+                let mut was = std::mem::take(self);
+                return was.at.filter(|at| *at <= last).map_or(Pressed::Not, |at| Pressed::Taken { name: was.list.swap_remove(at), then: key.code == KeyCode::Tab });
+            }
+            _ => return Pressed::Not,
         }
-        true
+        Pressed::Done
     }
 
-    /// Under its field, over what is there.
-    pub fn draw_names(&self, f: &mut Frame, inside: Rect) {
-        let n = &self.names;
-        let Some(row) = self.rows().iter().position(|r| *r == n.field).filter(|_| self.field == Some(n.field) && !n.list.is_empty()) else { return };
-        let width = n.list.iter().map(|l| Line::from(l.as_str()).width()).max().unwrap_or(0) as u16 + 2;
-        let area = Rect { x: inside.x + 4, y: inside.y + row as u16 + 1, width, height: n.list.len() as u16 }.intersection(inside);
+    /// Under its field, which is at `x`, `y`, over what is there.
+    pub fn draw(&self, f: &mut Frame, (x, y): (u16, u16), inside: Rect) {
+        let width = self.list.iter().map(|l| Line::from(l.as_str()).width()).max().unwrap_or(0) as u16 + 2;
+        let area = Rect { x, y: y + 1, width, height: self.list.len() as u16 }.intersection(inside);
         let base = Style::new().fg(Color::White).bg(Color::DarkGray);
-        let lines: Vec<Line> = n.list.iter().enumerate().map(|(i, l)| Line::styled(format!(" {l} "), if n.at == Some(i) { base.add_modifier(Modifier::REVERSED) } else { base })).collect();
+        let lines: Vec<Line> = self.list.iter().enumerate().map(|(i, l)| Line::styled(format!(" {l} "), if self.at == Some(i) { base.add_modifier(Modifier::REVERSED) } else { base })).collect();
         f.render_widget(Clear, area);
         f.render_widget(Paragraph::new(lines).style(base), area);
+    }
+}
+
+impl Compose {
+    /// The one chosen put in the field, before the next one.
+    pub fn take_name(&mut self) { self.names_key(&KeyEvent::from(KeyCode::Tab)); }
+
+    /// A key of the list; false when it is not for it, or goes on after it.
+    pub fn names_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(field) = self.field.filter(|f| self.names.is_shown(*f)) else { return false };
+        match self.names.key(key) {
+            Pressed::Not => false,
+            Pressed::Done => true,
+            Pressed::Taken { name, then } => { self.fields[field] = completed(self.fields[field].value(), &name).into(); !then }
+        }
+    }
+
+    pub fn draw_names(&self, f: &mut Frame, inside: Rect) {
+        let Some(field) = self.field.filter(|f| self.names.is_shown(*f)) else { return };
+        let Some(row) = self.rows().iter().position(|r| *r == field) else { return };
+        self.names.draw(f, (inside.x + 4, inside.y + row as u16), inside);
     }
 }
 

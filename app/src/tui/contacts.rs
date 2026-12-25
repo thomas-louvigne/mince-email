@@ -5,31 +5,62 @@ mod import;
 
 use super::input::{self, Fields, Input};
 use super::keys;
+use super::names::{Names, Pressed};
 use super::popup::{Choice, Command, Popup};
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
+use mince_core::contact::label_field::{completed, suggestions};
 use mince_core::contact::labels::{grouped, place, plain, Row, Spot};
-use mince_core::contact::{Book, Contact, ContactId, Contacts, Typed};
+use mince_core::contact::{Book, Contact, ContactId, Contacts, Place as Postal, Typed};
 use mince_core::keybindings::{ContactAction, Place, Resolution};
 use mince_core::tabs::Kind;
 use std::collections::BTreeSet;
 
 /// A contact changed, or a new one with the books it can go to and the one chosen.
 #[derive(Clone)]
-pub struct ContactForm { pub id: Option<ContactId>, books: Vec<Book>, chosen: usize, pub fields: Fields }
+pub struct ContactForm { pub id: Option<ContactId>, books: Vec<Book>, chosen: usize, pub fields: Fields, pub names: Names }
 
 const BOOK: &str = "contact_book";
+const NOTE: &str = "contact_note";
+const LABELS: &str = "contact_labels_typed";
 
 impl ContactForm {
     fn new(id: Option<ContactId>, books: Vec<Book>, t: &Typed) -> Self {
-        let mut fields = Fields::new(&[("contact_first", &t.first), ("contact_last", &t.last), ("contact_organization", &t.organization), ("contact_emails", &t.emails), ("contact_phones", &t.phones), ("contact_note", &t.note.replace('\n', "\\n"))]);
+        let mut fields = Fields::new(&[("contact_first", &t.first), ("contact_last", &t.last), ("contact_nickname", &t.nickname), ("contact_organization", &t.organization), ("contact_job", &t.job), ("contact_emails", &t.emails), ("contact_phones", &t.phones), ("contact_websites", &t.websites), ("contact_birthday_typed", &t.birthday), (LABELS, &t.labels)]);
+        // An empty address after the others is one more
+        for p in t.places.iter().chain([&Postal::default()]) { fields.list.extend(Postal::NAMES.into_iter().zip(p.parts()).map(|(k, v)| (k, Input::from(v)))); }
+        fields.list.push((NOTE, Input::from(t.note.replace('\n', "\\n"))));
         if let [first, _, ..] = books.as_slice() { fields.list.push((BOOK, Input::from(first.name.as_str()))); }
-        Self { id, books, chosen: 0, fields }
+        Self { id, books, chosen: 0, fields, names: Names::default() }
     }
 
-    pub fn paste(&mut self, text: &str) { if self.fields.list[self.fields.at].0 != BOOK { self.fields.paste(text); } }
+    pub fn paste(&mut self, text: &str) {
+        self.names = Names::default();
+        if self.fields.list[self.fields.at].0 != BOOK { self.fields.paste(text); }
+    }
 
-    pub fn key(&mut self, key: &KeyEvent) {
+    /// A key, the labels of `all` proposed under theirs.
+    pub fn key(&mut self, key: &KeyEvent, all: &[Contact]) {
+        let field = self.fields.at;
+        if self.fields.list[field].0 == LABELS {
+            if self.names.is_shown(field) {
+                match self.names.key(key) {
+                    Pressed::Not => {}
+                    Pressed::Done => return,
+                    Pressed::Taken { name, then } => {
+                        self.fields.list[field].1 = completed(&self.fields.value(field), &name).into();
+                        if !then { return; }
+                    }
+                }
+            }
+            self.names = Names::default();
+            let before = self.fields.value(field);
+            self.fields.key(key);
+            let now = self.fields.value(field);
+            // None chosen: a new label may begin like another
+            if self.fields.at == field && now != before { self.names = Names { field, list: suggestions(all, &now), at: None }; }
+            return;
+        }
         if self.fields.list[self.fields.at].0 != BOOK { return self.fields.key(key); }
         if self.fields.step(key) || !matches!(key.code, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) { return; }
         self.chosen = (self.chosen + 1) % self.books.len();
@@ -39,7 +70,10 @@ impl ContactForm {
     /// A note has several lines, a field one: they are written `\n`.
     fn typed(&self) -> Typed {
         let v = |i| self.fields.value(i);
-        Typed { first: v(0), last: v(1), organization: v(2), emails: v(3), phones: v(4), note: v(5).replace("\\n", "\n") }
+        let own = self.fields.list.iter().filter(|(k, _)| Postal::NAMES.contains(k)).map(|(_, f)| f.value()).collect::<Vec<_>>();
+        let places = own.chunks(Postal::NAMES.len()).map(|c| { let mut p = Postal::default(); for (part, v) in p.parts_mut().into_iter().zip(c) { *part = v.to_string(); } p }).collect();
+        let note = self.fields.list.iter().find(|(k, _)| *k == NOTE).map(|(_, f)| f.value().replace("\\n", "\n")).unwrap_or_default();
+        Typed { first: v(0), last: v(1), nickname: v(2), organization: v(3), job: v(4), emails: v(5), phones: v(6), websites: v(7), birthday: v(8), labels: v(9), places, note }
     }
 }
 
@@ -135,9 +169,9 @@ impl App {
     pub fn contacts_key(&mut self, key: &KeyEvent) {
         if let Some(form) = &mut self.cards.form {
             match key.code {
-                KeyCode::Esc => self.cards.form = None,
+                KeyCode::Esc if !form.names.is_shown(form.fields.at) => self.cards.form = None,
                 KeyCode::Enter if form.fields.on_last() => self.save_form(),
-                _ => form.key(key),
+                _ => form.key(key, &self.cards.data.all),
             }
             return;
         }

@@ -4,7 +4,9 @@
 use super::popup::{Choice, Command, Popup};
 use super::state::{App, Entry, Focus, Source};
 use mince_core::keybindings::display;
-use mince_core::list::{after, apply, behind, in_junk, in_trash, is_junk, of_one_account, tag_choices};
+use mince_core::keybindings::MailAction;
+use mince_core::line::marked;
+use mince_core::list::{after, apply, behind, in_junk, emptied_by, in_trash, is_junk, is_trash, of_one_account, tag_choices};
 use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::wire::Action;
 use std::collections::HashSet;
@@ -112,18 +114,40 @@ impl App {
         if in_junk(&folders, &mails) { self.act(mails.into_iter().map(|e| e.id).collect(), Action::NotSpam); } else { self.error_text("error_not_in_spam", ""); }
     }
 
-    /// Whether the list is that of a spam folder.
-    pub fn in_spam(&self) -> bool { is_junk(&self.folders().cloned().collect::<Vec<_>>(), &self.source) }
+    /// What empties the folder of the list: the spam or the trash.
+    pub fn emptied_by(&self) -> Option<MailAction> { emptied_by(&self.folders().cloned().collect::<Vec<_>>(), &self.source) }
 
     /// Every mail of the spam folder `source` deleted, those not in view too: it can be undone.
     pub fn delete_all_spam(&mut self, source: &Source) {
         if !is_junk(&self.folders().cloned().collect::<Vec<_>>(), source) { return self.error_text("error_open_spam", ""); }
-        let mails = self.engine.mails(source);
-        let Some(mails) = self.ok(mails) else { return };
-        // Not one just said not to be a spam
-        let leaving = |id: &MailId| self.pending.iter().any(|(ids, a)| a.takes_away() && ids.contains(id));
-        let ids: Vec<MailId> = mails.into_iter().map(|e| e.id).filter(|id| !leaving(id)).collect();
+        let Some(ids) = self.all_of(source) else { return };
         if ids.is_empty() { self.say("no_spam"); } else { self.act(ids, Action::Delete); }
+    }
+
+    /// Every mail of the trash `source` deleted for good, once asked.
+    pub fn empty_trash(&mut self, source: &Source) {
+        if !is_trash(&self.folders().cloned().collect::<Vec<_>>(), source) { return self.error_text("error_open_trash", ""); }
+        let Some(ids) = self.all_of(source) else { return };
+        if ids.is_empty() { return self.say("trash_is_empty"); }
+        let text = self.texts.with(if ids.len() == 1 { "trash_empty_one" } else { "trash_empty_many" }, &[("count", &ids.len().to_string())]);
+        self.popup = Some(Popup::Confirm { text, then: Command::Act(ids, Action::Delete) });
+    }
+
+    /// Every mail of a folder marked read, or not, in the background.
+    pub fn mark_all(&mut self, account: String, name: String, read: bool) {
+        self.say("marking");
+        self.job(move |e| e.mark_all(&account, &name, read), move |app, done| {
+            app.refresh();
+            if let Some((count, undoable)) = app.ok(done) { app.say_undoable(&marked(read, count), &[("count", &count.to_string())], undoable); }
+        });
+    }
+
+    /// The mails of the folder `source`, but those just taken out of it.
+    fn all_of(&mut self, source: &Source) -> Option<Vec<MailId>> {
+        let mails = self.engine.mails(source);
+        let leaving = |id: &MailId| self.pending.iter().any(|(ids, a)| a.takes_away() && ids.contains(id));
+        let ids = mails.map(|m| m.into_iter().map(|e| e.id).filter(|id| !leaving(id)).collect());
+        self.ok(ids)
     }
 
     /// The folders the mails can go to: those of their account.

@@ -318,3 +318,64 @@ fn every_spam_deleted_then_back() {
     b.press("shift+Delete");
     b.sees(&["There is no spam here."]);
 }
+
+#[test]
+fn the_trash_emptied_once_asked() {
+    let mut b = bench();
+    b.on("Lunch");
+    b.run("Delete");
+    b.wait();
+    b.app.engine.sync_all();
+    b.wait();
+    b.app.empty_trash(&Source::Inboxes);
+    b.sees(&["Open the trash first."]);
+    b.click("Trash");
+    b.sees(&["Lunch", "Empty the trash"]);
+    let left = |b: &Bench| b.fake.world().folders["Trash"].len();
+    let before = left(&b);
+    b.press("ctrl+shift+Delete");
+    b.sees(&["for good?"]);
+    b.press("n");
+    b.wait();
+    assert_eq!((left(&b), b.app.mails.len()), (before, before));
+    // From the menu of the folder, whatever the list shows
+    b.click("INBOX");
+    let at = b.app.entries.iter().position(|e| matches!(e, crate::tui::state::Entry::Folder(f) if f.name == "Trash")).unwrap();
+    b.app.folder_menu(at);
+    b.write("Empty");
+    b.press("Enter");
+    b.sees(&["for good?"]);
+    b.press("y");
+    b.wait();
+    assert_eq!(left(&b), 0);
+    b.click("Trash");
+    b.app.empty_trash(&b.app.source.clone());
+    b.sees(&["The trash is already empty."]);
+}
+
+#[test]
+fn marked_read_or_not_from_the_menus() {
+    let mut b = bench();
+    let unread = |b: &Bench| b.app.mails.iter().filter(|e| !e.flags.seen).count();
+    b.app.focus = Focus::Mails;
+    b.press("ctrl+a");
+    let all = b.app.mails.len();
+    for (label, left) in [("Mark as unread", all), ("Mark as read", 0), ("Mark as unread", all)] {
+        if unread(&b) == left { continue; }
+        b.app.mail_menu(0);
+        b.write(label);
+        b.press("Enter");
+        b.wait();
+        assert_eq!((unread(&b), b.app.picked.len()), (left, all), "{label}");
+    }
+    let at = b.app.entries.iter().position(|e| matches!(e, crate::tui::state::Entry::Folder(f) if f.name == "INBOX")).unwrap();
+    b.app.folder_menu(at);
+    b.write("Mark all as read");
+    b.press("Enter");
+    b.wait();
+    b.sees(&["2 mails marked as read.", "to undo"]);
+    assert_eq!(unread(&b), 0);
+    b.press("ctrl+z");
+    b.wait();
+    assert_eq!(unread(&b), all);
+}

@@ -277,3 +277,21 @@ fn a_tag_put_in_another() {
     b.engine.delete_folder("work", "Ao&APs-t").unwrap();
     assert!(colors(&b).is_empty());
 }
+
+#[test]
+fn a_whole_folder_marked() {
+    let b = bench();
+    let unread = |b: &Bench| b.engine.mails(&Source::Inboxes).unwrap().iter().filter(|e| !e.flags.seen).count();
+    let (all, before) = (b.engine.mails(&Source::Inboxes).unwrap().len(), unread(&b));
+    assert!(before > 0);
+    assert_eq!((b.engine.mark_all("work", "INBOX", true), unread(&b)), (Ok((before, true)), 0));
+    assert_eq!(b.engine.mark_all("work", "INBOX", true), Ok((0, false)));
+    // Those that were read before stay so when it is undone
+    b.engine.undo().unwrap();
+    assert_eq!(unread(&b), before);
+    b.engine.mark_all("work", "INBOX", false).unwrap();
+    // The server has them so too
+    b.engine.sync_all();
+    assert_eq!(unread(&b), all);
+    assert_eq!(b.engine.mark_all("work", "Nowhere", true), Ok((0, false)));
+}

@@ -34,6 +34,7 @@ const COMMANDS = {
         return true;
     },
     mark_read: ({ id }) => { ANSWERS.mails[place(id)].flags.seen = true; },
+    mark_all: ({ account, name, read }) => { const of = ANSWERS.mails.filter(m => m.id.account === account && m.flags.seen !== read); of.forEach(m => { m.flags.seen = read; }); return [of.length, of.length > 0]; },
     undo: () => { if (!done.length) return null; const now = ANSWERS.mails; ANSWERS.mails = done.pop(); return { key: 'undone', mails: ANSWERS.mails.filter(m => !now.some(n => n.id.uid === m.id.uid && n.id.folder === m.id.folder)).map(m => m.id) }; },
     reply: () => ANSWERS.reply,
     new_draft: () => ANSWERS.new_draft,
@@ -42,6 +43,7 @@ const COMMANDS = {
     always_show_images: ({ id }) => { const sender = ANSWERS.mails[place(id)].from.email; ANSWERS.setup.settings.image_senders.push(sender); return sender; },
     show_in_folder: () => null,
     preview_attachment: ({ index }) => { if (index === 1) throw { key: 'no_preview', detail: '' }; return window.lateNow ? new Promise(then => setTimeout(() => then(ANSWERS.page), 100)) : ANSWERS.page; },
+    preview_file: ({ path }) => { if (path.includes('wrong')) throw { key: 'no_preview', detail: '' }; return [ANSWERS.page, 600, 1200]; },
     attach: () => [ANSWERS.image ? '/tmp/pic.png' : '/tmp/note.txt'],
     save_draft: ({ draft }) => { drafts = [{ file: 'one.org', draft }]; return 'one.org'; },
     send: () => { if (window.refuse) throw { key: 'error_network', detail: 'down' }; if (window.takeBack) return false; drafts = []; return window.slow ? new Promise(then => setTimeout(() => then(true), 2500)) : true; },
@@ -66,7 +68,8 @@ const COMMANDS = {
         return cards.all.length;
     },
     save_contact: ({ id, book, typed }) => {
-        const saved = { ...contact([typed.first, typed.last, typed.organization, typed.emails.split(', ').filter(e => e), typed.phones.split(', ').filter(p => p), typed.note], 9), id: id ?? { book, href: 'new' } };
+        const { nickname, job, birthday, places } = typed, websites = typed.websites.split(', ').filter(w => w).map(value => ({ kind: '', value }));
+        const saved = { ...contact([typed.first, typed.last, typed.organization, typed.emails.split(', ').filter(e => e), typed.phones.split(', ').filter(p => p), typed.note, typed.labels.split(', ').filter(l => l)], 9), id: id ?? { book, href: 'new' }, nickname, job, birthday, websites, places, addresses: places.map(p => ({ kind: '', value: [p.street, p.code, p.city, p.region, p.country].filter(v => v).join(', ') })) };
         cards.all = [...cards.all.filter(c => c.id.href !== saved.id.href), saved].sort((a, b) => (a.name || a.organization).localeCompare(b.name || b.organization));
         return saved.id;
     },

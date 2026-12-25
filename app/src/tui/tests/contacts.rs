@@ -61,21 +61,20 @@ fn made_changed_and_deleted() {
     let mut b = connected();
     b.press("n");
     b.press("Up");
-    for _ in 0..5 { b.press("Down"); }
+    for _ in 0..15 { b.press("Down"); }
     b.press("Enter");
     b.sees(&["at least a name"]);
-    for _ in 0..5 { b.press("Up"); }
+    for _ in 0..15 { b.press("Up"); }
     b.write("Zoé");
-    for _ in 0..5 { b.press("Down"); }
+    for _ in 0..15 { b.press("Down"); }
     b.press("Enter");
     b.sees(&["Contact saved.", "Contacts (3)"]);
     assert_eq!(b.app.cards.current().unwrap().name, "Zoé");
     // A note of several lines stays so
     b.press("Home");
     b.press("e");
-    b.sees(&["one\\ntwo"]);
     b.write("a");
-    for _ in 0..6 { b.press("Enter"); }
+    for _ in 0..16 { b.press("Enter"); }
     assert_eq!((b.app.cards.current().unwrap().name.as_str(), b.app.cards.current().unwrap().note.as_str()), ("Anna Lee", "one\ntwo"));
     b.press("Delete");
     b.sees(&["Delete Anna Lee?"]);
@@ -188,4 +187,36 @@ fn proposed_as_a_recipient_is_typed() {
     // Nothing is proposed for the subject
     b.write("lee");
     assert!(!b.screen().contains("ann@x.org"));
+}
+
+#[test]
+fn labels_changed_and_proposed() {
+    let mut b = connected();
+    b.fake.world().cards.insert("/books/me/main/Cid.vcf".into(), (7, "BEGIN:VCARD\r\nFN:Cid\r\nCATEGORIES:Work,Club\r\nEND:VCARD\r\n".into()));
+    b.press("F5");
+    b.wait();
+    b.press("Home");
+    b.press("e");
+    for _ in 0..9 { b.press("Down"); }
+    b.write("wo");
+    b.sees(&["Labels (with commas between)", " Work "]);
+    // Escape hides them, the form stays
+    b.press("Escape");
+    assert!(b.app.cards.form.as_ref().is_some_and(|f| f.names.list.is_empty()));
+    b.write("r");
+    b.press("Down");
+    b.press("Enter");
+    b.sees(&["Work, "]);
+    // A new one, then the next field and the end
+    b.write("Clu");
+    b.press("Enter");
+    // An address, then the note, the last one
+    b.write("1 rue Haute");
+    b.press("Down");
+    b.press("Down");
+    b.write("Lyon");
+    for _ in 0..4 { b.press("Enter"); }
+    b.wait();
+    b.sees(&["Contact saved.", "Labels: Work, Clu", "Address: 1 rue Haute, Lyon"]);
+    assert_eq!(b.app.cards.current().unwrap().labels, ["Work", "Clu"]);
 }

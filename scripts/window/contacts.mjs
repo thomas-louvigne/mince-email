@@ -42,7 +42,7 @@ export async function contacts(b) {
     await b.check('all of them again', "document.querySelectorAll('.cards-list li').length === 4");
     await b.key('n');
     await b.type('Zoé');
-    await fill(4, 'zoe@example.org');
+    await fill(6, 'zoe@example.org');
     await b.shot('contacts-form');
     await b.key('Enter');
     await b.check('a contact made', `${NAME} === 'Zoé' && wasAsked('save_contact', a => a.id === null && a.book === 'b1' && a.typed.emails === 'zoe@example.org')`);
@@ -50,6 +50,31 @@ export async function contacts(b) {
     await fill(2, 'Blanc');
     await b.key('Enter');
     await b.check('then changed', `${NAME} === 'Zoé Blanc' && document.querySelectorAll('.cards-list li').length === 5`);
+    // Its labels, those in use proposed
+    await b.key('e');
+    const LABELS = "document.querySelector('.card-shown .with-names input')", inUse = "[...document.querySelectorAll('.card-shown .names li')].map(l => l.textContent).join('|')";
+    await b.click('.card-shown .with-names input');
+    await b.check('the labels in use proposed at once', `${inUse} === 'Équipe|Vélo'`);
+    await b.type('vel');
+    await b.check('those that fit, none chosen', `${inUse} === 'Vélo' && !document.querySelector('.card-shown .names [aria-selected=true]')`);
+    await b.shot('contacts-label-field');
+    await b.key('ArrowDown');
+    await b.key('Enter');
+    await b.check('one taken, the form stays', `${LABELS}?.value === 'Vélo, ' && ${inUse} === ''`);
+    await b.type('Voisins');
+    await b.key('Enter');
+    await b.check('its labels saved, a new one too', "wasAsked('save_contact', a => a.typed.labels === 'Vélo, Voisins') && document.querySelector('.card-shown dl').textContent.includes('Vélo, Voisins')");
+    // The other fields, and an address
+    await b.key('e');
+    await fill(5, 'Cheffe');
+    await fill(9, '1980-02-03');
+    await b.click('.card-shown .add-place');
+    await b.sleep(150);
+    await b.type('1 rue Haute');
+    await fill(3, 'Lyon', '.card-shown .place');
+    await b.shot('contacts-fields');
+    await b.key('Enter');
+    await b.check('every field saved', "wasAsked('save_contact', a => a.typed.job === 'Cheffe' && a.typed.birthday === '1980-02-03' && a.typed.places[0].street === '1 rue Haute' && a.typed.places[0].city === 'Lyon') && ['Cheffe', '1980-02-03', '1 rue Haute, Lyon'].every(t => document.querySelector('.card-shown dl').textContent.includes(t))");
     await b.key('Delete');
     await b.click('dialog .danger');
     await b.check('then deleted', "wasAsked('delete_contact') && document.querySelectorAll('.cards-list li').length === 4");

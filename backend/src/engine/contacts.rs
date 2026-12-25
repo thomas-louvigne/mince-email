@@ -105,7 +105,8 @@ impl Engine {
     /// The contact `id` changed on the server, or a new one made in `book` (the first one
     /// that can be written when it is empty).
     pub fn save_contact(&self, id: Option<&ContactId>, book: &str, typed: &Typed) -> Result<ContactId> {
-        typed.check().map_err(Error::Config)?;
+        let was = match id { Some(id) => self.store.card(id)?.and_then(|c| vcard::read(id.clone(), &c.text)).map(|c| Typed::of(&c)), None => None };
+        typed.check_from(&was.unwrap_or_default()).map_err(Error::Config)?;
         self.on_server(|client| {
             let (id, etag, card) = match id {
                 Some(id) => { let was = self.store.card(id)?.ok_or(Error::NotFound)?; (id.clone(), Some(was.etag), vcard::edit(&was.text, typed)) }

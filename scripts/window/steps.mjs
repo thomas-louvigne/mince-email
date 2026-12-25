@@ -328,8 +328,18 @@ async function sorting(b) {
     await b.check('every spam deleted, for ten seconds to undo', `${asked('Delete', 1)} && document.querySelectorAll('.mails .line').length === 0 && !document.querySelector('.pills') && document.querySelector('.toast p').style.animationDelay === '10s'`);
     await b.click('.toast button');
     await b.check('then back', "document.querySelectorAll('.mails .line').length === 1 && !!document.querySelector('.pills button')");
+    await b.click(folder('Perso', 'Corbeille'));
+    await b.sleep(100);
+    await b.check('a button empties the trash', "document.querySelector('.pills.at-end button').textContent === 'Empty the trash' && document.querySelectorAll('.mails .line').length > 0");
+    await b.shot('trash');
+    await b.click('.pills.at-end button');
+    await b.sleep(100);
+    await b.check('it is asked first', "document.querySelector('dialog').textContent.includes('for good') && document.querySelectorAll('.mails .line').length > 0");
+    await b.shot('trash-asked');
+    await b.click('dialog button:not(.danger)');
+    await b.check('and nothing is deleted when not wanted', "!document.querySelector('dialog') && document.querySelectorAll('.mails .line').length > 0");
     await b.right(folder('Perso', 'Indésirables'));
-    await b.check('from the menu of the folder too', "document.querySelectorAll('.menu button').length === 2");
+    await b.check('from the menu of the folder too', "document.querySelector('.menu').textContent.includes('Delete all the spam')");
     await b.key('Escape');
 
     await b.drag(folder('Atelier', 'Factures'), folder('Atelier', 'Catalogue'), true);
@@ -339,10 +349,10 @@ async function sorting(b) {
     await b.drag(folder('Atelier', 'Factures'), folder('Atelier', 'Catalogue'));
     await b.check('a tag put in another', `wasAsked('move_folder', a => a.name === 'Factures' && a.into === 'Catalogue') && !!document.querySelector('${folder('Atelier', 'Catalogue/Factures')}')`);
     await b.right(folder('Atelier', 'Catalogue/Factures'));
-    await b.click('.menu button:nth-child(4)');
+    await b.choose('Colour');
     await b.check('the colours of a tag', "document.querySelectorAll('.menu button').length === 8 && document.querySelectorAll('.menu .dot').length === 7");
     await b.shot('tag-colours');
-    await b.click('.menu button:nth-child(3)');
+    await b.choose('Orange');
     await b.check('a tag in its colour', `!!document.querySelector('${folder('Atelier', 'Catalogue/Factures')} .tag')?.getAttribute('style').includes('--orange') && ANSWERS.setup.settings.tag_colors['Catalogue/Factures'] === 'orange'`);
     await b.shot('tag-coloured');
     await b.drag(folder('Atelier', 'Catalogue/Factures'), folder('Atelier', ''));
@@ -375,6 +385,11 @@ async function writing(b) {
     await b.check('the copies on demand', "document.querySelectorAll('.compose .field input').length === 4 && document.activeElement.matches('.copies input')");
     await b.type('bob@example.org');
     await b.click('.edit-layer');
+    await b.accent('´', 'é');
+    await b.accent('^', 'ô');
+    await b.check('an accent waits for its letter', `${TEXT}.trim() === 'éô' && document.querySelector('.hl-layer').textContent.trim() === 'éô'`);
+    await b.key('Backspace');
+    await b.key('Backspace');
     await b.type('one two');
     await b.key('Home');
     await b.key('ctrl+space');
@@ -388,6 +403,8 @@ async function writing(b) {
     await b.key('End');
     await b.click(button(8));
     await b.check('an image in the text', `${TEXT}.includes('/tmp/pic.png') && document.querySelector('.attached').textContent.includes('pic.png')`);
+    await b.sleep(200);
+    await b.check('the image seen under its line', "(() => { const p = document.querySelector('.hl-layer .ln .shown-image'), r = p.getBoundingClientRect(), e = document.querySelector('.editor').getBoundingClientRect(); return getComputedStyle(p).backgroundImage.startsWith('url(\"data:image/png') && r.width === 160 && r.height === 320 && r.bottom <= e.bottom + 1; })()");
     await b.shot('formatting');
     await b.click('.attached button');
     await b.check('then taken away', `!${TEXT}.includes('pic.png') && !document.querySelector('.attached li')`);
@@ -399,18 +416,17 @@ async function writing(b) {
 
 /** The menus of the right button. */
 async function menus(b, folder, asked) {
-    const line = n => b.click(`.menu button:nth-child(${n})`);
     await b.right(folder('Atelier', 'Factures'));
-    await b.check('the menu of a tag', "document.querySelectorAll('.menu button').length === 5 && document.activeElement.matches('.menu button')");
+    await b.check('the menu of a tag', "document.querySelectorAll('.menu button').length === 6 && document.activeElement.matches('.menu button')");
     await b.shot('menu-folder');
-    await line(3);
+    await b.choose('Rename');
     await b.check('its name to change', "document.querySelector('dialog input')?.value === 'Factures' && document.activeElement.matches('dialog input')");
     await b.key('ctrl+a');
     await b.type('Achats');
     await b.key('Enter');
     await b.check('renamed', `!!document.querySelector('${folder('Atelier', 'Achats')}')`);
     await b.right(folder('Atelier', 'Achats'));
-    await line(5);
+    await b.choose('Delete…');
     await b.click('dialog .danger');
     await b.check('deleted', `wasAsked('delete_folder', a => a.name === 'Achats') && !document.querySelector('${folder('Atelier', 'Achats')}')`);
     await b.right('.account:nth-of-type(2) h3 span');
@@ -420,9 +436,23 @@ async function menus(b, folder, asked) {
     await b.check('the list again', "document.querySelectorAll('.mails .line').length === window.lines");
     await b.right('.mails .line:nth-of-type(2)');
     await b.shot('menu-mail');
-    await b.check('the menu of a mail', "document.querySelectorAll('.menu button').length === 6");
-    for (let i = 0; i < 4; i++) await b.key('ArrowDown');
+    await b.check('the menu of a mail', "document.querySelectorAll('.menu button').length === 7");
+    for (let i = 0; i < 5; i++) await b.key('ArrowDown');
     await b.key('Enter');
     await b.check('a spam', asked('Spam', 1));
     await b.key('ctrl+z');
+    // Several selected, some read and others not, then a whole folder
+    await b.sleep(200);
+    await b.js("document.querySelector('.mails').focus()");
+    await b.key('ctrl+a');
+    await b.right('.mails .line:nth-of-type(2)');
+    await b.check('read or unread, both offered', "['Mark as read', 'Mark as unread'].every(t => [...document.querySelectorAll('.menu button')].some(e => e.textContent.startsWith(t)))");
+    await b.choose('Mark as unread');
+    await b.check('all of them marked', "wasAsked('act', a => a.action.Seen === false && a.ids.length > 1)");
+    await b.key('Escape');
+    await b.right(folder('Atelier', 'INBOX'));
+    await b.shot('menu-inbox');
+    await b.choose('Mark all as read');
+    await b.sleep(100);
+    await b.check('a whole folder marked', "wasAsked('mark_all', a => a.name === 'INBOX' && a.read) && /mails? marked as read/.test(document.querySelector('.toast, .status').textContent)");
 }

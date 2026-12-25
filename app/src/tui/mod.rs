@@ -18,6 +18,7 @@ mod input;
 mod keys;
 mod names;
 mod signatures;
+mod pictures;
 mod popup;
 mod reading;
 mod settings;

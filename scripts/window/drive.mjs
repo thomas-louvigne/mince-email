@@ -69,6 +69,13 @@ const browser = {
         await chromeDo('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
         await sleep(20);
     },
+    /** An accent waiting for its letter, then the letter that has it, as a dead key does. */
+    async accent(alone, letter) {
+        await chromeDo('Input.imeSetComposition', { text: alone, selectionStart: alone.length, selectionEnd: alone.length });
+        await sleep(60);
+        await chromeDo('Input.insertText', { text: letter });
+        await sleep(60);
+    },
     /** The window made of another width. */
     width: width => chromeDo('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }),
     /** The demonstration mailbox in the place of the small one. */
@@ -83,6 +90,11 @@ const browser = {
     /** The mouse at a place of the window. */
     async mouse(type, x, y, clickCount = 1) { await chromeDo('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount }); await sleep(30); },
     /** The right button on `css`. */
+    /** The line of the menu that starts with `text`. */
+    async choose(text) {
+        const n = await this.js(`[...document.querySelectorAll('.menu button')].findIndex(e => e.textContent.startsWith(${JSON.stringify(text)}))`);
+        await this.click(`.menu button:nth-child(${n + 1})`);
+    },
     async right(css) {
         const [x, y] = await this.js(`(() => { const e = document.querySelector(${JSON.stringify(css)}); if (e.dataset.folder) e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`);
         for (const type of ['mousePressed', 'mouseReleased']) await chromeDo('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });

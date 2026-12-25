@@ -2,6 +2,8 @@
 //! counted in UTF-16 units as browsers count them.
 
 use super::{Change, Editor};
+use crate::images::is_image;
+use crate::links;
 
 impl Editor {
     /// The text without what is folded.
@@ -32,6 +34,13 @@ impl Editor {
         self.mark = (mark != cursor).then(|| self.from_shown(mark));
         self.goal = None;
         self.last = None;
+    }
+
+    /// For each line, the images of `files` it shows, by their places there: those the user joined, as
+    /// when the mail is sent. A text quoted from a stranger may name any other file.
+    pub fn pictures(&self, files: &[String]) -> Vec<Vec<usize>> {
+        let links: Vec<(usize, String)> = files.iter().enumerate().filter(|(_, f)| is_image(f)).map(|(i, f)| (i, links::write(self.format, f, "", true))).collect();
+        self.text().split('\n').map(|line| links.iter().filter(|(_, l)| line.contains(l.as_str())).map(|(i, _)| *i).collect()).collect()
     }
 
     /// The word at `at`, else what stands there between two words; all as the text area counts.

@@ -7,10 +7,13 @@ use crate::compose::focus_soon;
 use crate::icons::icon;
 use crate::popup::{Command, Popup};
 use crate::state::{Answer, Ctx};
+use crate::proposed::{Proposals, Proposed};
 use leptos::prelude::*;
+use std::sync::Arc;
 use mince_core::compose::Draft;
+use mince_core::contact::label_field::{completed, suggestions};
 use mince_core::contact::labels::{grouped, place, plain, Row, Spot};
-use mince_core::contact::{kind_text, Contact, ContactId, Contacts, ImportFile, Labeled, Typed};
+use mince_core::contact::{kind_text, Contact, ContactId, Contacts, ImportFile, Labeled, Place, Typed};
 use mince_core::keybindings::{AppAction, ContactAction};
 use mince_core::tabs::Kind;
 use mince_core::wire::Setup;
@@ -253,6 +256,7 @@ fn Card(contact: Contact) -> impl IntoView {
     let c = contact.clone();
     let emails = c.emails.iter().map(|e| { let to = c.recipient(&e.value); row("contact_email", kind(e), view! { <button class="link" title=ctx.t("action_write_to_contact") on:click=move |_| ctx.write_to(to.clone())>{e.value.clone()}</button> }.into_any()) }).collect_view();
     let phones = c.phones.iter().map(|p| row("contact_phone", kind(p), text(p))).collect_view();
+    let websites = c.websites.iter().map(|w| row("contact_website", kind(w), text(w))).collect_view();
     let addresses = c.addresses.iter().map(|a| row("contact_address", kind(a), text(a))).collect_view();
     // Which book, when there are several
     let book = ctx.cards.data.with(|d| (d.books.len() > 1).then(|| d.books.iter().find(|b| b.url == c.id.book).map(|b| b.name.clone())).flatten());
@@ -269,7 +273,9 @@ fn Card(contact: Contact) -> impl IntoView {
         <h1>{c.shown().to_string()}</h1>
         {(!c.organization.is_empty() && c.organization != c.shown()).then(|| view! { <p class="organization">{c.organization.clone()}</p> })}
         <dl>
-            {emails}{phones}{addresses}
+            {emails}{phones}{websites}{addresses}
+            {(!c.nickname.is_empty()).then(|| row("contact_nickname", String::new(), c.nickname.clone().into_any()))}
+            {(!c.job.is_empty()).then(|| row("contact_job", String::new(), c.job.clone().into_any()))}
             {(!c.birthday.is_empty()).then(|| row("contact_birthday", String::new(), c.birthday.clone().into_any()))}
             {(!c.note.is_empty()).then(|| row("contact_note", String::new(), c.note.clone().into_any()))}
             {(!c.labels.is_empty()).then(|| row("contact_labels", String::new(), c.labels.join(", ").into_any()))}
@@ -285,6 +291,22 @@ fn Buttons(save: &'static str, busy: ReadSignal<bool>) -> impl IntoView {
     view! { <div class="toolbar"><button type="submit" class="main" disabled=busy>{ctx.t(save)}</button><button type="button" on:click=move |_| { ctx.leave_contact(); }>{ctx.t("cancel")}</button></div> }
 }
 
+/// The addresses in their parts, and a button for one more; one emptied is taken away.
+#[component]
+fn Places(typed: RwSignal<Typed>) -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    let count = Memo::new(move |_| typed.with(|t| t.places.len()));
+    let part = move |at: usize, i: usize| view! {
+        <label class="option"><span>{ctx.t(Place::NAMES[i])}</span><input type="text" autocomplete="off" spellcheck="false" prop:value=typed.with_untracked(|t| t.places.get(at).map(|p| p.parts()[i].to_string()))
+            on:input=move |ev| typed.update(|t| if let Some(p) = t.places.get_mut(at) { *p.parts_mut()[i] = event_target_value(&ev); })/></label>
+    };
+    let add = move |_| { typed.update(|t| t.places.push(Place::default())); focus_soon(".card-shown .place:last-of-type input"); };
+    view! {
+        <div>{move || (0..count.get()).map(|at| view! { <div class="place">{(0..Place::NAMES.len()).map(|i| part(at, i)).collect_view()}</div> }).collect_view()}</div>
+        <button type="button" class="add-place" on:click=add>{ctx.t("contact_add_address")}</button>
+    }
+}
+
 #[component]
 fn ContactForm(was: Option<Contact>) -> impl IntoView {
     let ctx = expect_context::<Ctx>();
@@ -293,6 +315,9 @@ fn ContactForm(was: Option<Contact>) -> impl IntoView {
     let books = if id.is_some() { vec![] } else { ctx.cards.data.with_untracked(|d| d.writable().into_iter().cloned().collect::<Vec<_>>()) };
     let book = RwSignal::new(books.first().map(|b| b.url.clone()).unwrap_or_default());
     let (busy, set_busy) = signal(false);
+    let labels = Memo::new(move |_| typed.with(|t| t.labels.clone()));
+    // None chosen: a new label may begin like another
+    let in_use = Proposals { find: Arc::new(move |v| ctx.cards.proposed(|all| suggestions(all, v))), completed, is_chosen: |_| false, at_once: true };
     let title = if id.is_some() { "action_edit_contact" } else { "action_new_contact" };
     let field = move |key: &'static str, read: fn(&Typed) -> String, write: fn(&mut Typed, String)| view! {
         <label class="option"><span>{ctx.t(key)}</span><input type="text" autocomplete="off" spellcheck="false" prop:value=typed.with_untracked(read) on:input=move |ev| typed.update(|t| write(t, event_target_value(&ev)))/></label>
@@ -319,9 +344,15 @@ fn ContactForm(was: Option<Contact>) -> impl IntoView {
             <h2>{ctx.t(title)}</h2>
             {field("contact_first", |t| t.first.clone(), |t, v| t.first = v)}
             {field("contact_last", |t| t.last.clone(), |t, v| t.last = v)}
+            {field("contact_nickname", |t| t.nickname.clone(), |t, v| t.nickname = v)}
             {field("contact_organization", |t| t.organization.clone(), |t, v| t.organization = v)}
+            {field("contact_job", |t| t.job.clone(), |t, v| t.job = v)}
             {field("contact_emails", |t| t.emails.clone(), |t, v| t.emails = v)}
             {field("contact_phones", |t| t.phones.clone(), |t, v| t.phones = v)}
+            {field("contact_websites", |t| t.websites.clone(), |t, v| t.websites = v)}
+            {field("contact_birthday_typed", |t| t.birthday.clone(), |t, v| t.birthday = v)}
+            <Proposed key="contact_labels_typed" line="option" list="labels_in_use" value=labels put=Callback::new(move |v| typed.update(|t| t.labels = v)) with=in_use tab=|_| {}/>
+            <Places typed=typed/>
             <label class="option"><span>{ctx.t("contact_note")}</span><textarea rows="4" prop:value=typed.with_untracked(|t| t.note.clone()) on:input=move |ev| typed.update(|t| t.note = event_target_value(&ev))></textarea></label>
             {(books.len() > 1).then(|| view! { <label class="option"><span>{ctx.t("contact_book")}</span><select on:change=move |ev| book.set(event_target_value(&ev))>{books.into_iter().map(|b| view! { <option value=b.url>{b.name}</option> }).collect_view()}</select></label> })}
             <Buttons save="save" busy=busy/>

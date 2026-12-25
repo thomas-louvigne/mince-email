@@ -21,6 +21,9 @@ pub enum Command {
     Act(Vec<MailId>, Action),
     DeleteDraft(String),
     DeleteAllSpam(Source),
+    EmptyTrash(Source),
+    /// Every mail of this folder of the account marked read, or not.
+    MarkAll(String, String, bool),
     DeleteSignature(String),
     /// The mail written signed with the signature of this file, or not.
     Sign(Option<String>),
@@ -168,6 +171,8 @@ impl App {
             Command::DeleteSignature(file) => self.delete_signature(&file),
             Command::Sign(file) => self.sign(file.as_deref()),
             Command::DeleteAllSpam(source) => self.delete_all_spam(&source),
+            Command::EmptyTrash(source) => self.empty_trash(&source),
+            Command::MarkAll(account, name, read) => self.mark_all(account, name, read),
             Command::DeleteDraft(file) => {
                 let deleted = self.engine.delete_draft(&file);
                 self.ok(deleted);

@@ -20,7 +20,7 @@ type Answer<T> = Result<T, Failure>;
 type E<'a> = State<'a, Arc<Engine>>;
 
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
-    tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, undo, keep, choose_folder, save_attachments, preview_attachment, show_in_folder, always_show_images, new_draft, reply, forward, save_draft, delete_draft,
+    tauri::generate_handler![setup, folders, mails, drafts, read, act, mark_read, mark_all, undo, keep, choose_folder, save_attachments, preview_attachment, preview_file, show_in_folder, always_show_images, new_draft, reply, forward, save_draft, delete_draft,
         send, attach, set_settings, set_keybindings, set_theme, suggest_account, save_account, test_account, test_contacts, remove_account, save_signature, delete_signature, sync, create_folder, rename_folder, move_folder, delete_folder, find_contacts, contacts, connect_contacts, sync_contacts, new_version, save_contact, delete_contact, choose_import, import_contacts, open_link, edit_file, save_file, reload, quit]
 }
 
@@ -102,9 +102,20 @@ pub fn save_attachments(engine: E, id: MailId, index: Option<usize>, dir: PathBu
 #[command(async)]
 pub fn preview_attachment(engine: E, id: MailId, index: usize) -> Answer<String> { Ok(mince_backend::preview::address(&engine.preview(&id, index)?)?) }
 
+/// An image of the user's in the mail being written: its address, its width and height.
+#[command(async)]
+pub fn preview_file(path: PathBuf) -> Answer<(String, u32, u32)> {
+    let p = mince_backend::preview::file(&path, 800)?;
+    Ok((mince_backend::preview::address(&p)?, p.width(), p.height()))
+}
+
 /// The sender whose remote images are shown from now on.
 #[command(async)]
 pub fn always_show_images(engine: E, id: MailId) -> Answer<String> { Ok(engine.always_show_images(&id)?) }
+
+/// Every mail of the folder marked read, or not: how many changed, and whether it can be undone.
+#[command(async)]
+pub fn mark_all(engine: E, account: String, name: String, read: bool) -> Answer<(usize, bool)> { Ok(engine.mark_all(&account, &name, read)?) }
 
 #[command(async)]
 pub fn show_in_folder(path: PathBuf) -> Answer<()> { Ok(crate::reveal::show(&path)?) }

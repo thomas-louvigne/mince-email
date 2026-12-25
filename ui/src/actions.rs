@@ -96,6 +96,8 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::Forward => answer(ctx, "forward", false),
         MailAction::Archive => ctx.do_to_targets(|_| Action::Archive),
         MailAction::ToggleRead => ctx.do_to_targets(|m| Action::Seen(m.iter().any(|e| !e.flags.seen))),
+        MailAction::MarkRead => ctx.do_to_targets(|_| Action::Seen(true)),
+        MailAction::MarkUnread => ctx.do_to_targets(|_| Action::Seen(false)),
         MailAction::ToggleStar => ctx.do_to_targets(|m| Action::Star(!m.iter().any(|e| e.flags.starred))),
         MailAction::Move => ctx.choose_folder(),
         MailAction::Tag => ctx.choose_tag(),
@@ -103,6 +105,7 @@ pub fn mail(ctx: Ctx, action: MailAction) {
         MailAction::NotSpam => ctx.not_spam(),
         MailAction::Spam => ctx.do_to_targets(|_| Action::Spam),
         MailAction::DeleteAllSpam => ctx.delete_all_spam(ctx.source.get_untracked()),
+        MailAction::EmptyTrash => ctx.empty_trash(ctx.source.get_untracked()),
         MailAction::FolderMenu => ctx.menu_of_source(),
         MailAction::Select => { ctx.pick(ctx.row_at.get_untracked(), false); step(ctx, 1); }
         MailAction::SelectAll => ctx.pick_all(),

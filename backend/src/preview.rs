@@ -8,8 +8,10 @@ use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
+use mince_core::images::is_image;
 use mince_core::preview::Preview;
 use std::io::Cursor;
+use std::path::Path;
 use std::time::Duration;
 
 /// The longest side of what is drawn, in pixels.
@@ -30,6 +32,13 @@ pub fn draw(kind: Preview, content: Vec<u8>) -> Result<DynamicImage> {
     })?;
     // Too long, or stopped by a broken file: nothing comes
     drawn.recv_timeout(PATIENCE).ok().flatten().ok_or(Error::Config("no_preview"))
+}
+
+/// The image of the file `path` of the user's, `side` at most, for the mail that shows it.
+pub fn file(path: &Path, side: u32) -> Result<DynamicImage> {
+    if !is_image(&path.to_string_lossy()) { return Err(Error::Config("no_preview")); }
+    let picture = draw(Preview::Image, std::fs::read(path)?)?;
+    Ok(if picture.width().max(picture.height()) > side { picture.thumbnail(side, side) } else { picture })
 }
 
 /// `picture` as a PNG in a `data:` address, for the window.
@@ -80,6 +89,20 @@ mod tests {
         let large = draw(Preview::Image, picture(2400, 600)).unwrap();
         assert_eq!((large.width(), large.height()), (1200, 300));
         assert!(address(&small).unwrap().starts_with("data:image/png;base64,iVBOR"));
+    }
+
+    #[test]
+    fn an_image_of_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, picture(900, 300)).unwrap();
+        let size = |side| file(&path, side).map(|p| (p.width(), p.height()));
+        assert_eq!((size(300), size(2000)), (Ok((300, 100)), Ok((900, 300))));
+        std::fs::write(&path, "x").unwrap();
+        assert_eq!(size(300), Err(Error::Config("no_preview")));
+        assert!(matches!(file(&dir.path().join("gone.png"), 300), Err(Error::Storage(_))));
+        // Only images are read
+        assert_eq!(file(&dir.path().join("a.txt"), 300).err(), Some(Error::Config("no_preview")));
     }
 
     #[test]

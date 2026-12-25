@@ -28,7 +28,8 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
     if let Some(it) = &cards.form {
         let title = if it.id.is_none() { "action_new_contact" } else { "action_edit_contact" };
         let fields = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), it.fields.shown(i))).collect::<Vec<_>>();
-        form(f, app, &app.t(title), &fields, it.fields.at, &app.t("form_help"), vec![]);
+        let at = form(f, app, &app.t(title), &fields, it.fields.at, &app.t("form_help"), vec![]);
+        if it.names.is_shown(it.fields.at) { it.names.draw(f, at, screen); }
     }
 }
 
@@ -62,10 +63,12 @@ fn card<'a>(app: &App, c: &'a Contact) -> Vec<Line<'a>> {
     if !c.organization.is_empty() && c.organization != c.shown() { lines.push(Line::raw(c.organization.as_str())); }
     lines.push(Line::raw(""));
     let name = |key: &str, l: &Labeled| if l.kind.is_empty() { app.t(key) } else { format!("{} ({})", app.t(key), kind_text(&l.kind).map_or(l.kind.clone(), |k| app.t(k))) };
-    for (key, all) in [("contact_email", &c.emails), ("contact_phone", &c.phones), ("contact_address", &c.addresses)] {
+    for (key, all) in [("contact_email", &c.emails), ("contact_phone", &c.phones), ("contact_website", &c.websites), ("contact_address", &c.addresses)] {
         for l in all { lines.push(Line::from(vec![Span::styled(format!("{}: ", name(key, l)), DIM), Span::raw(l.value.replace('\n', ", "))])); }
     }
-    if !c.birthday.is_empty() { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t("contact_birthday")), DIM), Span::raw(c.birthday.as_str())])); }
+    for (key, value) in [("contact_nickname", &c.nickname), ("contact_job", &c.job), ("contact_birthday", &c.birthday)] {
+        if !value.is_empty() { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t(key)), DIM), Span::raw(value.as_str())])); }
+    }
     if !c.labels.is_empty() { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t("contact_labels")), DIM), Span::raw(c.labels.join(", "))])); }
     if let [_, _, ..] = app.cards.data.books.as_slice() && let Some(b) = app.cards.data.books.iter().find(|b| b.url == c.id.book) { lines.push(Line::from(vec![Span::styled(format!("{}: ", app.t("contact_book")), DIM), Span::raw(b.name.clone())])); }
     if !c.note.is_empty() { lines.push(Line::raw("")); lines.extend(c.note.lines().map(Line::raw)); }

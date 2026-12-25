@@ -132,7 +132,7 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
     };
     let title = if part == Part::Mails && !app.picked.is_empty() { format!("{title} · {}", app.texts.with("selected_count", &[("count", &app.picked.len().to_string())])) } else { title };
     let mut b = block(title, focused);
-    if part == Part::Mails && app.lines() > 0 && app.in_spam() { b = b.title_bottom(format!(" {} ", app.with_shortcut("delete_all_spam"))); }
+    if part == Part::Mails && app.lines() > 0 && let Some(a) = app.emptied_by() { b = b.title_bottom(format!(" {} ", app.with_shortcut(a.id()))); }
     let inside = b.inner(area);
     f.render_widget(b, area);
     if let Some(focus) = focus { app.areas.push((inside, focus)); }
@@ -313,6 +313,7 @@ fn clean(text: &str) -> String { text.replace('\t', "    ").chars().filter(|c| *
 pub fn compose_head(c: &Compose) -> usize { if c.config.is_some() { 0 } else { c.rows().len() + c.draft.attachments.len() + 2 } }
 
 fn compose(f: &mut Frame, app: &mut App, area: Rect) {
+    app.draw_pictures();
     let focused = app.focus == Focus::Compose;
     let (texts, popup) = (&app.texts, app.popup.is_some());
     let Some(c) = &mut app.compose else { return };
@@ -342,8 +343,11 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     let width = (text.width as usize).saturating_sub(gutter + 1);
     c.height = text.height as usize;
     c.editor.follow_cursor(c.height, width);
-    let marks = Marks { found: c.editor.matches(), current: c.editor.search.as_ref().and_then(|s| s.current), region: c.editor.vi_selected().or(c.editor.region()), caret: None };
     let shown = c.editor.lines_shown();
+    let pictures = c.editor.pictures(&c.draft.attachments).into_iter().zip(&shown).filter(|(_, (hidden, _))| !hidden);
+    c.pictures.lie(pictures.map(|(all, _)| all.into_iter().map(|i| c.draft.attachments[i].clone()).collect()).collect());
+    c.editor.top = c.pictures.top(c.editor.top, c.editor.row(), c.height);
+    let marks = Marks { found: c.editor.matches(), current: c.editor.search.as_ref().and_then(|s| s.current), region: c.editor.vi_selected().or(c.editor.region()), caret: None };
     let body: Vec<Line> = coloured(c.editor.runs(&marks)).into_iter().zip(&shown).enumerate().filter(|(_, (_, (hidden, _)))| !hidden).skip(c.editor.top).take(c.height)
         .map(|(n, (line, (_, folded)))| {
             let mut line = shift(line, c.editor.left);
@@ -351,9 +355,15 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
             if gutter > 0 { line.spans.insert(0, Span::styled(format!("{:>1$} ", n + 1, gutter - 1), DIM)); }
             line
         }).collect();
-    f.render_widget(Paragraph::new(body), text);
+    for (row, line) in (c.editor.top..).zip(body) {
+        let y = c.pictures.below(c.editor.top, row);
+        if y >= c.height { break; }
+        let here = Rect { y: text.y + y as u16, height: text.height - y as u16, ..text };
+        f.render_widget(line, Rect { height: 1, ..here });
+        c.pictures.draw(f, row, here, texts.get("no_preview"), DIM);
+    }
     if has_keys && c.field.is_none() {
-        f.set_cursor_position(Position::new(text.x + (gutter + c.editor.screen_col() - c.editor.left) as u16, text.y + (c.editor.row() - c.editor.top) as u16));
+        f.set_cursor_position(Position::new(text.x + (gutter + c.editor.screen_col() - c.editor.left) as u16, text.y + c.pictures.below(c.editor.top, c.editor.row()) as u16));
     }
     if has_keys { c.draw_names(f, inside); }
     app.areas.push((inside, Focus::Compose));

@@ -3,8 +3,9 @@
 // shortcut: vCard 2.1 (quoted-printable) is read as it is written, to be decoded if a server still sends it
 
 pub mod csv;
+mod place;
 
-use crate::contact::{pieces, Contact, ContactId, Labeled, Typed};
+use crate::contact::{label_field, pieces, Contact, ContactId, Labeled, Typed};
 
 /// A property: `item1.TEL;TYPE=home:+33…`
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +121,7 @@ pub fn read(id: ContactId, card: &str) -> Option<Contact> {
         let l = unescape(&l).trim().to_string();
         if !l.is_empty() && !labels.contains(&l) { labels.push(l); }
     }
-    Some(Contact { id, name, first, last, organization, emails: labeled("EMAIL", emails), phones: labeled("TEL", several), addresses: labeled("ADR", address), birthday: text("BDAY"), note: text("NOTE"), labels })
+    Some(Contact { id, name, first, last, organization, emails: labeled("EMAIL", emails), phones: labeled("TEL", several), addresses: labeled("ADR", address), birthday: first_of("BDAY").map(place::born).unwrap_or_default(), nickname: text("NICKNAME"), job: text("TITLE"), websites: labeled("URL", |l| vec![l.shown()]), places: all.iter().filter(|l| l.name == "ADR").map(place::read).collect(), note: text("NOTE"), labels })
 }
 
 /// A new card.
@@ -139,6 +140,13 @@ pub fn edit(card: &str, typed: &Typed) -> String {
     let before = Typed::of(&was);
     if typed.emails != before.emails { set_all(&mut all, "EMAIL", &pieces(&typed.emails)); }
     if typed.phones != before.phones { set_all(&mut all, "TEL", &pieces(&typed.phones)); }
+    if typed.websites != before.websites { set_all(&mut all, "URL", &pieces(&typed.websites)); }
+    if typed.nickname.trim() != was.nickname { set(&mut all, "NICKNAME", escape(&typed.nickname)); }
+    if typed.job.trim() != was.job { set(&mut all, "TITLE", escape(&typed.job)); }
+    if typed.birthday != before.birthday { place::set_born(&mut all, &typed.birthday); }
+    place::edit(&mut all, &typed.places);
+    let labels = label_field::labels(&typed.labels);
+    if labels != was.labels { set_labels(&mut all, &labels); }
     if note != was.note { set(&mut all, "NOTE", escape(&note)); }
     // The name shown follows the names, and what stands for them when there are none
     if named || (first.is_empty() && last.is_empty()) || was.name.is_empty() {
@@ -164,6 +172,13 @@ fn set(all: &mut Vec<Line>, name: &str, value: String) {
     }
 }
 
+/// The labels, all in the first property that has some.
+fn set_labels(all: &mut Vec<Line>, labels: &[String]) {
+    let mut first = true;
+    all.retain(|l| l.name != "CATEGORIES" || std::mem::take(&mut first));
+    set(all, "CATEGORIES", labels.iter().map(|l| escape(l)).collect::<Vec<_>>().join(","));
+}
+
 /// The first parts of the property `name` changed, the others kept.
 fn set_parts(all: &mut Vec<Line>, name: &str, values: &[&String]) {
     let mut now = all.iter().find(|l| l.name == name).map(|l| parts(&l.value)).unwrap_or_default();
@@ -173,6 +188,9 @@ fn set_parts(all: &mut Vec<Line>, name: &str, values: &[&String]) {
     let empty = name != "N" && now.iter().all(String::is_empty);
     set(all, name, if empty { String::new() } else { now.join(";") });
 }
+
+/// The properties without a name taken out, with the names the user gave to them, by their groups.
+fn forget(all: &mut Vec<Line>, gone: &[String]) { all.retain(|l| !l.name.is_empty() && !(l.name.starts_with("X-AB") && !l.group.is_empty() && gone.contains(&l.group))); }
 
 /// The properties `name` are `values`: those known keep their line, one corrected keeps its kind.
 fn set_all(all: &mut Vec<Line>, name: &str, values: &[String]) {
@@ -186,8 +204,7 @@ fn set_all(all: &mut Vec<Line>, name: &str, values: &[String]) {
             None => { gone.push(l.group.clone()); l.name.clear(); }
         }
     }
-    // With the names the user gave to those gone
-    all.retain(|l| !l.name.is_empty() && !(l.name.starts_with("X-AB") && !l.group.is_empty() && gone.contains(&l.group)));
+    forget(all, &gone);
     for v in new { insert(all, Line::new(name, escape(&v))); }
 }
 
@@ -222,6 +239,12 @@ ADR;TYPE=home:;;1 rue\\nHaute;Lyon;;69001;France\r\nBDAY:1980-02-03\r\nNOTE:Deux
         assert!(card(CARD).labels.is_empty());
         // They stay on the server when something else changes
         assert_eq!(card(&edit(&c, &Typed { first: "Zoé".into(), ..Typed::of(&card(&c)) })).labels, card(&c).labels);
+        // Changed, in one line, a comma in one of them kept
+        let after = edit(&c, &Typed { labels: "Vélo\\, club, Équipe".into(), ..Typed::of(&card(&c)) });
+        assert_eq!(card(&after).labels, ["Vélo, club", "Équipe"]);
+        assert_eq!(lines(&after).len(), lines(&c).len() - 1);
+        assert_eq!(lines(&edit(&after, &Typed { labels: " ".into(), ..Typed::of(&card(&after)) })), lines(&CARD.replace("X-OTHER:keep\r\n", "")));
+        assert_eq!(card(&new("u", &Typed { first: "Zoé".into(), labels: "Amis".into(), ..Typed::default() })).labels, ["Amis"]);
     }
 
     #[test]

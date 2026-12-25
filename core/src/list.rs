@@ -1,5 +1,6 @@
 //! The lines of the list of the mails: a conversation is one line, unfolded on demand.
 
+use crate::keybindings::MailAction;
 use crate::account::Account;
 use crate::mail::{Envelope, Folder, FolderKind, MailId};
 use crate::threads::{flat, group};
@@ -77,8 +78,18 @@ pub fn tag_choices(folders: &[Folder], mails: &[Envelope]) -> Vec<(String, bool)
 }
 
 /// Whether `source` is a folder of spam.
-pub fn is_junk(folders: &[Folder], source: &Source) -> bool {
-    matches!(source, Source::Folder { account, name } if folders.iter().any(|f| f.kind == FolderKind::Junk && f.account == *account && f.name == *name))
+pub fn is_junk(folders: &[Folder], source: &Source) -> bool { is_a(FolderKind::Junk, folders, source) }
+
+/// Whether `source` is the trash of an account.
+pub fn is_trash(folders: &[Folder], source: &Source) -> bool { is_a(FolderKind::Trash, folders, source) }
+
+fn is_a(kind: FolderKind, folders: &[Folder], source: &Source) -> bool {
+    matches!(source, Source::Folder { account, name } if folders.iter().any(|f| f.kind == kind && f.account == *account && f.name == *name))
+}
+
+/// What deletes all that the folder `source` holds, when it is the spam or the trash.
+pub fn emptied_by(folders: &[Folder], source: &Source) -> Option<MailAction> {
+    if is_junk(folders, source) { Some(MailAction::DeleteAllSpam) } else { is_trash(folders, source).then_some(MailAction::EmptyTrash) }
 }
 
 /// Whether all these mails are in the spam.
@@ -164,6 +175,9 @@ mod tests {
         assert_eq!((on(0, &[at(1, "Spam")]), on(0, &[at(1, "Bills")])), (Some((1, Action::NotSpam)), Some((1, Action::Move("INBOX".into())))));
         assert_eq!((dropped(&folders, &folder("other", "Bills"), &inbox), on(4, &[])), (None, None));
         assert!(in_trash(&folders, &[at(2, "INBOX").id, at(1, "Trash").id]) && !in_trash(&folders, &[at(1, "INBOX").id]));
+        let by = |name: &str| emptied_by(&folders, &crate::wire::Source::Folder { account: account.clone(), name: name.into() });
+        assert_eq!(["Spam", "Trash", "INBOX", "Gone"].map(by), [Some(MailAction::DeleteAllSpam), Some(MailAction::EmptyTrash), None, None]);
+        assert_eq!(emptied_by(&folders, &crate::wire::Source::Inboxes), None);
         let elsewhere = MailId { account: "other".into(), ..envelope(3).id };
         assert!(of_one_account(&[]) && of_one_account(&[at(1, "INBOX").id, at(2, "Bills").id]) && !of_one_account(&[at(1, "INBOX").id, elsewhere]));
         let (source, mine) = (crate::wire::Source::Folder { account: "f".into(), name: "x".into() }, [Account { name: "first".into(), ..Account::default() }]);

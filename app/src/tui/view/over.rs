@@ -89,17 +89,20 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
 }
 
 /// Lines to fill, with the cursor on `at`; what went wrong, else `help`, under them.
-pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], at: usize, help: &str, more: Vec<Line>) {
+pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], at: usize, help: &str, more: Vec<Line>) -> (u16, u16) {
     let said = if app.status.1 { Line::styled(app.status.0.clone(), ERROR) } else { Line::styled(help.to_string(), DIM) };
     let said: Vec<Line> = std::iter::once(said).chain(more).collect();
     let help = said.iter().map(|l| l.width().div_ceil(76) as u16).sum::<u16>();
     let inside = open(f, title, 84, fields.len() as u16 + 3 + help);
     let wide = fields.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0) + 2;
-    let [lines, below] = Layout::vertical([Constraint::Length(fields.len() as u16 + 1), Constraint::Min(0)]).areas(inside);
-    for (i, ((name, input), row)) in fields.iter().zip(lines.rows()).enumerate() {
+    let [lines, below] = Layout::vertical([Constraint::Min(4), Constraint::Length(help)]).areas(inside);
+    // On a small screen, those around the cursor
+    let top = (at + 1).saturating_sub(usize::from(lines.height.saturating_sub(1).max(1)));
+    for ((i, (name, input)), row) in fields.iter().enumerate().skip(top).zip(lines.rows()) {
         input::draw(f, row, Span::styled(format!("{name:<wide$}"), if i == at { BOLD } else { DIM }), input, i == at);
     }
     f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), below);
+    (lines.x + wide as u16, lines.y + (at - top) as u16)
 }
 
 /// The keys of the forms of the servers, then what the servers tried said.

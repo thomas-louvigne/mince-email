@@ -4,7 +4,6 @@
 use super::popup::{Ask, Choice, Command, New, Popup};
 use super::state::{App, Entry, Focus, Source};
 use mince_core::folders::{parents, renamed};
-use mince_core::keybindings::MailAction;
 use mince_core::line::menu;
 use mince_core::list::{behind, in_junk};
 use mince_core::mail::{Folder, MailId, FolderKind};
@@ -67,7 +66,17 @@ impl App {
         let (account, folder) = match self.entries.get(at) { Some(Entry::Folder(f)) => (f.account.clone(), Some(f.clone())), Some(Entry::Account(name)) => (name.clone(), None), _ => return };
         let mut items = vec![(self.t("menu_new"), Command::Ask(Ask::Folder(account.clone(), None), String::new()))];
         let title = folder.as_ref().map_or(account.clone(), |f| f.label.clone());
-        if let Some(f) = folder.as_ref().filter(|f| f.kind == FolderKind::Junk) { items.push((self.t("action_delete_all_spam"), Command::DeleteAllSpam(Source::Folder { account: f.account.clone(), name: f.name.clone() }))); }
+        if let Some(f) = &folder {
+            let source = Source::Folder { account: f.account.clone(), name: f.name.clone() };
+            match f.kind {
+                FolderKind::Junk => items.push((self.t("action_delete_all_spam"), Command::DeleteAllSpam(source))),
+                FolderKind::Trash => items.push((self.t("action_empty_trash"), Command::EmptyTrash(source))),
+                _ => {}
+            }
+            let mark = |key: &str, read: bool| (self.t(key), Command::MarkAll(f.account.clone(), f.name.clone(), read));
+            if f.unread > 0 { items.push(mark("menu_all_read", true)); }
+            items.push(mark("menu_all_unread", false));
+        }
         if let Some(f) = folder && let Some(tag) = f.tag().map(String::from) {
             let own = self.name_alone(&f);
             let colors = std::iter::once(None).chain(COLORS.map(Some)).map(|c| (self.t(&format!("tag_color_{}", c.unwrap_or("none"))), Command::Color(tag.clone(), c))).collect();
@@ -86,8 +95,8 @@ impl App {
         let line: Vec<MailId> = behind(&self.mails, &self.rows, at..=at).into_iter().map(|i| self.mails[i].id.clone()).collect();
         if !line.iter().any(|i| self.picked.contains(i)) { self.picked.clear(); }
         let (folders, mails): (Vec<Folder>, _) = (self.folders().cloned().collect(), self.targets());
-        let all = self.in_spam().then_some(MailAction::DeleteAllSpam);
-        let items = menu(in_junk(&folders, &mails)).into_iter().chain(all).map(|a| (self.with_shortcut(a.id()), Command::Mail(a))).collect();
+        let all = self.emptied_by();
+        let items = menu(in_junk(&folders, &mails), &mails).into_iter().chain(all).map(|a| (self.with_shortcut(a.id()), Command::Mail(a))).collect();
         let title = match mails.as_slice() { [one] => one.subject.clone(), m => self.texts.with("mails_count", &[("count", &m.len().to_string())]) };
         self.popup = Some(Popup::Choose(Choice::new(&title, items)));
     }

@@ -8,9 +8,8 @@ use crate::state::{Ctx, Focus, Listing};
 use crate::{actions, frames};
 use leptos::prelude::*;
 use mince_core::account::mailboxes;
-use mince_core::keybindings::MailAction;
 use mince_core::line::{needs_names, nothing, spoken, tags_shown};
-use mince_core::list::{is_junk, Row};
+use mince_core::list::{emptied_by, Row};
 use mince_core::mail::{Envelope, Folder, FolderKind, MailId};
 use mince_core::wire::Source;
 
@@ -128,7 +127,7 @@ pub fn Mails() -> impl IntoView {
     let map = move || tracks.get().into_iter().map(|(a, x)| view! { <i class="track" style=format!("left: {x}px; {}", color(ctx, &a))></i> }).collect_view();
     let edge = move || tracks.with(|t| t.last().map_or(20.0, |(_, x)| x + 22.0));
     view! {
-        <Show when=move || ctx.picked.with(|p| p.is_empty()) fallback=Selection><Accounts/><AllSpam/></Show>
+        <Show when=move || ctx.picked.with(|p| p.is_empty()) fallback=Selection><Accounts/><Empties/></Show>
         <div class="mails" class:wide=wide role="listbox" aria-multiselectable="true" tabindex="0" node_ref=node data-focus="mails" style=move || format!("--edge: {}px", edge()) aria-label=move || ctx.t("frame_mails") aria-activedescendant=move || format!("mail-{}", ctx.row_at.get())
             on:scroll=move |_| measure() on:focus=move |_| ctx.focus.set(Focus::Mails)>
             <div class="map" style=move || format!("height: {}px", total() as f64 * tall())>{map}{lines}</div>
@@ -150,15 +149,15 @@ fn Nothing() -> impl IntoView {
     }
 }
 
-/// In the spam folder, the button that empties it.
+/// In the spam or the trash, the button that empties it.
 #[component]
-fn AllSpam() -> impl IntoView {
+fn Empties() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
-    let here = Memo::new(move |_| ctx.mails.with(|m| !m.is_empty()) && ctx.folders.with(|f| ctx.source.with(|s| is_junk(f, s))));
+    let by = Memo::new(move |_| ctx.folders.with(|f| ctx.source.with(|s| emptied_by(f, s))).filter(|_| ctx.mails.with(|m| !m.is_empty())));
     view! {
-        <Show when=move || here.get()>
-            <div class="pills at-end"><button title=move || ctx.shortcut("delete_all_spam") on:click=move |_| actions::mail(ctx, MailAction::DeleteAllSpam)>{icon("delete_mail")}<span>{move || ctx.t("action_delete_all_spam")}</span></button></div>
-        </Show>
+        {move || by.get().map(|a| view! {
+            <div class="pills at-end"><button title=move || ctx.shortcut(a.id()) on:click=move |_| actions::mail(ctx, a)>{icon(a.id())}<span>{move || ctx.t(&format!("action_{}", a.id()))}</span></button></div>
+        })}
     }
 }
 

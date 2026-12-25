@@ -157,6 +157,26 @@ fn contacts_of_a_server() {
 }
 
 #[test]
+fn a_folder_marked_read() {
+    let b = bench();
+    b.engine.sync_all();
+    let mark = |read: bool| b.ask::<(usize, bool)>("mark_all", Args::new().with("account", "work").with("name", "INBOX").with("read", read)).unwrap();
+    mark(true);
+    assert_eq!(mark(true), (0, false));
+    assert!(mark(false).0 > 0);
+}
+
+#[test]
+fn an_image_put_in_the_mail_is_drawn() {
+    let b = bench();
+    let path = b.engine.paths.config.join("a.png");
+    std::fs::write(&path, mince_backend::testing::picture(1600, 400)).unwrap();
+    let (address, width, height): (String, u32, u32) = b.ask("preview_file", Args::new().with("path", &path)).unwrap();
+    assert_eq!((address.starts_with("data:image/png"), width, height), (true, 800, 200));
+    assert_eq!(b.ask::<(String, u32, u32)>("preview_file", Args::new().with("path", b.engine.paths.config.join("settings.yaml"))).unwrap_err()["key"], "no_preview");
+}
+
+#[test]
 fn a_file_of_the_configuration_changed_as_text() {
     let b = bench();
     let (name, was): (String, String) = b.ask("edit_file", Args::new().with("which", "Settings")).unwrap();

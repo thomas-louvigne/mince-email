@@ -57,6 +57,7 @@ ordinateur ; le mot de passe y est à retaper, dans les réglages du compte.
 | ~Maj+F10~         | menu du dossier : nouveau, renommer, supprimer |
 | ~Maj+J~ ~!~       | spam, pas un spam                             |
 | ~r~ ~s~           | lu ou non lu, étoile                          |
+| ~Maj+R~ ~Maj+U~   | marquer comme lu, comme non lu                |
 | ~x~ ~Ctrl+A~      | sélectionner ce mail, ou tous                 |
 | ~Ctrl+Z~          | annuler                                       |
 | ~Ctrl+S~          | le garder en fichier org-mode ou Markdown     |
@@ -107,6 +108,9 @@ côté ; seuls les boutons au-dessus de ce mail ne portent que sur lui. Sans sé
 l'action porte sur le mail du curseur. Une conversation repliée
 compte pour tous ses mails de la liste.
 
+Un clic droit marque comme lus ou non lus les mails sélectionnés, ou ceux d'un dossier ou d'un tag
+entier : le message qui le dit l'annule.
+
 Les mails se glissent aussi vers un dossier à la souris, dans la fenêtre et dans le
 terminal : tous ceux sélectionnés, ou celui sous la souris. Les dossiers qui ne peuvent pas
 les prendre sont estompés, et ~Échap~ lâche tout. Sur la corbeille ils sont supprimés, sur
@@ -114,6 +118,9 @@ l'archive archivés.
 
 Dans les indésirables, le bouton au-dessus de la liste les supprime tous ; ~Maj+Suppr~ aussi,
 ou un clic droit sur le dossier. Les mails vont à la corbeille, et le message qui le dit l'annule.
+
+Dans la corbeille, /Vider la corbeille/ est aux mêmes endroits, et sur ~Ctrl+Maj+Suppr~. Les mails
+sont supprimés définitivement : c'est demandé avant, avec leur nombre.
 
 Un mail des indésirables revient dans la boîte de réception avec ~!~ ou le bouton au-dessus
 de son texte, et il est marqué comme n'étant pas un spam pour le serveur (=$NotJunk=).
@@ -175,7 +182,7 @@ plusieurs lignes vides de suite n'en font qu'une dans le HTML.
 
 Seul /À/ s'affiche au début : le bouton à côté, ou ~Ctrl+Maj+B~, ajoute Cc et Cci. La barre
 au-dessus du texte met en gras, en italique, en liste, en citation ou en lien, et insère une
-image (~Ctrl+Alt+I~), envoyée dans le mail.
+image (~Ctrl+Alt+I~), envoyée dans le mail et affichée sous sa ligne pendant que tu écris.
 
 Les contacts dont le nom ou l'adresse correspond sont proposés pendant que tu écris un
 destinataire : les flèches en choisissent un, ~Entrée~ ou ~Tab~ le prend, ~Échap~ les cache.
@@ -230,7 +237,14 @@ nom, adresse, et le numéro de téléphone de la signature s'il y en a un. Ceux 
 adresses des programmes (=no-reply=…) sont laissés de côté. Un contact supprimé revient à son prochain mail.
 
 Classés par libellé, les contacts sont sous le nom de chacun de leurs libellés, avec leur nombre :
-~Entrée~ ou un clic l'ouvre. Les libellés viennent du serveur ou de l'import, et ne se modifient pas ici.
+~Entrée~ ou un clic l'ouvre. Les libellés se modifient avec le contact (~e~), séparés par des
+virgules : ceux qui existent sont proposés sous le champ, les flèches puis ~Entrée~ en prennent un, et
+un libellé qui n'existe pas encore est créé.
+
+La fiche d'un contact contient ses noms, son surnom, son organisation, sa fonction, ses adresses mail,
+ses téléphones, ses sites web, son anniversaire, ses libellés, ses adresses postales et une note. Une
+adresse vidée est retirée ; un bouton en ajoute une, et dans le terminal, c'est l'adresse vide après les
+autres. Le type d'une adresse ou d'un téléphone (domicile, travail…) reste comme il était.
 
 L'import lit les fichiers CSV de Google, d'Outlook et d'autres programmes. Les contacts s'ajoutent à
 un carnet, ou remplacent les siens : ceux-ci sont d'abord enregistrés dans un fichier =.vcf=, dans le

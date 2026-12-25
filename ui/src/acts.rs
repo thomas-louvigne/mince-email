@@ -8,7 +8,8 @@ use crate::popup::{Command, Popup};
 use crate::state::{Answer, Ctx, Focus, Status};
 use leptos::prelude::*;
 use mince_core::keybindings::MailAction;
-use mince_core::list::{after, apply, behind, in_junk, in_trash, is_junk, of_one_account};
+use mince_core::line::marked;
+use mince_core::list::{after, apply, behind, in_junk, in_trash, is_junk, is_trash, of_one_account};
 use mince_core::mail::{Envelope, MailId};
 use mince_core::wire::{Action, Source, Undone};
 use mince_core::Frame;
@@ -140,12 +141,41 @@ impl Ctx {
     pub fn delete_all_spam(self, source: Source) {
         if !self.folders.with_untracked(|f| is_junk(f, &source)) { return self.fail_with("error_open_spam", ""); }
         self.run(async move {
-            let mails: Vec<Envelope> = ask("mails", json!({ "source": source })).await?;
-            // Not one just said not to be a spam
-            let ids: Vec<MailId> = ids(&mails).into_iter().filter(|id| !self.leaving(id)).collect();
+            let ids = self.all_of(source).await?;
             if ids.is_empty() { self.say(self.t("no_spam")); } else { self.act(ids, Action::Delete); }
             Ok(())
         });
+    }
+
+    /// Every mail of the trash `source` deleted for good, once asked.
+    pub fn empty_trash(self, source: Source) {
+        if !self.folders.with_untracked(|f| is_trash(f, &source)) { return self.fail_with("error_open_trash", ""); }
+        self.run(async move {
+            let ids = self.all_of(source).await?;
+            if ids.is_empty() { self.say(self.t("trash_is_empty")); return Ok(()); }
+            let text = self.with_values(if ids.len() == 1 { "trash_empty_one" } else { "trash_empty_many" }, &[("count", &ids.len().to_string())]);
+            self.popup.set(Some(Popup::Confirm(text, Command::Act(ids, Action::Delete))));
+            Ok(())
+        });
+    }
+
+    /// Every mail of a folder marked read, or not.
+    pub fn mark_all(self, account: String, name: String, read: bool) {
+        self.say(self.t("marking"));
+        self.run(async move {
+            let done = ask::<(usize, bool)>("mark_all", json!({ "account": account, "name": name, "read": read })).await;
+            let shown = self.refresh().await;
+            let (count, undoable) = done?;
+            let text = self.with_values(&marked(read, count), &[("count", &count.to_string())]);
+            if undoable { self.say_undoable(text, STAY); } else { self.say(text); }
+            shown
+        });
+    }
+
+    /// The mails of the folder `source`, but those just taken out of it.
+    async fn all_of(self, source: Source) -> Answer<Vec<MailId>> {
+        let mails: Vec<Envelope> = ask("mails", json!({ "source": source })).await?;
+        Ok(ids(&mails).into_iter().filter(|id| !self.leaving(id)).collect())
     }
 
     pub fn choose_folder(self) {

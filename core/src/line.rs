@@ -52,9 +52,19 @@ pub fn titled(name: &str, account: &str, accounts: &[Account]) -> String {
     if mailboxes(accounts).count() > 1 { format!("{name} · {account}") } else { name.into() }
 }
 
-/// What the menu of a mail offers.
-pub fn menu(in_junk: bool) -> [MailAction; 6] {
-    [MailAction::Reply, MailAction::Archive, MailAction::Move, MailAction::Tag, if in_junk { MailAction::NotSpam } else { MailAction::Spam }, MailAction::Delete]
+/// The key of the text that says `count` mails of a folder are marked `read`, or not.
+pub fn marked(read: bool, count: usize) -> String {
+    format!("marked_{}_{}", if read { "read" } else { "unread" }, match count { 0 => "none", 1 => "one", _ => "many" })
+}
+
+/// What the menu of `mails` offers: to mark them read, unread, or both when some are and others not.
+pub fn menu(in_junk: bool, mails: &[Envelope]) -> Vec<MailAction> {
+    let some = |seen: bool| mails.iter().any(|e| e.flags.seen == seen);
+    [
+        Some(MailAction::Reply), Some(MailAction::Archive), Some(MailAction::Move), Some(MailAction::Tag),
+        some(false).then_some(MailAction::MarkRead), some(true).then_some(MailAction::MarkUnread),
+        Some(if in_junk { MailAction::NotSpam } else { MailAction::Spam }), Some(MailAction::Delete),
+    ].into_iter().flatten().collect()
 }
 
 /// The first line that stands for one of the mails `ids`, a folded conversation included.
@@ -122,7 +132,14 @@ mod tests {
 
     #[test]
     fn the_menu_sorts() {
-        assert!(menu(false).contains(&MailAction::Archive) && menu(false).contains(&MailAction::Spam) && !menu(true).contains(&MailAction::Spam));
+        for (read, n) in [(true, 0), (true, 1), (false, 2), (false, 0)] { let key = marked(read, n); assert_ne!(Texts::default().get(&key), key); }
+        assert!(menu(false, &[]).contains(&MailAction::Archive) && menu(false, &[]).contains(&MailAction::Spam) && !menu(true, &[]).contains(&MailAction::Spam));
+        let mut mails = [envelope(1), envelope(2)];
+        let marks = |m: &[Envelope]| menu(false, m).into_iter().filter(|a| matches!(a, MailAction::MarkRead | MailAction::MarkUnread)).collect::<Vec<_>>();
+        for e in &mut mails { e.flags.seen = true; }
+        assert_eq!(marks(&mails), [MailAction::MarkUnread]);
+        mails[0].flags.seen = false;
+        assert_eq!((marks(&mails), marks(&mails[..1])), (vec![MailAction::MarkRead, MailAction::MarkUnread], vec![MailAction::MarkRead]));
     }
 
     #[test]

@@ -35,5 +35,9 @@
 .card-shown form h2 { margin: .6em 0 .8em; font-size: 1.45em; font-weight: 800; }
 .card-shown .option > :is(input, select, textarea) { flex: 0 1 22em; min-width: 0; padding: .5em .7em; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); }
 .card-shown textarea { font: inherit; color: inherit; resize: vertical; }
+.card-shown .place { margin-top: 1em; }
+.card-shown .add-place { margin: .8em 0; }
+/* Under the field, which is at the end of the line */
+.card-shown .names { left: auto; right: 0; width: min(22em, 100%); }
 .card-shown form > .danger { margin-top: 1.4em; }
 .import .toolbar { margin: 1.4em 0 .8em; }

@@ -32,6 +32,9 @@
 .pointed .edit-layer { pointer-events: none; }
 .layers:focus-within .caret::before { content: ""; position: absolute; width: 2px; height: 1.35em; margin: .12em 0 0 -1px; background: var(--accent2); animation: caret 1.1s step-end infinite; }
 @keyframes caret { 60% { opacity: 0; } }
+/* An image of the mail, under its line */
+.shown-image { display: block; max-width: 100%; margin: .3em 0 .6em; background: center / contain no-repeat; border-radius: 6px; }
+.shown-image[data-said]::after { content: attr(data-said); font-size: .85em; color: var(--fg-dim); }
 .numbers .hl-layer, .numbers .edit-layer { padding-left: 4em; }
 .ln { position: relative; }
 .numbers .ln::before { content: attr(data-n); position: absolute; left: -3.6em; width: 2.6em; text-align: right; color: var(--fg-dim); }

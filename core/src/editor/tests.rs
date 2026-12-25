@@ -259,3 +259,17 @@ fn images_put_and_dropped() {
     assert_eq!(e.text(), "é  z");
     assert!(e.action("bullet_list", 10) && e.text() == "- é  z");
 }
+
+#[test]
+fn pictures_of_the_files_joined_only() {
+    let files = ["/a/b c.png", "/a/notes.txt", "/a/d.jpg"].map(String::from);
+    for format in Format::ALL {
+        let mut e = Editor::new(format, "x\n");
+        e.cursor = 2;
+        e.put_image("/a/b c.png");
+        e.put_image("/a/d.jpg");
+        e.put_image("/home/secret.png");
+        e.put_image("/a/notes.txt");
+        assert_eq!(e.pictures(&files), [vec![], vec![0, 2]], "{format:?}");
+    }
+}

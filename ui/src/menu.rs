@@ -6,9 +6,9 @@ use crate::popup::{AskFor, Command, Popup};
 use crate::state::{Answer, Ctx, Focus};
 use leptos::prelude::*;
 use mince_core::folders::{own_name, renamed};
-use mince_core::keybindings::{MailAction, Place};
+use mince_core::keybindings::Place;
 use mince_core::line::menu;
-use mince_core::list::{in_junk, is_junk};
+use mince_core::list::{emptied_by, in_junk};
 use mince_core::mail::{short, Folder, FolderKind};
 use mince_core::tags::{color, COLORS};
 use mince_core::wire::Source;
@@ -46,7 +46,15 @@ impl Ctx {
         let mut lines = vec![("new_folder", self.t("menu_new"), asked(None))];
         self.folders.with_untracked(|all| {
             let Some(f) = all.iter().find(|f| f.account == account && Some(f.name.as_str()) == name) else { return };
-            if f.kind == FolderKind::Junk { lines.push(("delete_mail", self.t("action_delete_all_spam"), Command::DeleteAllSpam(Source::Folder { account: f.account.clone(), name: f.name.clone() }))); }
+            let source = Source::Folder { account: f.account.clone(), name: f.name.clone() };
+            match f.kind {
+                FolderKind::Junk => lines.push(("delete_mail", self.t("action_delete_all_spam"), Command::DeleteAllSpam(source))),
+                FolderKind::Trash => lines.push(("delete_mail", self.t("action_empty_trash"), Command::EmptyTrash(source))),
+                _ => {}
+            }
+            let mark = |read: bool| Command::MarkAll(f.account.clone(), f.name.clone(), read);
+            if f.unread > 0 { lines.push(("mark_read", self.t("menu_all_read"), mark(true))); }
+            lines.push(("mark_unread", self.t("menu_all_unread"), mark(false)));
             let Some(tag) = f.tag() else { return };
             let own = short(own_name(all, f)).to_string();
             lines.push(("tag_mail", self.with_values("menu_new_inside", &[("name", &own)]), asked(Some(tag.to_string()))));
@@ -96,8 +104,8 @@ impl Ctx {
         self.row_at.set(row);
         self.focus.set(Focus::Mails);
         let junk = self.folders.with_untracked(|f| in_junk(f, &mails));
-        let all = (junk && self.folders.with_untracked(|f| self.source.with_untracked(|s| is_junk(f, s)))).then_some(MailAction::DeleteAllSpam);
-        let lines = menu(junk).into_iter().chain(all).map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
+        let all = self.folders.with_untracked(|f| self.source.with_untracked(|s| emptied_by(f, s)));
+        let lines = menu(junk, &mails).into_iter().chain(all).map(|a| (a.id(), self.t(&format!("action_{}", a.id())), Command::Run(Place::Mail, a.id())));
         self.popup.set(Some(Popup::Menu(lines.collect(), at)));
     }
 }
