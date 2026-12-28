@@ -3,7 +3,7 @@
 # For the AUR, the source becomes "$_pkgname::git+$url.git".
 pkgname=mince-email-git
 _pkgname=mince-email
-pkgver=0.1.1.r12.g3b7b454
+pkgver=0.1.2.r17.gf471cd6
 pkgrel=1
 pkgdesc="A mail client for the window and the terminal, writing in org-mode or Markdown"
 arch=('x86_64' 'aarch64')
