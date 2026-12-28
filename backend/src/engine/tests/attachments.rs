@@ -34,6 +34,12 @@ fn remote_images_of_a_sender() {
     for _ in 0..2 { assert_eq!(b.engine.always_show_images(&all(&b)), Ok("ann@x.org".into())); }
     assert_eq!(b.engine.files.settings().0.image_senders, ["ann@x.org"]);
     assert!(!blocked(&all(&b)));
+    // The server says that another sent it
+    let false_one = ["Authentication-Results: mx.x.org; dmarc=fail\r\n".as_bytes(), &String::from_utf8_lossy(MIXED).replace("<m@x>", "<false@x>").into_bytes()].concat();
+    b.fake.world().put("INBOX", false_one);
+    b.engine.sync_all();
+    let id = inbox(&b).into_iter().find(|e| e.message_id == "false@x").unwrap().id;
+    assert!(blocked(&id) && b.engine.open(&id, false).unwrap().doubtful && !b.engine.open(&all(&b), false).unwrap().doubtful);
     // In the spam, who sent it is not sure
     b.fake.world().put("Junk", MIXED.to_vec());
     b.engine.sync_all();

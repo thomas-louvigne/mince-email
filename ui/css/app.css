@@ -143,6 +143,7 @@ button.tool.on path { fill: currentColor; }
 .people span { margin-right: .5em; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4em 1em; max-width: 62em; margin-top: 1.2em; padding: .6em .7em .6em 1em; background: var(--bg3); border-radius: 10px; }
 .notice button { border-color: var(--fg-dim); }
+.notice.warning { position: sticky; top: 0; z-index: 1; border: 2px solid var(--red); }
 /* What a mail places out of its bounds is cut */
 .mail { margin-top: 1.5em; contain: content; max-width: 62em; font-size: 1.05em; line-height: 1.6; }
 

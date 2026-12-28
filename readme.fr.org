@@ -21,7 +21,7 @@ lisent comme n'importe quel mail.
 
 * État
 
-Version 0.1.1. Le code IMAP et SMTP est testé avec de petits serveurs écrits pour
+Version 0.1.2. Le code IMAP et SMTP est testé avec de petits serveurs écrits pour
 les tests, pas encore avec ceux des grands fournisseurs : essaie-le sur un compte
 sans enjeu. OAuth2 n'est pas géré : les comptes qui refusent les mots de passe
 (Outlook, Microsoft 365) ne marchent pas.

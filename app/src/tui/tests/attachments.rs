@@ -92,3 +92,14 @@ fn the_images_of_a_sender_remembered() {
     b.sees(&["The remote images of ann@x.org will always be shown."]);
     assert_eq!(b.app.settings.image_senders, ["ann@x.org"]);
 }
+
+#[test]
+fn a_sender_that_may_be_a_false_one() {
+    let mut b = bench();
+    b.fake.world().put("INBOX", b"Authentication-Results: mx.x.org; dmarc=fail\r\nFrom: a@bank.fr\r\nSubject: Urgent\r\nMessage-ID: <u@x>\r\n\r\nPay".to_vec());
+    b.app.engine.sync_all();
+    b.wait();
+    b.on("Urgent");
+    b.press("Enter");
+    b.sees(&["could not verify its sender"]);
+}

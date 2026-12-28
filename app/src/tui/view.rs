@@ -295,6 +295,7 @@ fn center(f: &mut Frame, app: &mut App, area: Rect) {
         let key = app.kb.of("not_spam").first().map(|k| display(k)).unwrap_or_default();
         lines.push(Line::styled(format!("{} {key}: {}", app.texts.get("in_spam"), app.texts.get("action_not_spam")), Style::new().fg(Color::Yellow)));
     }
+    if r.mail.doubtful { lines.push(Line::styled(app.texts.get("sender_doubtful").to_string(), Style::new().fg(Color::Red))); }
     lines.extend([field("field_date", dates::long(e.date)), Line::raw("")]);
     lines.extend(render(&clean(&r.mail.text), r.format, &Marks::default()));
     let text = Paragraph::new(lines).wrap(Wrap { trim: false });

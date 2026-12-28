@@ -3,7 +3,7 @@
 mod web;
 
 use super::*;
-use mince_core::account::Server as Address;
+use mince_core::account::{Security, Server as Address};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

@@ -1,6 +1,7 @@
 //! A mail being written: a new one, an answer, a forward; what must be right
 //! before it is sent; its text as sent.
 
+use crate::foreign::tamed;
 use crate::mail::{join_addresses, parse_addresses, Address, Mail};
 use crate::names::fold;
 use crate::Format;
@@ -127,18 +128,17 @@ pub fn quote(text: &str, format: Format) -> String {
 /// A text not written in `format` put in a mail of it: the lines its syntax would
 /// read as headlines or keywords are left as text.
 pub fn literal(text: &str, format: Format) -> String {
-    if format == Format::Markdown { return text.to_string(); }
-    text.lines().map(|l| {
+    if format == Format::Markdown { return tamed(text, format); }
+    let text = text.lines().map(|l| {
         let stars = l.chars().take_while(|c| *c == '*').count();
         match l.get(stars..) {
             // A list written with stars
             Some(rest) if stars == 1 && rest.starts_with(' ') => format!("-{rest}"),
             Some(rest) if stars > 1 && rest.starts_with(' ') => format!(" {l}"),
-            // A keyword works indented too: a space inside it
-            _ if l.trim_start().starts_with("#+") => l.replacen("#+", "# +", 1).replacen("# ", "\u{200b}# ", 1),
             _ => l.to_string(),
         }
-    }).collect::<Vec<_>>().join("\n")
+    }).collect::<Vec<_>>().join("\n");
+    tamed(&text, format)
 }
 
 #[cfg(test)]

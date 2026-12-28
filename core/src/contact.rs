@@ -73,28 +73,6 @@ pub fn is_safe(url: &str) -> bool {
     ["localhost", "127.0.0.1"].iter().any(|h| place == *h || place.strip_prefix(h).is_some_and(|p| p.strip_prefix(':').is_some_and(|p| p.parse::<u16>().is_ok())))
 }
 
-/// The server an address names, without its port.
-fn host(url: &str) -> String {
-    let place = url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', '?', '#', '\\']).next().unwrap_or_default();
-    let place = place.rsplit('@').next().unwrap_or_default();
-    let port = place.rfind(':').filter(|at| place[at + 1..].chars().all(|c| c.is_ascii_digit()));
-    place[..port.unwrap_or(place.len())].trim_end_matches('.').to_ascii_lowercase()
-}
-
-/// Whether the password of the server `known` may go to `url` too: the same server, or one of
-/// the same domain, as the `p42-contacts.icloud.com` that `contacts.icloud.com` sends to.
-// shortcut: the domains sold under (`co.uk`) are told by their length, not by the public list; to be read from it if a provider is refused or too much is let through
-pub fn same_site(known: &str, url: &str) -> bool {
-    let (a, b) = (host(known), host(url));
-    let domain = |h: &str| -> Option<String> {
-        let parts: Vec<&str> = h.rsplit('.').collect();
-        let name = |p: &str| p.contains(|c: char| c.is_ascii_alphabetic());
-        let long = if parts.len() > 1 && parts[0].len() == 2 && parts[1].len() <= 3 { 3 } else { 2 };
-        (name(parts[0]) && parts.len() >= long).then(|| parts[..long].join("."))
-    };
-    a == b || domain(&a).is_some_and(|d| Some(d) == domain(&b))
-}
-
 /// An address book of the server.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book { pub url: String, pub name: String, pub writable: bool }
@@ -262,17 +240,6 @@ mod tests {
         let typed = |b: &str| Typed { first: "Ann".into(), birthday: b.into(), ..Typed::default() };
         assert_eq!((typed("1980-02-03").check(), typed("").check(), typed("3/2/80").check()), (Ok(()), Ok(()), Err("error_contact_birthday")));
         assert_eq!(typed("circa 1800").check_from(&typed("circa 1800")), Ok(()));
-    }
-
-    #[test]
-    fn the_password_stays_in_its_domain() {
-        for (known, url) in [("https://contacts.icloud.com", "https://p42-contacts.iCloud.com:443/x"), ("https://dav.org", "https://dav.org:8443/a@b"), ("https://a.co.uk", "https://dav.a.co.uk"), ("http://127.0.0.1:5232", "http://127.0.0.1:5232/x"), ("http://localhost", "http://localhost/x")] {
-            assert!(same_site(known, url), "{url}");
-        }
-        for (known, url) in [("https://contacts.icloud.com", "https://evil.org/icloud.com"), ("https://icloud.com", "https://icloud.com@evil.org"), ("https://icloud.com", "https://evil.org\\.icloud.com"), ("https://icloud.com", "https://noticloud.com"),
-            ("https://a.co.uk", "https://b.co.uk"), ("https://10.0.0.1", "https://9.0.0.1"), ("https://dav.org", "http://localhost"), ("https://a.com", "https://com"), ("https://a.com", "")] {
-            assert!(!same_site(known, url), "{url}");
-        }
     }
 
     #[test]

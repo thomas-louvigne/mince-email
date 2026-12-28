@@ -15,7 +15,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 mod contacts;
 
 /// Changed with the tables: an older cache is made again.
-const VERSION: i32 = 3;
+const VERSION: i32 = 4;
 
 const TABLES: &str = "
 CREATE TABLE folders (account TEXT, name TEXT, label TEXT, kind TEXT, validity INTEGER DEFAULT 0, sign TEXT, PRIMARY KEY (account, name));
@@ -25,7 +25,7 @@ CREATE TABLE mails (
 CREATE INDEX mails_by_date ON mails (account, folder, date DESC);
 CREATE INDEX mails_by_message ON mails (message_id);
 CREATE VIRTUAL TABLE texts USING fts5 (people, subject, body, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2');
-CREATE TABLE files (name TEXT PRIMARY KEY, hash INTEGER);
+CREATE TABLE files (name TEXT PRIMARY KEY, hash INTEGER, old INTEGER DEFAULT 0);
 ";
 
 const ENVELOPE: &str = "account, folder, uid, envelope, seen, starred, answered, (SELECT json_group_array(DISTINCT f.label) FROM mails o
@@ -71,7 +71,12 @@ impl Store {
         match db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? {
             0 => { db.execute_batch(TABLES)?; db.pragma_update(None, "user_version", VERSION)?; }
             // Only this was added since: the mails are not downloaded again
-            2 => { db.execute_batch("ALTER TABLE folders ADD COLUMN sign TEXT")?; db.pragma_update(None, "user_version", VERSION)?; }
+            v @ (2 | 3) => {
+                if v == 2 { db.execute_batch("ALTER TABLE folders ADD COLUMN sign TEXT")?; }
+                // The files written until then may hold orders for Emacs: they are written again
+                db.execute_batch("ALTER TABLE files ADD COLUMN old INTEGER DEFAULT 1")?;
+                db.pragma_update(None, "user_version", VERSION)?;
+            }
             VERSION => {}
             v => return Err(crate::Error::Storage(format!("version {v}"))),
         }
@@ -310,6 +315,11 @@ impl Store {
         Ok(self.db().query_row("SELECT hash FROM files WHERE name = ?", [name], |r| r.get(0)).optional()?)
     }
 
+    /// Whether the file `name` was written by a version that did not tame its text.
+    pub fn is_old(&self, name: &str) -> Result<bool> {
+        Ok(self.db().query_row("SELECT old FROM files WHERE name = ?", [name], |r| r.get(0)).optional()?.unwrap_or(false))
+    }
+
     pub fn files(&self) -> Result<Vec<(String, i64)>> {
         let db = self.db();
         let mut q = db.prepare_cached("SELECT name, hash FROM files")?;
@@ -317,7 +327,7 @@ impl Store {
     }
 
     pub fn set_file(&self, name: &str, hash: i64) -> Result<()> {
-        self.db().execute("INSERT OR REPLACE INTO files VALUES (?, ?)", params![name, hash])?;
+        self.db().execute("INSERT OR REPLACE INTO files (name, hash, old) VALUES (?, ?, 0)", params![name, hash])?;
         Ok(())
     }
 

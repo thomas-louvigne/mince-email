@@ -13,6 +13,7 @@ pub mod html;
 pub mod parse;
 pub mod preview;
 pub mod secrets;
+mod sender;
 pub mod server;
 pub mod smtp;
 pub mod store;

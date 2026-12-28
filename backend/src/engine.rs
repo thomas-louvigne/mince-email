@@ -128,7 +128,7 @@ impl Engine {
     /// The mail `id`; `images`: those of the Internet too.
     pub fn open(&self, id: &MailId, images: bool) -> Result<Mail> {
         let (e, raw) = self.source(id)?;
-        let images = images || self.settings().remote_images || self.trusts_images(&e)?;
+        let images = images || self.settings().remote_images || (self.trusts_images(&e)? && !parse::is_doubtful(&raw));
         Ok(parse::mail(e, &raw, images))
     }
 

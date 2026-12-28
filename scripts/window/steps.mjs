@@ -3,6 +3,7 @@ import { firstAccount } from './accounts.mjs';
 import { attachments } from './attachments.mjs';
 import { contacts } from './contacts.mjs';
 import { headings } from './headings.mjs';
+import { links } from './links.mjs';
 import { signatures } from './signatures.mjs';
 import { triage } from './triage.mjs';
 const TEXT = "document.querySelector('.edit-layer').value";
@@ -34,6 +35,7 @@ export default async function steps(b) {
     await b.check('the arrows stay on it', "document.querySelector('.reader h1')?.textContent === 'Lunch'");
     await b.key('n');
     await b.check('the mail below is read', "document.querySelector('.reader h1')?.textContent === 'All'");
+    await links(b);
     await attachments(b);
 
     await b.key('shift+F5');

@@ -87,6 +87,11 @@ afficher les images de cet expéditeur/ aussi celles des prochains mails de la m
 sauf dans les indésirables. Les préférences listent ces adresses, pour les changer, et peuvent
 afficher les images de tout le monde. Le terminal montre les mails en texte.
 
+Un lien montre où il mène sous la souris. S'il affiche l'adresse d'un autre site, il ne s'ouvre pas
+tout de suite : une ligne au-dessus du mail dit où il mène vraiment, et demande. Quand le serveur
+qui a reçu le mail n'a pas pu vérifier son expéditeur, une ligne le dit, et ses images distantes restent
+bloquées même si tu affiches toujours celles de cette adresse.
+
 Supprimer met le mail à la corbeille ; supprimer depuis la corbeille est définitif, et
 demandé avant.
 

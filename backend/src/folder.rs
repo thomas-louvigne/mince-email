@@ -125,12 +125,14 @@ impl Synced {
         let mut names = std::collections::HashSet::new();
         for e in &wanted {
             let name = name_of(e, format);
-            if !names.insert(name.clone()) || store.file(&name)?.is_some() { continue; }
+            if !names.insert(name.clone()) || (store.file(&name)?.is_some() && !store.is_old(&name)?) { continue; }
             let Some((envelope, raw)) = store.mail(&e.id)? else { continue };
             let text = written(&parse::mail(envelope, &raw, false), &raw, format);
             let path = dir.join(&name);
             // Another computer wrote it, or the user did: left as it is
-            if !path.exists() { config::write(&path, &text)?; }
+            let ours = |was| std::fs::read_to_string(&path).is_ok_and(|t| hash(&t) == was);
+            // One of an older version is written again, unless the user changed or deleted it
+            if store.file(&name)?.map_or_else(|| !path.exists(), ours) { config::write(&path, &text)?; }
             store.set_file(&name, hash(&text))?;
         }
         for (name, was) in store.files()?.into_iter().filter(|(n, _)| !names.contains(n)) {
@@ -228,6 +230,28 @@ mod tests {
         assert!(recent(&s).is_empty() && store.files().unwrap().is_empty());
         // Still in the cache
         assert!(store.mail(&id(1)).unwrap().is_some());
+    }
+
+    #[test]
+    fn files_of_an_older_version_are_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mail.db");
+        for (changed, after) in [(false, "#+TITLE"), (true, "mine")] {
+            let (_d, s, _) = setup();
+            let store = Store::open(&path).unwrap();
+            store.add(vec![(id(1), Flags::default(), message("<a@x>", "Lunch", "noon"))]).unwrap();
+            s.update_recent(&store, 30, Format::Org, NOW).unwrap();
+            let file = recent(&s).remove(0);
+            let name = file.file_name().unwrap().to_str().unwrap();
+            std::fs::write(&file, if changed { "mine" } else { "[[shell:id]]" }).unwrap();
+            store.set_file(name, hash("[[shell:id]]")).unwrap();
+            drop(store);
+            rusqlite::Connection::open(&path).unwrap().execute_batch("ALTER TABLE files DROP COLUMN old; PRAGMA user_version = 3").unwrap();
+            let store = Store::open(&path).unwrap();
+            s.update_recent(&store, 30, Format::Org, NOW).unwrap();
+            assert!(std::fs::read_to_string(&file).unwrap().starts_with(after) && !store.is_old(name).unwrap());
+            store.forget_file(name).unwrap();
+        }
     }
 
     #[test]

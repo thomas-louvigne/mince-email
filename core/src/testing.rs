@@ -12,5 +12,5 @@ pub fn envelope(uid: u32) -> Envelope {
 }
 
 pub fn mail(text: &str) -> Mail {
-    Mail { envelope: envelope(1), text: text.into(), html: None, blocked_images: false, attachments: vec![] }
+    Mail { envelope: envelope(1), text: text.into(), html: None, blocked_images: false, doubtful: false, attachments: vec![] }
 }

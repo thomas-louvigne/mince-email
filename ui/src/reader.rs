@@ -11,6 +11,7 @@ use mince_core::html::linkify;
 use mince_core::keybindings::MailAction;
 use mince_core::list::in_junk;
 use mince_core::mail::{join_addresses, site, Mail};
+use mince_core::site::is_feigned;
 use mince_core::wire::Action;
 use serde_json::json;
 use wasm_bindgen::JsCast;
@@ -47,12 +48,18 @@ pub fn long_date(date: i64, language: &str) -> String {
     d.to_locale_string(language, &how).into()
 }
 
-/// A link followed: in the browser, or a mail written. A link opened is told,
-/// when the settings want it: heard at once, then seen in `flash` and the status.
-fn follow(ctx: Ctx, ev: &web_sys::Event, flash: RwSignal<bool>) {
+/// The link of the mail an event is on, and where it leads.
+fn link_of(ev: &web_sys::Event) -> Option<(web_sys::Element, String)> {
     // The target seen from outside of the mail is the mail itself
-    let link = ev.composed_path().iter().find_map(|e| e.dyn_into::<web_sys::Element>().ok()?.closest("a[href]").ok()?);
-    let Some(url) = link.and_then(|a| a.get_attribute("href")) else { return };
+    let link = ev.composed_path().iter().find_map(|e| e.dyn_into::<web_sys::Element>().ok()?.closest("a[href]").ok()?)?;
+    let url = link.get_attribute("href")?;
+    Some((link, url))
+}
+
+/// A link followed: in the browser, or a mail written. One that shows the address of
+/// another site is only put in `feigned`: the user is asked first.
+fn follow(ctx: Ctx, ev: &web_sys::Event, flash: RwSignal<bool>, feigned: RwSignal<Option<String>>) {
+    let Some((link, url)) = link_of(ev) else { return };
     ev.prevent_default();
     if let Some(to) = url.strip_prefix("mailto:") {
         let to = js_sys::decode_uri_component(to.split('?').next().unwrap_or_default()).map(String::from).unwrap_or_default();
@@ -61,19 +68,27 @@ fn follow(ctx: Ctx, ev: &web_sys::Event, flash: RwSignal<bool>) {
             let draft: Draft = ask("new_draft", json!({ "account": account })).await?;
             ctx.compose(Draft { to, ..draft }, None).await
         });
+    } else if is_feigned(&link.text_content().unwrap_or_default(), &url) {
+        feigned.set(Some(url));
     } else {
-        let told = ctx.setup.with_untracked(|s| s.settings.link_feedback);
-        if told { crate::chime::play(); }
-        ctx.run(async move {
-            ask::<()>("open_link", json!({ "url": url })).await?;
-            if told {
-                ctx.succeed(ctx.with_values("link_opened", &[("site", site(&url))]));
-                flash.set(true);
-                set_timeout(move || { flash.try_set(false); }, std::time::Duration::from_millis(900));
-            }
-            Ok(())
-        });
+        open(ctx, url, flash);
     }
+}
+
+/// `url` opened in the browser. It is told, when the settings want it: heard at once, then
+/// seen in `flash` and the status.
+fn open(ctx: Ctx, url: String, flash: RwSignal<bool>) {
+    let told = ctx.setup.with_untracked(|s| s.settings.link_feedback);
+    if told { crate::chime::play(); }
+    ctx.run(async move {
+        ask::<()>("open_link", json!({ "url": url })).await?;
+        if told {
+            ctx.succeed(ctx.with_values("link_opened", &[("site", site(&url))]));
+            flash.set(true);
+            set_timeout(move || { flash.try_set(false); }, std::time::Duration::from_millis(900));
+        }
+        Ok(())
+    });
 }
 
 #[component]
@@ -82,12 +97,15 @@ pub fn Reader() -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
     // A link of the mail just opened
     let flash = RwSignal::new(false);
+    // Where a link leads that shows another address
+    let feigned = RwSignal::new(None::<String>);
     let view = NodeRef::<leptos::html::Section>::new();
     let html = Memo::new(move |_| ctx.opened.with(|o| o.as_ref().map(|o| (o.mail.envelope.id.clone(), drawn(&o.mail)))));
     Effect::new(move |_| {
         let (Some(host), Some((_, html))) = (host.get(), html.get()) else { return };
         let root = host.shadow_root().or_else(|| host.attach_shadow(&web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Open)).ok());
         if let Some(root) = root { root.set_inner_html(&html); }
+        feigned.set(None);
         if let Some(v) = view.get() { v.set_scroll_top(0); if ctx.focus.get_untracked() == Focus::Reader { let _ = v.focus(); } }
     });
     let name = move |a: MailAction| ctx.t(&format!("action_{}", a.id()));
@@ -135,10 +153,17 @@ pub fn Reader() -> impl IntoView {
             <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| ctx.folders.with(|f| in_junk(f, std::slice::from_ref(&o.mail.envelope)))))>
                 <div class="notice"><span>{move || ctx.t("in_spam")}</span>{button(MailAction::NotSpam, "")}</div>
             </Show>
+            <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| o.mail.doubtful))>
+                <div class="notice warning" role="alert"><span>{move || ctx.t("sender_doubtful")}</span></div>
+            </Show>
+            {move || feigned.get().map(|url| { let said = ctx.with_values("link_feigned", &[("site", site(&url))]); view! {
+                <div class="notice warning feigned" role="alert"><span>{said}</span><button on:click=move |_| { feigned.set(None); open(ctx, url.clone(), flash); }>{ctx.t("link_open_anyway")}</button></div>
+            } })}
             <Show when=move || ctx.opened.with(|o| o.as_ref().is_some_and(|o| o.mail.blocked_images))>
                 <div class="notice"><span>{move || ctx.t("images_blocked")}</span>{[MailAction::LoadImages, MailAction::AlwaysLoadImages].map(|a| view! { <button title=move || ctx.shortcut(a.id()) on:click=move |_| act(a)>{move || name(a)}</button> }).collect_view()}</div>
             </Show>
-            <div class="mail" node_ref=host on:click=move |ev| follow(ctx, &ev, flash) on:auxclick=move |ev| follow(ctx, &ev, flash)></div>
+            <div class="mail" node_ref=host on:click=move |ev| follow(ctx, &ev, flash, feigned) on:auxclick=move |ev| follow(ctx, &ev, flash, feigned)
+                on:mouseover=move |ev| if let Some((link, url)) = link_of(&ev) { let _ = link.set_attribute("title", &url); }></div>
         </section>
     }
 }

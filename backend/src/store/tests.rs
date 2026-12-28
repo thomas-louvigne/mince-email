@@ -107,8 +107,13 @@ fn a_damaged_cache_is_made_again() {
     #[cfg(unix)]
     assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.path().join("sub")).unwrap().permissions()) & 0o777, 0o700);
     // One of the version before keeps its mails
-    Connection::open(&path).unwrap().execute_batch("ALTER TABLE folders DROP COLUMN sign; PRAGMA user_version = 2").unwrap();
+    Connection::open(&path).unwrap().execute_batch("INSERT INTO files VALUES ('a.org', 1, 0); ALTER TABLE files DROP COLUMN old; ALTER TABLE folders DROP COLUMN sign; PRAGMA user_version = 2").unwrap();
     assert_eq!(Store::open(&path).unwrap().folders().unwrap(), [Folder { account: "a".into(), ..folder("X", FolderKind::Other) }]);
+    let s = Store::open(&path).unwrap();
+    assert!(s.is_old("a.org").unwrap() && !s.is_old("b.org").unwrap());
+    s.set_file("a.org", 2).unwrap();
+    assert!(!s.is_old("a.org").unwrap());
+    drop(s);
     std::fs::write(&path, "not a database, for sure").unwrap();
     assert!(Store::open(&path).unwrap().folders().unwrap().is_empty());
 }

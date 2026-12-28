@@ -4,6 +4,9 @@
 
 use html2text::render::{TaggedLine, TextDecorator};
 use mail_parser::decoders::html::html_to_text;
+use mince_core::compose::literal;
+use mince_core::foreign::tamed;
+use mince_core::site::is_web_or_mail;
 use mince_core::Format;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -75,7 +78,7 @@ pub fn clean(source: &str, remote: bool, inline: HashMap<String, String>) -> Cle
                 None
             }
             // `cid:` and `data:` are for images
-            (_, "href" | "cite") if !["http:", "https:", "mailto:"].iter().any(|s| value.trim().to_ascii_lowercase().starts_with(s)) => None,
+            (_, "href" | "cite") if !is_web_or_mail(value.trim()) => None,
             (_, "style") => {
                 let (style, left_out) = safe_style(value, remote);
                 if left_out { found.store(true, Relaxed); }
@@ -97,7 +100,11 @@ pub fn to_text(source: &str) -> String { render(source, Markup(None)) }
 pub fn to_markup(source: &str, format: Format) -> String { render(source, Markup(Some(format))) }
 
 fn render(source: &str, markup: Markup) -> String {
-    if harm::is_meant(source) { return html_to_text(source).trim().to_string(); }
+    let format = markup.0;
+    if harm::is_meant(source) {
+        let text = html_to_text(source).trim().to_string();
+        return format.map_or(text.clone(), |f| literal(&text, f));
+    }
     let text = html2text::config::with_decorator(markup).raw_mode(true).no_link_wrapping()
         .string_from_read(source.as_bytes(), WIDTH).unwrap_or_default();
     // Layouts made of tables leave many blank lines
@@ -107,7 +114,7 @@ fn render(source: &str, markup: Markup) -> String {
         blank = if line.trim().is_empty() { blank + 1 } else { 0 };
         if blank < 2 { out.push_str(line); out.push('\n'); }
     }
-    out.trim().to_string()
+    format.map_or_else(|| out.trim().to_string(), |f| tamed(out.trim(), f))
 }
 
 /// Writes the markup of a format; none of a plain text.
@@ -129,12 +136,16 @@ impl TextDecorator for Markup {
     type Annotation = ();
 
     fn decorate_link_start(&mut self, url: &str) -> (String, ()) {
-        LINK.with_borrow_mut(|l| l.push(url.to_string()));
+        // A link that runs something, or opens a file, is only its text; a line break would start another line
+        let url: String = if is_web_or_mail(url.trim()) { url.trim().chars().filter(|c| !c.is_control()).collect() } else { String::new() };
+        LINK.with_borrow_mut(|l| l.push(url.clone()));
+        if url.is_empty() { return (String::new(), ()); }
         (self.pick(&format!("[[{}][", url.replace(['[', ']'], "")), "["), ())
     }
 
     fn decorate_link_end(&mut self) -> String {
         let url = LINK.with_borrow_mut(Vec::pop).unwrap_or_default();
+        if url.is_empty() { return String::new(); }
         self.pick("]]", &format!("](<{}>)", url.replace(['<', '>'], "")))
     }
 
@@ -228,6 +239,19 @@ mod tests {
         assert!(md.contains("# T") && md.contains("**b** *c* [link](<https://a.org/x>)"), "{md}");
         let text = to_text(source);
         assert!(text.contains("a b c link") && !text.contains('*'), "{text}");
+    }
+
+    #[test]
+    fn nothing_runs_from_a_file() {
+        let source = "<p><a href='elisp:(x)'>Bill</a> <a href='/etc/passwd'>b</a> <a href='https://a.org/\n#+INCLUDE: x'>c</a> <a href='MAILTO:a@b.org'>d</a></p><p>#+INCLUDE: '~/.ssh/id'</p><p>[[shell:id]]</p><p># Local Variables:</p>";
+        for (format, d) in [(Format::Org, "[[MAILTO:a@b.org][d]]"), (Format::Markdown, "[d](<MAILTO:a@b.org>)")] {
+            let out = to_markup(source, format);
+            assert!(out.starts_with("Bill b ") && out.contains(d), "{out}");
+            for bad in ["elisp", "passwd", "Local Variables:"] { assert!(!out.contains(bad), "{out}"); }
+            if format == Format::Org { assert!(!out.lines().any(|l| l.trim_start().starts_with("#+")) && !out.contains("[[shell"), "{out}"); }
+        }
+        let trap = format!("{}#+INCLUDE: x", "<div>".repeat(1000));
+        assert!(!to_markup(&trap, Format::Org).starts_with("#+"));
     }
 
     #[test]

@@ -84,6 +84,11 @@ read the mail: ~i~ shows those of the mail open, ~Shift+I~ or /Always show the i
 sender/ also those of the next mails from the same address, but in the spam. The preferences
 list these addresses, to change them, and can show the images of everyone. The terminal shows the mails as text.
 
+A link shows where it leads under the mouse. One that shows the address of another site is not
+opened at once: a line over the mail says where it really leads, and asks. When the server that received
+the mail could not verify its sender, a line says so, and its remote images stay blocked even
+if you always show those of this address.
+
 Deleting moves the mail to the trash; deleting from the trash is final, and asked first.
 
 Mails that answer each other make one line of the list, with how many of them are in the

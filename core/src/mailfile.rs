@@ -3,6 +3,7 @@
 //! YAML front matter; the rest is its text.
 
 use crate::compose::{literal, Draft};
+use crate::foreign::tamed;
 use crate::mail::{join_addresses, Mail};
 use crate::Format;
 
@@ -107,9 +108,9 @@ pub fn received(mail: &Mail, body: Option<&str>, date: &str, format: Format) -> 
     let mut f = MailFile { body: body.map_or_else(|| literal(&mail.text, format), str::to_string), ..MailFile::default() };
     let (from, to, cc) = (e.from.to_string(), join_addresses(&e.to), join_addresses(&e.cc));
     for (name, value) in [("title", e.subject.as_str()), ("account", &e.id.account), ("from", &from), ("to", &to), ("cc", &cc), ("date", date), ("message_id", &e.message_id)] {
-        f.set(name, value);
+        f.set(name, &tamed(value, format));
     }
-    for a in &mail.attachments { f.set("attachment", &a.name); }
+    for a in &mail.attachments { f.set("attachment", &tamed(&a.name, format)); }
     f.write(format)
 }
 

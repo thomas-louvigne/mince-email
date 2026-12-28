@@ -5,7 +5,7 @@ use mail_parser::{Address as Addresses, HeaderValue, Message, MessageParser, Mim
 use mince_core::mail::{extract, safe_file_name, Address, Attachment, Envelope, Flags, Mail, MailId};
 use mince_core::preview::Preview;
 
-use crate::html;
+use crate::{html, sender};
 use std::collections::HashMap;
 
 /// A message that can't be read at all is shown as its source.
@@ -32,14 +32,17 @@ pub fn envelope(id: MailId, flags: Flags, raw: &[u8]) -> Envelope {
 /// The mail `envelope` of the message `raw`, to be shown; `images`: those of the Internet too.
 pub fn mail(envelope: Envelope, raw: &[u8], images: bool) -> Mail {
     let Some(message) = read(raw) else {
-        return Mail { envelope, text: String::from_utf8_lossy(raw).into(), html: None, blocked_images: false, attachments: vec![] };
+        return Mail { envelope, text: String::from_utf8_lossy(raw).into(), html: None, blocked_images: false, doubtful: false, attachments: vec![] };
     };
     let source = html_of(&message);
     let cleaned = source.as_deref().map(|h| html::clean(h, images, inline_images(&message)));
     let attachments = attached(&message).into_iter().enumerate().map(|(i, part)| described(i, part)).collect();
     let (html, blocked_images) = cleaned.map_or((None, false), |c| (Some(c.html), c.blocked));
-    Mail { envelope, text: text_of(&message, source.as_deref()), html, blocked_images, attachments }
+    Mail { envelope, text: text_of(&message, source.as_deref()), html, blocked_images, doubtful: sender::is_doubtful(&message), attachments }
 }
+
+/// Whether the sender of the message may be a false one.
+pub fn is_doubtful(raw: &[u8]) -> bool { read(raw).is_some_and(|m| sender::is_doubtful(&m)) }
 
 /// The text of the message, for the search.
 pub fn text(raw: &[u8]) -> String {

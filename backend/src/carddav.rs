@@ -3,7 +3,8 @@
 
 use crate::server::{Answer, Connect, Request};
 use crate::{Error, Result};
-use mince_core::contact::{is_safe, same_site, Book, CardServer};
+use mince_core::contact::{is_safe, Book, CardServer};
+use mince_core::site::same_site;
 use roxmltree::{Document, Node};
 
 /// Cards asked for at once.

@@ -206,6 +206,9 @@ pub struct Mail {
     pub html: Option<String>,
     /// Remote images were left out of `html`.
     pub blocked_images: bool,
+    /// The server that received it says that its sender may be a false one.
+    #[serde(default)]
+    pub doubtful: bool,
     pub attachments: Vec<Attachment>,
 }
 
@@ -230,7 +233,7 @@ pub fn safe_file_name(name: &str) -> String {
 /// for `https://user@www.a.org:8080/page?x`.
 pub fn site(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
     host.split_once(':').map_or(host, |(h, _)| h)
 }
@@ -299,5 +302,6 @@ mod tests {
         assert_eq!(site("http://b.fr"), "b.fr");
         assert_eq!(site("https://c.org?q=1"), "c.org");
         assert_eq!(site("d.org/x"), "d.org");
+        assert_eq!(site("https://e.org\\@bank.fr"), "e.org");
     }
 }

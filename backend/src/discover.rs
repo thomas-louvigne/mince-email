@@ -32,13 +32,11 @@ fn hosted(network: &dyn Connect, base: &Account, domain: &str) -> Option<Account
     let answer: serde_json::Value = serde_json::from_str(&network.page(&format!("https://cloudflare-dns.com/dns-query?type=MX&name={domain}"))?).ok()?;
     // `10 mx1.provider.com.`
     let host = answer["Answer"].as_array()?.iter().filter(|a| a["type"] == 15).find_map(|a| Some(a["data"].as_str()?.split_whitespace().nth(1)?.trim_end_matches('.').to_lowercase()))?;
-    let labels: Vec<&str> = host.split('.').collect();
-    // `provider.com`, or `provider.co.uk`
-    [2, 3].iter().filter(|&&n| n <= labels.len()).map(|n| labels[labels.len() - n..].join(".")).filter(|d| *d != domain).find_map(|provider| {
-        let there = Account::guess(&format!("x@{provider}"));
-        if there.is_known() { return Some(Account { imap: there.imap, smtp: there.smtp, server_keeps_sent: there.server_keeps_sent, ..base.clone() }); }
-        published(network, base, &provider)
-    })
+    // `provider.com`, or `provider.co.uk`: never `co.uk`, whose owner would be given the password
+    let provider = mince_core::site::domain(&host).filter(|d| *d != domain)?;
+    let there = Account::guess(&format!("x@{provider}"));
+    if there.is_known() { return Some(Account { imap: there.imap, smtp: there.smtp, server_keeps_sent: there.server_keeps_sent, ..base.clone() }); }
+    published(network, base, provider)
 }
 
 /// The usual names, those that answer first.
@@ -116,6 +114,14 @@ mod tests {
         assert_eq!((s.sure, s.account.imap.host.as_str(), s.account.server_keeps_sent, s.account.email.as_str()), (true, "imap.gmail.com", true, "me@own.org"));
         let s = suggest(&with(&[(dns, &mx("mx1.p.co.uk")), ("https://autoconfig.thunderbird.net/v1.1/p.co.uk", &file("SSL"))], &[]), "me@own.org");
         assert_eq!(s.account.imap.host, "in.p.net");
+    }
+
+    #[test]
+    fn the_owner_of_a_suffix_is_never_asked() {
+        let dns = "https://cloudflare-dns.com/dns-query?type=MX&name=shop.co.uk";
+        let answer = "{\"Answer\":[{\"type\":15,\"data\":\"10 mail.shop.co.uk.\"}]}";
+        let s = suggest(&with(&[(dns, answer), ("https://autoconfig.co.uk/mail/config-v1.1.xml", &file("SSL"))], &[]), "me@shop.co.uk");
+        assert!(!s.sure && s.account.imap.host.ends_with(".shop.co.uk"), "{:?}", s.account);
     }
 
     #[test]

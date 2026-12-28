@@ -2,13 +2,15 @@
 //! program asks of it, so that it is tested without a network.
 
 use crate::{Error, Result};
-use imap::extensions::idle::{SetReadTimeout, WaitOutcome};
+use imap::extensions::idle::WaitOutcome;
 use imap::types::Flag as ImapFlag;
-use imap::{ClientBuilder, Connection, ConnectionMode, Session};
-use mince_core::account::{Account, Security};
+use imap::{Connection, Session};
+use mince_core::account::Account;
 use mince_core::mail::Flags;
 use std::collections::BTreeMap;
 use std::time::Duration;
+
+mod tls;
 
 /// A folder as the server lists it.
 #[derive(Debug, Clone, PartialEq)]
@@ -105,10 +107,7 @@ impl Connect for Network {
     fn server(&self, account: &Account, password: &str) -> Result<Box<dyn Server>> {
         let s = &account.imap;
         if !s.is_safe() { return Err(Error::Config("account_not_encrypted")); }
-        let mode = match s.security { Security::Tls => ConnectionMode::Tls, Security::StartTls => ConnectionMode::StartTls, Security::None => ConnectionMode::Plaintext };
-        let mut stream = ClientBuilder::new(s.host.as_str(), s.port).mode(mode).connect()?.into_inner()?;
-        stream.set_read_timeout(Some(TIMEOUT))?;
-        let session = imap::Client::new(stream).login(account.login(), password).map_err(|(e, _)| match e {
+        let session = tls::connect(s, TIMEOUT)?.login(account.login(), password).map_err(|(e, _)| match e {
             imap::Error::No(no) => Error::Login(no.information),
             e => e.into(),
         })?;
