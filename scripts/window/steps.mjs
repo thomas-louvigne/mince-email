@@ -422,7 +422,8 @@ async function menus(b, folder, asked) {
     await b.check('the menu of a tag', "document.querySelectorAll('.menu button').length === 6 && document.activeElement.matches('.menu button')");
     await b.shot('menu-folder');
     await b.choose('Rename');
-    await b.check('its name to change', "document.querySelector('dialog input')?.value === 'Factures' && document.activeElement.matches('dialog input')");
+    await b.check('its name to change', "document.querySelector('.entries input')?.value === 'Factures' && document.activeElement.matches('.entries input') && document.activeElement.selectionStart === 8 && !document.querySelector('dialog')");
+    await b.shot('rename');
     await b.key('ctrl+a');
     await b.type('Achats');
     await b.key('Enter');

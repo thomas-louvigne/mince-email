@@ -49,7 +49,7 @@ impl App {
                 Holding::Tag(f) => self.name_alone(f),
                 Holding::Mails(m) => match m.as_slice() { [one] => one.subject.clone(), m => self.texts.with("mails_count", &[("count", &m.len().to_string())]) },
             };
-            let to = held.over.and_then(|i| self.entries.get(i)).map_or("…".to_string(), |e| match e { Entry::Folder(f) => f.label.clone(), Entry::Account(name) => name.clone(), _ => String::new() });
+            let to = held.over.and_then(|i| self.entries.get(i)).map_or("…".to_string(), |e| match e { Entry::Folder(f) => self.folder_title(f), Entry::Account(name) => name.clone(), _ => String::new() });
             self.status = (format!("{what} → {to}"), false);
         }
         self.held = Some(held);

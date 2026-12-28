@@ -87,6 +87,8 @@ pub struct App {
     pub picker: Picker,
     pub compose: Option<Compose>,
     pub popup: Option<Popup>,
+    /// The folder whose name is being changed in its line, and what is typed.
+    pub renaming: Option<(Folder, super::input::Input)>,
     pub cards: Cards,
     pub held: Option<Held>,
     pub tabs: Tabs<Kept>,
@@ -119,7 +121,7 @@ impl App {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), phrases: Phrases::default(), luck: 0, kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, before_search: None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, saved: HashMap::new(), looked: None, picker: Picker::halfblocks(), compose: None, popup: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
+            reading: None, saved: HashMap::new(), looked: None, picker: Picker::halfblocks(), compose: None, popup: None, renaming: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
             notify: |_, _| (), show_file: |_| Ok(()), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
         };
         app.load_settings();

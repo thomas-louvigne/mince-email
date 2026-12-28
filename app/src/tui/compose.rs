@@ -322,6 +322,7 @@ impl App {
         match (&mut self.popup, &mut self.compose) {
             (Some(Popup::Contacts), _) => self.cards.paste(text),
             (Some(p), _) => p.paste(text),
+            _ if self.renaming.is_some() => if let Some((_, input)) = &mut self.renaming { input::paste(input, text); },
             (None, Some(c)) if self.focus == Focus::Compose => match c.field {
                 Some(n) => input::paste(&mut c.fields[n], text),
                 None => c.editor.paste(&text.replace("\r\n", "\n").replace('\r', "\n")),

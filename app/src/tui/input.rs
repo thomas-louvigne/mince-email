@@ -2,7 +2,7 @@
 //! with what this interface needs around it.
 
 use crossterm::event::{Event, KeyEvent};
-use ratatui::{layout::{Position, Rect}, style::Style, text::{Line, Span}, Frame};
+use ratatui::{layout::{Position, Rect}, style::{Modifier, Style}, text::{Line, Span}, Frame};
 use tui_input::{backend::crossterm::EventHandler, InputRequest};
 
 pub use tui_input::Input;
@@ -60,6 +60,13 @@ pub fn draw(f: &mut Frame, area: Rect, label: Span<'static>, input: &Input, curs
     let value = Line::from(Span::styled(input.value().to_string(), Style::new()));
     f.render_widget(super::view::shift(value, scroll), Rect { x: area.x + before.min(area.width), width: room, ..line });
     if cursor { f.set_cursor_position(Position::new(area.x + before + (input.visual_cursor() - scroll) as u16, area.y)); }
+}
+
+/// The same, its place underlined: an empty one is seen too.
+pub fn draw_field(f: &mut Frame, area: Rect, label: Span<'static>, input: &Input, cursor: bool) {
+    let before = (label.width() as u16).min(area.width);
+    draw(f, area, label, input, cursor);
+    f.buffer_mut().set_style(Rect { x: area.x + before, width: area.width - before, height: area.height.min(1), ..area }, Modifier::UNDERLINED);
 }
 
 #[cfg(test)]

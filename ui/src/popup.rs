@@ -5,7 +5,7 @@ use crate::state::{Ctx, Focus};
 use crate::actions;
 use leptos::prelude::*;
 use mince_core::contact::ContactId;
-use mince_core::folders::parents;
+use mince_core::folders::{parents, title};
 use mince_core::keybindings::Place;
 use mince_core::list::tag_choices;
 use mince_core::mail::{Envelope, Folder, MailId};
@@ -16,11 +16,11 @@ use serde_json::json;
 
 /// What a line chosen, or a yes, does.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Command { None, Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), DeleteAllSpam(Source), EmptyTrash(Source), /** Every mail of this folder of the account marked read, or not. */ MarkAll(String, String, bool), DeleteSignature(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
+pub enum Command { None, /** The name of the folder to change, in its line. */ Rename(Folder), Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), DeleteAllSpam(Source), EmptyTrash(Source), /** Every mail of this folder of the account marked read, or not. */ MarkAll(String, String, bool), DeleteSignature(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
 
 /// What the line typed is for.
 #[derive(Debug, Clone, PartialEq)]
-pub enum AskFor { Search, Link, /** Its name, in this account and this tag. */ Folder(String, Option<String>), /** Another name for it. */ Rename(Folder) }
+pub enum AskFor { Search, Link, /** Its name, in this account and this tag. */ Folder(String, Option<String>) }
 
 /// What a new folder is made for.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +44,7 @@ impl Ctx {
     pub fn command(self, command: Command) {
         match command {
             Command::None => {}
+            Command::Rename(f) => self.renaming.set(Some((f.clone(), self.name_alone(&f)))),
             Command::Run(place, id) => { actions::run(self, place, id, ""); }
             Command::Act(ids, action) => self.act(ids, action),
             Command::DropFile => { self.status.set(Default::default()); self.leave_compose(); }
@@ -103,7 +104,7 @@ impl Ctx {
             Popup::Shortcuts => Place::ALL.into_iter().filter(|p| *p != Place::Vi || self.setup.with(|s| s.keybindings.is_vi()))
                 .flat_map(|p| p.actions().into_iter().map(move |id| (p, id))).map(|(p, id)| (format!("{} · {}", self.t(place_label(p)), label(id)), self.shortcut(id), Command::None))
                 .filter(|(_, keys, _)| !keys.is_empty()).collect(),
-            Popup::Move(ids) => self.folders.with(|f| f.iter().filter(|f| ids.first().is_some_and(|id| f.account == id.account && f.name != id.folder)).map(|f| (f.label.clone(), String::new(), Command::Act(ids.clone(), Action::Move(f.name.clone())))).collect()),
+            Popup::Move(ids) => self.folders.with(|all| all.iter().filter(|f| ids.first().is_some_and(|id| f.account == id.account && f.name != id.folder)).map(|f| (title(all, f, &f.label, |k| self.t(k)), String::new(), Command::Act(ids.clone(), Action::Move(f.name.clone())))).collect()),
             Popup::Tag(mails) => {
                 let ids: Vec<MailId> = mails.iter().map(|e| e.id.clone()).collect();
                 let tags = self.folders.with(|f| tag_choices(f, mails));
@@ -202,7 +203,7 @@ fn AskView(what: AskFor, text: String) -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     let node = NodeRef::<leptos::html::Input>::new();
     let searching = what == AskFor::Search;
-    let label = ctx.t(match &what { AskFor::Folder(..) => "folder_name", AskFor::Rename(_) => "folder_new_name", AskFor::Search => "search_prompt", AskFor::Link => "action_insert_link" });
+    let label = ctx.t(match &what { AskFor::Folder(..) => "folder_name", AskFor::Search => "search_prompt", AskFor::Link => "action_insert_link" });
     let done = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
         let text = node.get_untracked().map(|n| n.value()).unwrap_or_default();
@@ -210,7 +211,6 @@ fn AskView(what: AskFor, text: String) -> impl IntoView {
         match what.clone() {
             AskFor::Folder(account, Some(tag)) => if !text.trim().is_empty() { ctx.command(Command::CreateFolder(account, format!("{tag}/{}", text.trim()))); },
             AskFor::Folder(account, None) => ctx.place(New::Folder(account), text),
-            AskFor::Rename(f) => ctx.rename_folder(f, text),
             AskFor::Search if !text.trim().is_empty() => { ctx.focus.set(Focus::Mails); ctx.show(Source::Search(text)); }
             AskFor::Search => {}
             AskFor::Link => ctx.editor.update(|e| if let Some(e) = e { e.put_link(&text); }),

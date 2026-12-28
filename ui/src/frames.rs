@@ -1,7 +1,7 @@
 //! The columns of frames, which the user moves, and the mail between them.
 
 use crate::attachments::Attachments;
-use crate::compose::Compose;
+use crate::compose::{focus_soon, Compose};
 use crate::mails::Mails;
 use crate::reader::Reader;
 use crate::popup::{AskFor, Popup};
@@ -10,7 +10,7 @@ use crate::welcome::Welcome;
 use crate::{actions, icons, keys};
 use leptos::prelude::*;
 use mince_core::account::mailboxes;
-use mince_core::folders::nested;
+use mince_core::folders::{nested, title};
 use mince_core::keybindings::{display, AppAction};
 use mince_core::layout::Column;
 use mince_core::line::titled;
@@ -153,7 +153,7 @@ fn FrameView(frame: Frame) -> impl IntoView {
         (Frame::Mails, Source::Inboxes) => ctx.t("all_inboxes"),
         (Frame::Mails, Source::Starred) => ctx.t("starred"),
         (Frame::Mails, Source::Drafts) => ctx.t("drafts"),
-        (Frame::Mails, Source::Folder { account, name }) => ctx.folders.with(|f| f.iter().find(|f| f.account == account && f.name == name).map(|f| ctx.setup.with(|s| titled(&folder_name(ctx, f), &account, &s.accounts)))).unwrap_or_default(),
+        (Frame::Mails, Source::Folder { account, name }) => ctx.folders.with(|all| all.iter().find(|f| f.account == account && f.name == name).map(|f| ctx.setup.with(|s| titled(&title(all, f, &f.label, |k| ctx.t(k)), &account, &s.accounts)))).unwrap_or_default(),
         (Frame::Actions, _) => "Mince".into(),
         _ => ctx.t(frame.label()),
     };
@@ -203,9 +203,6 @@ fn Buttons() -> impl IntoView {
     }
 }
 
-/// The name of a folder: servers all call the inbox INBOX.
-fn folder_name(ctx: Ctx, f: &Folder) -> String { if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { f.label.clone() } }
-
 #[component]
 fn Folders() -> impl IntoView {
     let ctx = expect_context::<Ctx>();
@@ -225,6 +222,7 @@ fn Folders() -> impl IntoView {
                 on:click=move |_| {
                     // The end of a drag
                     if ctx.drag.moving.get_untracked() { return; }
+                    if ctx.renaming.with_untracked(Option::is_some) { ctx.renaming.set(None); }
                     if !ctx.setup.with_untracked(|s| s.settings.beside) { ctx.opened.set(None); } ctx.show(source.clone()); actions::to_mails(ctx); }>
                 {icon.map(icons::icon)}<span class=tag style=color>{label}</span>{(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
             </button>
@@ -248,10 +246,36 @@ fn Folders() -> impl IntoView {
                 let at = a.name.clone();
                 let (under, refused) = ({ let a = a.name.clone(); move || ctx.is_under(&a, "") }, { let a = a.name.clone(); move || ctx.drag.moving.get() && ctx.dropping(&a, "").is_none() });
                 view! { <div class="account"><h3 data-account=at data-folder="" class:under=under class:refused=refused on:contextmenu=move |ev| ctx.folder_menu(&ev, &account, None)>{icons::ring(ctx, a.name.clone())}<span>{a.name}</span><div class="tools">{failed}{add}</div>{email}</h3>
-                    {nested(&folders).into_iter().map(|n| { let f = n.folder; let color = f.tag().and_then(|t| ctx.tag_color(t)); entry(None, if f.kind == FolderKind::Inbox { ctx.t("inbox") } else { n.name }, f.unread, n.depth, color, Source::Folder { account: f.account, name: f.name }) }).collect_view()}</div> }
+                    {nested(&folders).into_iter().map(|n| { let f = n.folder;
+                        if let Some(typed) = ctx.renaming.with(|r| r.as_ref().filter(|(r, _)| r.account == f.account && r.name == f.name).map(|(_, typed)| typed.clone())) { return view! { <NameChanged folder=f typed depth=n.depth/> }.into_any(); }
+                        let color = f.tag().and_then(|t| ctx.tag_color(t)); entry(None, title(&folders, &f, &n.name, |k| ctx.t(k)), f.unread, n.depth, color, Source::Folder { account: f.account, name: f.name }).into_any() }).collect_view()}</div> }
             }).collect_view()}
         </nav>
     }
+}
+
+/// The line of a folder while its name is changed: Enter keeps it, Escape leaves it as it was.
+#[component]
+fn NameChanged(folder: Folder, typed: String, depth: usize) -> impl IntoView {
+    let ctx = expect_context::<Ctx>();
+    focus_soon(".renaming");
+    let key = move |ev: web_sys::KeyboardEvent| {
+        if ev.is_composing() || !matches!(ev.key().as_str(), "Enter" | "Escape") { return; }
+        ev.prevent_default();
+        let typed = ctx.renaming.with_untracked(|r| r.as_ref().map(|(_, typed)| typed.clone()));
+        ctx.renaming.set(None);
+        ctx.refocus();
+        if ev.key() == "Enter" && let Some(typed) = typed { ctx.rename_folder(folder.clone(), typed); }
+    };
+    // The keyboard gone elsewhere leaves it; to another folder, its click does: the lines are drawn again
+    let left = move |ev: web_sys::FocusEvent| {
+        let to = ev.related_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        if to.is_some_and(|e| e.closest(".entries").ok().flatten().is_none()) { ctx.renaming.set(None); }
+    };
+    // What is typed is kept without drawing the lines again; a synchronisation does
+    view! { <input type="text" class="entry renaming" spellcheck="false" style=format!("--depth: {depth}") aria-label=ctx.t("folder_new_name") value=typed on:keydown=key on:blur=left
+        on:focus=move |ev| { let e = event_target::<web_sys::HtmlInputElement>(&ev); let end = e.value().encode_utf16().count() as u32; let _ = e.set_selection_range(end, end); }
+        on:input=move |ev| ctx.renaming.update_untracked(|r| if let Some((_, typed)) = r { *typed = event_target_value(&ev); })/> }
 }
 
 #[component]

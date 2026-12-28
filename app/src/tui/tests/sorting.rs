@@ -110,13 +110,13 @@ fn an_error_stays_while_the_cursor_moves() {
 #[test]
 fn the_account_named_over_the_list_and_past_the_colours() {
     let mut b = bench();
-    b.sees(&["INBOX "]);
-    assert!(!b.screen().contains("INBOX · work"));
+    b.sees(&["Inbox "]);
+    assert!(!b.screen().contains("Inbox · work"));
     for i in 0..6 { b.app.engine.save_account(None, Account { name: format!("more{i}"), ..Account::guess(&format!("me@y{i}.org")) }, "secret").unwrap(); }
     b.app.engine.sync_all();
     b.wait();
     b.app.refresh();
-    b.sees(&["INBOX · work"]);
+    b.sees(&["Inbox · work"]);
     b.app.show(Source::Inboxes);
     let screen = b.screen();
     let list: Vec<&str> = screen.lines().filter(|l| l.contains("Ann") && l.contains("work ")).collect();

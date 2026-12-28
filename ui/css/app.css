@@ -102,6 +102,7 @@ button.tool.on path { fill: currentColor; }
 .entry { display: flex; width: 100%; gap: .7em; padding: .42em .7em; border: 0; text-align: left; color: var(--fg-dim); }
 .entry > span:not(.badge, .date) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account .entry { padding-left: calc(2.15em + var(--depth, 0) * 1.1em); }
+.entry.renaming { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: text; }
 .entry:hover { color: var(--fg); }
 .entry.unread { font-weight: 700; color: var(--fg); }
 .entry[aria-current=true] { background: color-mix(in srgb, var(--accent) 45%, var(--bg2)); color: var(--fg); font-weight: 700; }
@@ -163,7 +164,7 @@ button.tool.on path { fill: currentColor; }
 .toast button { border-color: var(--fg-dim); font-weight: 700; }
 .toast.done p { display: flex; align-items: center; gap: .6em; border-color: var(--green); font-weight: 700; }
 .toast.done .icon { color: var(--green); stroke-width: 3; }
-.toast.error p { border-color: var(--red); animation: none; }
+.toast.error p { border-color: var(--red); animation-delay: 10s; }
 .status.error { color: var(--red); }
 @keyframes leave { to { opacity: 0; visibility: hidden; } }
 

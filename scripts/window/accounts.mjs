@@ -8,6 +8,17 @@ export async function firstAccount(b) {
     await b.shot('welcome');
     await b.click('.welcome .main');
     await b.check('its form opens', "!!document.querySelector('.settings input[type=email]')");
+    await b.type('me@unknown.org');
+    await b.key('Tab');
+    await b.check('servers guessed are told under the test', "!!document.querySelector('.try + [role=status] .found-servers.error') && document.querySelectorAll('.found-servers').length === 1");
+    await b.shot('guessed-servers');
+    await b.type('secret');
+    await b.key('Tab');
+    await b.key('Tab');
+    await b.check('servers that work are no longer told as guessed', "document.querySelectorAll('.try .good').length === 2 && !document.querySelector('.found-servers')");
+    await b.click('.settings form .toolbar button:not(.main)');
+    await b.click('.settings button.main');
+    await b.click('.settings input[type=email]');
     await b.type('me@found.org');
     await b.key('Tab');
     await b.check('the servers are found', "document.querySelector('.found-servers')?.textContent.includes('imap.found.org:993') && !document.querySelector('details').open");
@@ -15,6 +26,7 @@ export async function firstAccount(b) {
     await b.type('wrong');
     await b.key('Enter');
     await b.check('a wrong password is told', "!!document.querySelector('.toast.error') && !!document.querySelector('.settings form')");
+    await b.check('and leaves by itself', "(s => s.animationName === 'leave' && s.animationDelay === '10s')(getComputedStyle(document.querySelector('.toast.error p')))");
     await b.click('.settings .password button');
     await b.check('the password is seen', "document.querySelector('.settings .password input').type === 'text' && document.querySelector('.settings .password input').value === 'wrong'");
     await b.click('.settings .password button');
@@ -31,4 +43,9 @@ export async function firstAccount(b) {
     await b.key('Enter');
     await b.check('an account ready is told with joy', "document.querySelector('.ready')?.textContent.includes('me@found.org') && !!document.querySelector('.confetti i') && !document.querySelector('.settings form')");
     await b.shot('account-added');
+    await b.js("document.querySelector('.settings .option button').click()");
+    await b.check('its form opens again', "!!document.querySelector('.settings form')");
+    await b.js("document.querySelector('.settings form button[type=submit]').click()");
+    await b.check('a change is only said kept', "document.querySelector('.status.done')?.textContent.includes('Changes saved for me@found.org') && !document.querySelector('.ready, .confetti, .settings form')");
+    await b.shot('account-changed');
 }

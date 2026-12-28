@@ -1,7 +1,7 @@
 //! Folders inside others: an IMAP server tells it by the names, `Clients/Dupont`
 //! or `Clients.Dupont`.
 
-use crate::mail::{Folder, FolderKind};
+use crate::mail::{short, Folder, FolderKind};
 use crate::names::fold;
 
 /// A folder at its place under the others.
@@ -31,6 +31,13 @@ pub fn parent<'a>(folders: &'a [Folder], f: &Folder) -> Option<&'a Folder> {
 
 /// The name of `f` in the folder it is in.
 pub fn own_name<'a>(folders: &[Folder], f: &'a Folder) -> &'a str { parent(folders, f).and_then(|p| inside(&p.label, &f.label, f.sign)).unwrap_or(&f.label) }
+
+/// What the folder `f` is called on the screen, `name` being its own: those with a purpose by
+/// it, in the language of the user. Not when two have the same, nor inside another.
+pub fn title(folders: &[Folder], f: &Folder, name: &str, text: impl Fn(&str) -> String) -> String {
+    let alone = parent(folders, f).is_none() && folders.iter().filter(|o| o.account == f.account && o.kind == f.kind).count() < 2;
+    f.kind.text().filter(|_| alone).map_or_else(|| short(name).to_string(), text)
+}
 
 /// The folders, each followed by those it holds.
 pub fn nested(folders: &[Folder]) -> Vec<Nested> {
@@ -62,6 +69,13 @@ mod tests {
     #[test]
     fn those_inside_follow() {
         assert_eq!(["A", "A.B", "AB", "Z"].map(|n| renamed(n, "A", "X.A", None)), [Some("X.A".into()), Some("X.A.B".into()), None, None]);
+    }
+
+    #[test]
+    fn titles_by_purpose() {
+        let titles = |names: &[&str]| { let all: Vec<Folder> = names.iter().map(|n| folder(n)).collect(); all.iter().map(|f| title(&all, f, &f.label, |k| format!("<{k}>"))).collect::<Vec<_>>() };
+        assert_eq!(titles(&["INBOX", "INBOX.INBOX.Sent", "INBOX.INBOX.Junk", "INBOX.test"]), ["<inbox>", "<folder_sent>", "<folder_junk>", "test"]);
+        assert_eq!(titles(&["Sent", "INBOX.Sent Items", "Clients", "Clients.Archives"]), ["Sent", "Sent Items", "Clients", "Clients.Archives"]);
     }
 
     #[test]

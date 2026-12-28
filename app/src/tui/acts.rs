@@ -7,6 +7,7 @@ use mince_core::keybindings::display;
 use mince_core::keybindings::MailAction;
 use mince_core::line::marked;
 use mince_core::list::{after, apply, behind, in_junk, emptied_by, in_trash, is_junk, is_trash, of_one_account, tag_choices};
+use mince_core::folders::title;
 use mince_core::mail::{Envelope, Folder, MailId};
 use mince_core::wire::Action;
 use std::collections::HashSet;
@@ -150,12 +151,14 @@ impl App {
         self.ok(ids)
     }
 
+    pub fn folder_title(&self, f: &Folder) -> String { title(&self.folders().cloned().collect::<Vec<_>>(), f, &f.label, |k| self.t(k)) }
+
     /// The folders the mails can go to: those of their account.
     pub fn choose_folder(&mut self) {
         let ids: Vec<MailId> = self.targets().into_iter().map(|e| e.id).collect();
         let Some(first) = ids.first() else { return };
         if !of_one_account(&ids) { return self.error_text("error_move_accounts", ""); }
-        let items = self.folders().filter(|f| f.account == first.account && f.name != first.folder).map(|f| (f.label.clone(), Command::Act(ids.clone(), Action::Move(f.name.clone())))).collect();
+        let items = self.folders().filter(|f| f.account == first.account && f.name != first.folder).map(|f| (self.folder_title(f), Command::Act(ids.clone(), Action::Move(f.name.clone())))).collect();
         self.popup = Some(Popup::Choose(Choice::new(&self.t("move_to"), items)));
     }
 

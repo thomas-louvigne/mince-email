@@ -322,7 +322,8 @@ impl App {
     fn save_account(&mut self, form: &Form) {
         let (was, account, password) = form.read();
         let (new, name, form) = (was.is_none() && !account.only_sends(), account.name.clone(), form.clone());
-        let ready = format!("{} {}", self.texts.with("account_ready", &[("name", &name)]), self.texts.with(account.ready_note(was.is_none()), &[("email", &account.email)]));
+        let ready = if was.is_some() { self.texts.with("account_changed", &[("name", &name)]) }
+            else { format!("{} {}", self.texts.with("account_ready", &[("name", &name)]), self.texts.with(account.ready_note(), &[("email", &account.email)])) };
         self.say("account_checking");
         self.job(move |e| e.save_account(was.as_deref(), account, &password), move |app, r| match r {
             Ok(()) => {

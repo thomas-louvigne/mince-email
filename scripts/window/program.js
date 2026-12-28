@@ -85,7 +85,7 @@ const COMMANDS = {
     delete_signature: ({ file }) => { ANSWERS.setup.signatures = ANSWERS.setup.signatures.filter(s => s.file !== file); },
     test_account: ({ password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; },
     test_contacts: ({ password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; },
-    save_account: ({ account, password }) => { if (password !== 'secret') throw { key: 'error_login', detail: 'no' }; ANSWERS.setup.accounts.push(account); },
+    save_account: ({ was, account, password }) => { const all = ANSWERS.setup.accounts, at = all.findIndex(a => a.name === was); if (at < 0 && password !== 'secret') throw { key: 'error_login', detail: 'no' }; all.splice(at < 0 ? all.length : at, 1, account); },
 };
 window.__TAURI__ = {
     event: { listen: async (_, then) => { window.tell = payload => then({ payload }); } },

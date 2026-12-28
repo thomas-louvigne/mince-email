@@ -150,7 +150,7 @@ fn dragged_to_a_folder() {
     assert_eq!(b.fake.world().judged.last(), Some(&("Spam".to_string(), false)));
     // All those selected go together; a key lets them go
     b.press("Home");
-    b.click("INBOX");
+    b.click("Inbox");
     b.press("ctrl+a");
     b.mouse(down, "Lunch");
     b.mouse(drag, "Trash");
@@ -209,8 +209,17 @@ fn the_menu_of_a_folder() {
     b.press("shift+F10");
     b.write("rename");
     b.press("Enter");
-    b.sees(&["New name", "Dupont"]);
-    b.write("e");
+    // In its line, not over the screen
+    b.sees(&["    Dupont"]);
+    assert!(b.app.popup.is_none() && !b.screen().contains("New name"));
+    b.write("x");
+    b.sees(&["    Dupontx"]);
+    b.press("Escape");
+    assert!(b.app.renaming.is_none() && !b.screen().contains("Dupontx"));
+    b.press("shift+F10");
+    b.write("rename");
+    b.press("Enter");
+    b.app.paste("e");
     b.press("Enter");
     b.sees(&["Tag renamed “Duponte”.", "    Duponte"]);
     assert_eq!(b.app.source, Source::Folder { account: "work".into(), name: "Clients.Duponte".into() });
@@ -249,7 +258,7 @@ fn a_tag_dragged_then_coloured() {
     let (down, drag, up) = (MouseEventKind::Down(MouseButton::Left), MouseEventKind::Drag(MouseButton::Left), MouseEventKind::Up(MouseButton::Left));
     b.click("  Bills");
     b.mouse(down, "  Bills");
-    b.mouse(drag, "INBOX");
+    b.mouse(drag, "Inbox");
     b.sees(&["Bills → …"]);
     b.mouse(drag, "  Clients");
     b.sees(&["Bills → Clients"]);
@@ -339,7 +348,7 @@ fn the_trash_emptied_once_asked() {
     b.wait();
     assert_eq!((left(&b), b.app.mails.len()), (before, before));
     // From the menu of the folder, whatever the list shows
-    b.click("INBOX");
+    b.click("Inbox");
     let at = b.app.entries.iter().position(|e| matches!(e, crate::tui::state::Entry::Folder(f) if f.name == "Trash")).unwrap();
     b.app.folder_menu(at);
     b.write("Empty");

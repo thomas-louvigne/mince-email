@@ -123,10 +123,10 @@ impl Account {
     /// one is, and each of its servers has a host.
     pub fn can_try(&self, password: &str) -> bool { !password.is_empty() && self.services().iter().all(|&s| !self.server(s).host.trim().is_empty()) }
 
-    /// What is told under its name once saved, its connection working, as the key
-    /// of its text: its mails arrive, mails leave from it, or the changes are kept.
-    pub fn ready_note(&self, new: bool) -> &'static str {
-        if self.only_sends() { "account_ready_sends" } else if new { "account_ready_mails" } else { "account_ready_changed" }
+    /// What is told under its name once added, its connection working, as the key
+    /// of its text: its mails arrive, or mails leave from it.
+    pub fn ready_note(&self) -> &'static str {
+        if self.only_sends() { "account_ready_sends" } else { "account_ready_mails" }
     }
 
     pub fn server(&self, service: Service) -> &Server { match service { Service::Imap => &self.imap, Service::Smtp => &self.smtp } }
@@ -209,8 +209,8 @@ mod tests {
     #[test]
     fn told_once_ready() {
         let a = Account::guess("me@example.org");
-        assert_eq!((a.ready_note(true), a.ready_note(false)), ("account_ready_mails", "account_ready_changed"));
-        assert_eq!(Account { inbox_of: "work".into(), ..a }.ready_note(true), "account_ready_sends");
+        assert_eq!(a.ready_note(), "account_ready_mails");
+        assert_eq!(Account { inbox_of: "work".into(), ..a }.ready_note(), "account_ready_sends");
     }
 
     #[test]

@@ -12,14 +12,14 @@ use mince_core::highlight::Marks;
 use mince_core::keybindings::{display, Place};
 use mince_core::layout::Column;
 use mince_core::line::{needs_names, nothing, titled};
-use mince_core::folders::{nested, Nested};
+use mince_core::folders::{self, nested, Nested};
 use mince_core::mail::{join_addresses, size_shown, Attachment, Folder, FolderKind};
 use mince_core::Frame as Part;
 use mince_core::tags::color;
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Wrap};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Wrap};
 use ratatui::Frame;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -53,7 +53,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.tab_bar = tabs;
     if bar > 0 { f.render_widget(Tabs::new(app.tab_names()).select(app.tabs.at()).style(DIM).highlight_style(HERE), tabs); }
     if app.in_settings() {} else if app.in_contacts() { contacts::draw(f, app, screen); } else if screen.width < NARROW { narrow(f, app, screen); } else { wide(f, app, screen); }
-    status(f, app, bottom);
+    // The name being changed, when its line is not on the screen
+    let folders = app.areas.iter().any(|(_, f)| *f == Focus::Folders);
+    match &app.renaming {
+        Some((_, input)) if !folders || app.renamed_at().is_none() => input::draw_field(f, bottom, Span::styled(format!("{}: ", app.t("folder_new_name")), DIM), input, true),
+        _ => status(f, app, bottom),
+    }
     over::draw(f, app, screen);
 }
 
@@ -127,7 +132,7 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
         (Part::Mails, Source::Inboxes) => app.t("all_inboxes"),
         (Part::Mails, Source::Starred) => app.t("starred"),
         (Part::Mails, Source::Drafts) => app.t("drafts"),
-        (Part::Mails, Source::Folder { account, name }) => titled(app.folders().find(|f| f.account == *account && f.name == *name).map_or(name, |f| &f.label), account, &app.engine.accounts()),
+        (Part::Mails, Source::Folder { account, name }) => titled(&app.folders().find(|f| f.account == *account && f.name == *name).map_or(name.clone(), |f| app.folder_title(f)), account, &app.engine.accounts()),
         _ => app.t(part.label()),
     };
     let title = if part == Part::Mails && !app.picked.is_empty() { format!("{title} · {}", app.texts.with("selected_count", &[("count", &app.picked.len().to_string())])) } else { title };
@@ -140,12 +145,20 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
     let here = if focused { HERE } else { BOLD };
     match part {
         Part::Folders => {
-            let folders: Vec<Folder> = app.folders().cloned().collect();
-            let places = nested(&folders);
+            let all: Vec<Folder> = app.folders().cloned().collect();
+            let mut places = nested(&all);
+            for n in &mut places { n.name = folders::title(&all, &n.folder, &n.name, |k| app.t(k)); }
             let lines: Vec<Line> = app.entries.iter().map(|e| entry(app, e, &places, width)).collect();
             let under = app.held.as_ref().and_then(|h| h.over);
-            app.folder_list.select(Some(under.unwrap_or(app.entry_at)));
+            let renamed = app.renamed_at();
+            app.folder_list.select(Some(under.or(renamed).unwrap_or(app.entry_at)));
             f.render_stateful_widget(List::new(lines).highlight_style(if under.is_some() { HERE } else { here }), inside, &mut app.folder_list);
+            if let (Some(at), Some((folder, input))) = (renamed, &app.renaming) {
+                let row = Rect { y: inside.y + (at - app.folder_list.offset()) as u16, height: 1, ..inside }.intersection(inside);
+                let depth = places.iter().find(|n| n.folder.name == folder.name && n.folder.account == folder.account).map_or(0, |n| n.depth);
+                f.render_widget(Clear, row);
+                input::draw_field(f, row, Span::raw("  ".repeat(depth + 1)), input, true);
+            }
         }
         Part::Mails => {
             let Some(items) = mails(app, width) else {
@@ -332,7 +345,8 @@ fn compose(f: &mut Frame, app: &mut App, area: Rect) {
     let has_keys = focused && !popup;
     let rows = c.rows();
     for (y, &n) in rows.iter().enumerate().take(head.height as usize) {
-        input::draw(f, Rect { y: head.y + y as u16, height: 1, ..head }, Span::styled(format!("{}: ", texts.get(FIELDS[n])), DIM), &c.fields[n], has_keys && c.field == Some(n));
+        let (row, label) = (Rect { y: head.y + y as u16, height: 1, ..head }, Span::styled(format!("{}: ", texts.get(FIELDS[n])), DIM));
+        input::draw_field(f, row, label, &c.fields[n], has_keys && c.field == Some(n));
     }
     let mut lines: Vec<Line> = vec![Line::styled(c.bar(texts).iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>().join(" "), Style::new().fg(Color::Cyan))];
     lines.extend(c.draft.attachments.iter().map(|a| Line::styled(format!("⎘ {a}"), Style::new().fg(Color::Cyan))));

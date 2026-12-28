@@ -26,7 +26,7 @@ maps a folder without reading it.
   and `backend` stays above the threshold of `scripts/check.sh`.
 - No dead code: what was copied from Orgamnesia and is not used here is removed.
 - Parity: everything works in the window **and** the terminal.
-- Everything happens in the main window: a tab, or a place in the page. No new popup, modal or dialog.
+- **No popup**, modal or dialog, in the window or the terminal: things happen where they are shown (a name is changed in its line), in a tab, or in a place of the page. Those that remain go when what they do is worked on.
 - Every text of the interface goes through the translations (English and French).
 - A setting missing from a YAML file means its default, never an error.
 - Received HTML is untrusted: cleaned, no scripts, remote images blocked by default.

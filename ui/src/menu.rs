@@ -58,7 +58,7 @@ impl Ctx {
             let Some(tag) = f.tag() else { return };
             let own = short(own_name(all, f)).to_string();
             lines.push(("tag_mail", self.with_values("menu_new_inside", &[("name", &own)]), asked(Some(tag.to_string()))));
-            lines.push(("edit", self.t("menu_rename"), open(Popup::Ask(AskFor::Rename(f.clone()), own.clone()))));
+            lines.push(("edit", self.t("menu_rename"), Command::Rename(f.clone())));
             let colors = std::iter::once(("close", None)).chain(COLORS.map(|c| (c, Some(c)))).map(|(sign, c)| (sign, self.t(&format!("tag_color_{}", c.unwrap_or("none"))), Command::Color(tag.to_string(), c)));
             lines.push(("more", self.t("menu_color"), open(Popup::Menu(colors.collect(), at))));
             let delete = Command::DeleteFolder(f.account.clone(), f.name.clone(), own.clone());

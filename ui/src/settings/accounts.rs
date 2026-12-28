@@ -43,11 +43,12 @@ pub fn Accounts() -> impl IntoView {
     }).collect_view();
     move || match form.get() {
         Some(was) => view! { <Form was=was sending=sending.get_untracked() ready=ready close=move || { sending.set(false); form.set(None); }/> }.into_any(),
-        None => view! { {move || ready.get().map(|(title, text)| view! { <Ready title=title text=text ready=ready/> })} <Invite/> {list()} <button class="main" on:click=move |_| form.set(Some(None))>{icon("add")}{ctx.t("account_add")}</button>
+        None => view! { {move || ready.get().map(|(title, text)| view! { <Ready title=title text=text ready=ready/> })} <Invite/> {list()}
+            <div class="toolbar adding"><button class="main" on:click=move |_| form.set(Some(None))>{icon("add")}{ctx.t("account_add")}</button>
             <Show when=move || ctx.setup.with(|s| mailboxes(&s.accounts).next().is_some())>
                 <button on:click=move |_| { sending.set(true); form.set(Some(None)); crate::compose::focus_soon(".settings input[type=email]"); }>{icon("add")}{ctx.t("account_add_sender")}</button>
-                <p class="help">{ctx.t("account_help_sender")}</p>
-            </Show>
+            </Show></div>
+            <Show when=move || ctx.setup.with(|s| mailboxes(&s.accounts).next().is_some())><p class="help">{ctx.t("account_help_sender")}</p></Show>
         }.into_any(),
     }
 }
@@ -87,7 +88,14 @@ fn look_for_servers(ctx: Ctx, account: RwSignal<Account>, email: String, searchi
     });
 }
 
-/// What was found of the servers: being looked for, sure or guessed.
+/// The servers found for the address, and whether they are sure.
+fn servers_found(ctx: Ctx, a: &Account, sure: bool) -> impl IntoView + use<> {
+    view! {
+        <div class="found-servers" class:error=!sure>{ctx.t(if sure { "account_found" } else { "account_guessed" })}{(!a.only_sends()).then(|| view! { <code>{format!("IMAP {}:{}", a.imap.host, a.imap.port)}</code> })}<code>{format!("SMTP {}:{}", a.smtp.host, a.smtp.port)}</code></div>
+    }
+}
+
+/// Under the address: its servers being looked for, or found for sure.
 #[component]
 fn FoundServers(account: RwSignal<Account>, searching: ReadSignal<bool>, found: RwSignal<Option<bool>>) -> impl IntoView {
     let ctx = expect_context::<Ctx>();
@@ -95,26 +103,25 @@ fn FoundServers(account: RwSignal<Account>, searching: ReadSignal<bool>, found: 
     view! {
         <div role="status">
             {move || searching.get().then(|| view! { <p class="found-servers">{ctx.with_values("account_searching", &[("domain", &domain())])}</p> })}
-            {move || found.get().filter(|_| !searching.get()).map(|sure| account.with(|a| view! {
-                <div class="found-servers" class:error=!sure>{ctx.t(if sure { "account_found" } else { "account_guessed" })}{(!a.only_sends()).then(|| view! { <code>{format!("IMAP {}:{}", a.imap.host, a.imap.port)}</code> })}<code>{format!("SMTP {}:{}", a.smtp.host, a.smtp.port)}</code></div>
-            }))}
+            {move || (found.get() == Some(true) && !searching.get()).then(|| account.with(|a| servers_found(ctx, a, true)))}
         </div>
     }
 }
 
-/// The account saved once its servers let it in, told with joy; the contacts of a
-/// new one looked for.
+/// The account saved once its servers let it in. A new one is told with joy and its
+/// contacts looked for; a change only says that it is kept.
 async fn save(ctx: Ctx, was: Option<String>, account: Account, password: String, ready: RwSignal<Option<(String, String)>>, close: impl Fn()) -> Answer<()> {
     ask::<()>("save_account", json!({ "was": was, "account": &account, "password": password })).await?;
-    let new = was.is_none() && !account.only_sends();
-    let text = ctx.with_values(account.ready_note(was.is_none()), &[("email", &account.email)]);
+    let (added, receives) = (was.is_none(), !account.only_sends());
+    let text = ctx.with_values(account.ready_note(), &[("email", &account.email)]);
     let name = account.name;
     ctx.say(String::new());
     close();
-    ready.set(Some((ctx.with_values("account_ready", &[("name", &name)]), text)));
+    if added { ready.set(Some((ctx.with_values("account_ready", &[("name", &name)]), text))); }
     ctx.load_setup().await?;
     ctx.refresh().await?;
-    if new && ctx.find_contacts(Some(name.clone())).await.is_err() { ctx.say(ctx.with_values("account_added_no_contacts", &[("name", &name)])); }
+    if !added { ctx.succeed(ctx.with_values("account_changed", &[("name", &name)])); }
+    if added && receives && ctx.find_contacts(Some(name.clone())).await.is_err() { ctx.say(ctx.with_values("account_added_no_contacts", &[("name", &name)])); }
     Ok(())
 }
 
@@ -132,9 +139,12 @@ fn Form(was: Option<Account>, sending: bool, ready: RwSignal<Option<(String, Str
     let only_sends = Memo::new(move |_| account.with(Account::only_sends));
     let found = RwSignal::new(None::<bool>);
     let (searching, set_searching) = signal(false);
+    // The servers let in: that they were guessed no longer matters
+    let works = RwSignal::new(false);
     let email = move |ev| {
         let email = event_target_value(&ev).trim().to_string();
         account.update(|a| a.email = email.clone());
+        works.set(false);
         if new && email.contains('@') { look_for_servers(ctx, account, email, set_searching, found); }
     };
     let was_named = name_was.clone();
@@ -173,7 +183,8 @@ fn Form(was: Option<Account>, sending: bool, ready: RwSignal<Option<(String, Str
             {text("account_smtp_port", |a| a.smtp.port.to_string(), |a, v| a.smtp.port = v.parse().unwrap_or(0))}
             {security("account_smtp_security", |a| a.smtp.security, |a, v| a.smtp.security = v)}
             </details>
-            <Try tests=tests asked=asked/>
+            <Try tests=tests asked=asked on_works=Callback::new(move |()| works.set(true))/>
+            <div role="status">{move || (found.get() == Some(false) && !searching.get() && !works.get()).then(|| account.with(|a| servers_found(ctx, a, false)))}</div>
             <h3>{ctx.t("account_section_profile")}</h3>
             {text("account_name", |a| a.name.clone(), |a, v| a.name = v)}
             {text("account_full_name", |a| a.full_name.clone(), |a, v| a.full_name = v)}

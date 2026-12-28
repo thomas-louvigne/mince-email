@@ -33,7 +33,8 @@ pub type Test = (&'static str, &'static str, Value);
 
 /// The button that tries the servers of `tests`, and what each of them said.
 #[component]
-pub fn Try(#[prop(into)] tests: Callback<(), Vec<Test>>, /** Each change of it tries them too. */ #[prop(optional, into)] asked: Option<Signal<u32>>) -> impl IntoView {
+pub fn Try(#[prop(into)] tests: Callback<(), Vec<Test>>, /** Each change of it tries them too. */ #[prop(optional, into)] asked: Option<Signal<u32>>,
+    /** What is done once they all let in. */ #[prop(optional, into)] on_works: Option<Callback<()>>) -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     // Without an answer yet: none
     let tried = RwSignal::new(Vec::<(&'static str, Option<Result<(), Failure>>)>::new());
@@ -48,6 +49,7 @@ pub fn Try(#[prop(into)] tests: Callback<(), Vec<Test>>, /** Each change of it t
                 // The form is closed, or changed meanwhile
                 if tried.is_disposed() || !untrack(|| tests.run(())).contains(&test) { return Ok(()); }
                 tried.update(|t| if let Some(t) = t.iter_mut().find(|t| t.0 == test.0) { t.1 = Some(said); });
+                if let (true, Some(f)) = (tried.with_untracked(|t| t.iter().all(|(_, said)| matches!(said, Some(Ok(()))))), on_works) { f.run(()); }
                 Ok(())
             });
         }

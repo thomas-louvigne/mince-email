@@ -57,7 +57,8 @@ summary { padding: .5em 0; font-weight: 700; cursor: pointer; }
 summary .servers { margin-left: .8em; font-weight: 400; font-family: 'JetBrains Mono', monospace; font-size: .85em; color: var(--fg-dim); }
 form > h3 { margin: 2em 0 .4em; color: var(--accent2); text-transform: uppercase; letter-spacing: .06em; font-size: .85em; }
 form > h3:first-of-type { margin-top: .4em; }
-form > .toolbar { margin-top: 1.4em; }
+.settings form > h3:not(:first-of-type) { margin-top: 2em; }
+.settings form > .toolbar { margin-top: 1.4em; }
 .found-servers { margin: 0 0 1em; padding: .8em 1em; border-radius: 10px; background: var(--bg3); line-height: 1.5; }
 .found-servers.error { background: none; border: 1px solid var(--yellow); }
 .found-servers code { display: block; font-family: 'JetBrains Mono', monospace; font-size: .88em; }
@@ -83,13 +84,18 @@ form > .toolbar { margin-top: 1.4em; }
 label + .help { margin: .8em 0 0; }
 .settings textarea { flex: 0 1 30em; min-width: 0; padding: .5em .7em; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); font: inherit; color: inherit; resize: vertical; }
 .signature-text { align-items: flex-start; }
-.settings button.main + button { margin-left: .6em; }
+/* What is done is on the right, as on the lines; what adds one is under the list */
+.settings .toolbar { justify-content: flex-end; gap: .8em; margin-top: 1em; }
+.settings .adding { justify-content: flex-start; margin-bottom: .8em; }
 .option > .password { flex: 0 1 22em; min-width: 0; position: relative; display: flex; }
 .password input { flex: 1; min-width: 0; padding-right: 2.6em !important; }
 .password .tool { position: absolute; right: .2em; top: 0; bottom: 0; margin: auto; height: 2em; }
 .password .tool[aria-pressed=true] { color: var(--accent); }
-.try { margin-top: 1em; }
-.try .help { margin: .4em 0 0; }
+.try { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: .8em; margin-top: 1em; }
+.try > * { grid-column: 1 / -1; }
+.try > button { grid-area: 1 / 2; }
+.try + [role=status] .found-servers { margin-top: 1em; }
+.try > .help { grid-area: 1 / 1; margin: 0; }
 .try p { display: flex; align-items: center; gap: .5em; margin: .6em 0 0; }
 .try .icon { flex: none; stroke-width: 3; }
 .try .good .icon { color: var(--green); }

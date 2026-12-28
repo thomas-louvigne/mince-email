@@ -2,7 +2,7 @@
 
 use super::input::{self, Input};
 use super::settings::Panel;
-use super::state::App;
+use super::state::{App, Focus};
 use crossterm::event::{KeyCode, KeyEvent};
 use mince_core::wire::{Action, Source};
 use mince_core::keybindings::{display, AppAction, ComposeAction, ContactAction, EditorAction, MailAction, Place};
@@ -18,6 +18,8 @@ pub enum Command {
     Mail(MailAction),
     Compose(ComposeAction),
     Editor(EditorAction),
+    /// The name of the folder to change, in its line.
+    Rename(Folder),
     Act(Vec<MailId>, Action),
     DeleteDraft(String),
     DeleteAllSpam(Source),
@@ -64,8 +66,6 @@ pub enum Ask {
     Search, Attach, Image, Link, Import,
     /// Its name, in this account and this tag.
     Folder(String, Option<String>),
-    /// Another name for it.
-    Rename(Folder),
     /// The folder where to save this attachment of the mail, or all.
     SaveIn(MailId, Option<usize>),
 }
@@ -145,7 +145,7 @@ impl App {
             }
             Popup::Ask { title, ask, mut input } => {
                 if key.code == KeyCode::Enter {
-                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Import => self.read_import(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()), Ask::Rename(f) => self.rename_folder(f, input.value()) };
+                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Import => self.read_import(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()) };
                 }
                 input::press(&mut input, key);
                 self.popup = Some(Popup::Ask { title, ask, input });
@@ -185,7 +185,8 @@ impl App {
             Command::CreateFolder(account, name) => self.job({ let name = name.clone(); move |e| e.create_folder(&account, &name) }, move |app, r| if app.ok(r).is_some() { app.refresh(); app.say_with("folder_created", &[("name", &name)]); }),
             Command::Color(tag, color) => self.color_tag(tag, color),
             Command::Colors(title, items) => self.popup = Some(Popup::Choose(Choice::new(&title, items))),
-            Command::Ask(ask, text) => self.popup = Some(Popup::ask(self.t(if matches!(ask, Ask::Rename(_)) { "folder_new_name" } else { "folder_name" }), ask, &text)),
+            Command::Rename(f) => { self.renaming = Some((f.clone(), Input::from(self.name_alone(&f)))); self.focus = Focus::Folders; }
+            Command::Ask(ask, text) => self.popup = Some(Popup::ask(self.t("folder_name"), ask, &text)),
             Command::Confirm(text, then) => self.popup = Some(Popup::Confirm { text, then: *then }),
             Command::DeleteFolder(account, folder, name) => self.job(move |e| e.delete_folder(&account, &folder), move |app, r| { let done = app.ok(r); app.refresh(); if done.is_some() { app.say_with("folder_deleted", &[("name", &name)]); } }),
             Command::WriteTo(recipient) => self.write_mail_to(&recipient),

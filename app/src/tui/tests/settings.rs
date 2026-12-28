@@ -46,6 +46,12 @@ fn an_account_added_then_removed() {
     b.sees(&["✓ Account me@x.org ready: the connection works. Its mails are on their way."]);
     let at = b.place("Account me@x.org ready");
     assert_eq!(b.terminal.backend().buffer()[at].fg, ratatui::style::Color::Green);
+    // Changed, it only says so
+    b.app.open_settings();
+    b.press("Enter");
+    for _ in 0..20 { b.press("Enter"); if !b.app.status.0.is_empty() && b.app.status.0.contains("Changes saved") { break; } }
+    b.sees(&["✓ Changes saved for me@x.org."]);
+    assert!(!b.screen().contains("the connection works"));
     b.app.open_settings();
     b.press("Delete");
     b.sees(&["stay on the server"]);
@@ -106,7 +112,7 @@ fn frames_moved_and_hidden() {
     assert!(layout.hidden.contains(&mince_core::Frame::Folders));
     assert!(!layout.column(mince_core::layout::Column::Left).contains(&mince_core::Frame::Folders));
     b.press("Escape");
-    assert!(!b.screen().contains("INBOX (2)"));
+    assert!(!b.screen().contains("Inbox (2)"));
 }
 
 #[test]

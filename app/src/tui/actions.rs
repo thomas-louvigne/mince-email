@@ -14,6 +14,7 @@ impl App {
         // Mails held by the mouse are let go
         if self.held.take().is_some_and(|h| h.moved) { self.status = Default::default(); return; }
         if self.popup.is_some() { return self.popup_key(&key); }
+        if self.renaming.is_some() { return self.renaming_key(&key); }
         let writing = self.focus == Focus::Compose && self.compose.is_some();
         if writing && self.editor_waits(&key) { return self.after_edit(); }
         let places = Place::TOGETHER[if !writing { 0 } else if self.compose.as_ref().is_some_and(|c| c.commands()) { 2 } else { 1 }];
@@ -240,6 +241,7 @@ impl App {
     pub fn mouse(&mut self, m: MouseEvent) {
         let here = Position::new(m.column, m.row);
         let pressed = m.kind == MouseEventKind::Down(MouseButton::Left);
+        if matches!(m.kind, MouseEventKind::Down(_)) { self.renaming = None; }
         if pressed && self.tab_bar.contains(here) && (self.popup.is_none() || self.in_settings() || self.in_contacts()) {
             if let Some(to) = self.tab_at((m.column - self.tab_bar.x) as usize) && to != self.tabs.at() { self.go_tab(to); }
             return;

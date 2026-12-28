@@ -119,10 +119,10 @@ impl Bench {
 #[test]
 fn the_inbox_then_a_mail() {
     let mut b = bench();
-    b.sees(&["INBOX (2)", "Lunch", "Ann", "Choose a mail", "Ctrl+Q Quit"]);
+    b.sees(&["Inbox (2)", "Lunch", "Ann", "Choose a mail", "Ctrl+Q Quit"]);
     b.on("Lunch");
     b.press("Enter");
-    b.sees(&["Noon?", "From: Ann <ann@x.org>", "INBOX (1)"]);
+    b.sees(&["Noon?", "From: Ann <ann@x.org>", "Inbox (1)"]);
     assert_eq!(b.app.focus, Focus::Reader);
     b.on("All");
     b.press("Enter");
@@ -384,7 +384,7 @@ fn mails_and_settings_in_tabs() {
     b.sees(&["Mails │ Lunch"]);
     b.press("ctrl+Tab");
     let screen = b.screen();
-    assert!(screen.contains("Noon?") && !screen.contains("INBOX"));
+    assert!(screen.contains("Noon?") && !screen.contains("Inbox"));
     // What is written stays in its tab
     b.press("ctrl+r");
     b.write("kept");
@@ -433,7 +433,7 @@ fn two_columns_take_turns() {
     assert!(b.screen().contains("Noon?") && !b.app.areas.iter().any(|(_, f)| *f == Focus::Mails));
     b.press("Escape");
     assert!(b.app.reading.is_none());
-    b.sees(&["Lunch", "INBOX"]);
+    b.sees(&["Lunch", "Inbox"]);
 }
 
 #[test]

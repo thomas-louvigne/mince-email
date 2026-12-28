@@ -1,8 +1,10 @@
 //! The folders of the user in the terminal: their menu, where a new one goes, their
 //! other names. The menu of a mail too.
 
+use super::input;
 use super::popup::{Ask, Choice, Command, New, Popup};
 use super::state::{App, Entry, Focus, Source};
+use crossterm::event::{KeyCode, KeyEvent};
 use mince_core::folders::{parents, renamed};
 use mince_core::line::menu;
 use mince_core::list::{behind, in_junk};
@@ -27,6 +29,22 @@ impl App {
         match inside {
             Some(tag) if !name.trim().is_empty() => self.command(Command::CreateFolder(account, format!("{tag}/{}", name.trim()))),
             _ => self.place_folder(New::Folder(account), name),
+        }
+    }
+
+    /// The line of the folder whose name is being changed.
+    pub fn renamed_at(&self) -> Option<usize> {
+        let (r, _) = self.renaming.as_ref()?;
+        self.entries.iter().position(|e| matches!(e, Entry::Folder(f) if f.account == r.account && f.name == r.name))
+    }
+
+    /// A key while a name is being changed: Enter keeps it, Escape leaves it as it was.
+    pub fn renaming_key(&mut self, key: &KeyEvent) {
+        let Some((f, mut input)) = self.renaming.take() else { return };
+        match key.code {
+            KeyCode::Enter => self.rename_folder(f, input.value()),
+            KeyCode::Esc => {}
+            _ => { input::press(&mut input, key); self.renaming = Some((f, input)); }
         }
     }
 
@@ -65,7 +83,7 @@ impl App {
     pub fn folder_menu(&mut self, at: usize) {
         let (account, folder) = match self.entries.get(at) { Some(Entry::Folder(f)) => (f.account.clone(), Some(f.clone())), Some(Entry::Account(name)) => (name.clone(), None), _ => return };
         let mut items = vec![(self.t("menu_new"), Command::Ask(Ask::Folder(account.clone(), None), String::new()))];
-        let title = folder.as_ref().map_or(account.clone(), |f| f.label.clone());
+        let title = folder.as_ref().map_or(account.clone(), |f| self.folder_title(f));
         if let Some(f) = &folder {
             let source = Source::Folder { account: f.account.clone(), name: f.name.clone() };
             match f.kind {
@@ -81,7 +99,7 @@ impl App {
             let own = self.name_alone(&f);
             let colors = std::iter::once(None).chain(COLORS.map(Some)).map(|c| (self.t(&format!("tag_color_{}", c.unwrap_or("none"))), Command::Color(tag.clone(), c))).collect();
             items.push((self.texts.with("menu_new_inside", &[("name", &own)]), Command::Ask(Ask::Folder(account.clone(), Some(tag)), String::new())));
-            items.push((self.t("menu_rename"), Command::Ask(Ask::Rename(f.clone()), own.clone())));
+            items.push((self.t("menu_rename"), Command::Rename(f.clone())));
             items.push((self.t("menu_color"), Command::Colors(own.clone(), colors)));
             items.push((self.t("menu_delete"), Command::Confirm(self.texts.with("folder_delete", &[("name", &own)]), Box::new(Command::DeleteFolder(account, f.name, own)))));
         }

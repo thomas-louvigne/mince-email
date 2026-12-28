@@ -97,6 +97,11 @@ impl FolderKind {
             _ => Self::Other,
         }
     }
+
+    /// The text that names it, whatever its server calls it.
+    pub fn text(self) -> Option<&'static str> {
+        Some(match self { Self::Inbox => "inbox", Self::Drafts => "drafts", Self::Sent => "folder_sent", Self::Archive => "folder_archive", Self::Junk => "folder_junk", Self::Trash => "folder_trash", Self::Other => return None })
+    }
 }
 
 /// A folder of an account.
@@ -126,9 +131,9 @@ pub fn tag(kind: FolderKind, label: &str) -> Option<&str> {
     own.then(|| short(label))
 }
 
-/// The name of a folder without the inbox some servers put all the others in.
+/// The name of a folder without the inbox some servers put all the others in, at times twice.
 pub fn short(label: &str) -> &str {
-    match label.get(..6) { Some(start) if label.len() > 6 && ["INBOX.", "INBOX/"].iter().any(|i| start.eq_ignore_ascii_case(i)) => &label[6..], _ => label }
+    match label.get(..6) { Some(start) if label.len() > 6 && ["INBOX.", "INBOX/"].iter().any(|i| start.eq_ignore_ascii_case(i)) => short(&label[6..]), _ => label }
 }
 
 /// Where a mail is: its account, its folder, its number in it.
@@ -273,6 +278,7 @@ mod tests {
         let tag = |label: &str| Folder { account: "a".into(), name: label.into(), label: label.into(), kind: FolderKind::guess(label, &[]), unread: 0, sign: None }.tag().map(String::from);
         assert_eq!((tag("Work"), tag("INBOX.Work"), tag("Inbox/É/b")), (Some("Work".into()), Some("Work".into()), Some("É/b".into())));
         for none in ["INBOX", "Trash", "[Gmail]/Important"] { assert_eq!(tag(none), None, "{none}"); }
+        assert_eq!((short("INBOX.INBOX.Work"), short("INBOX.INBOX")), ("Work", "INBOX"));
         assert_eq!((short("INBOX."), short("éééé")), ("INBOX.", "éééé"));
     }
 
