@@ -52,6 +52,7 @@ impl Engine {
             ConfigFile::Accounts => if read(&self.file(which))?.trim().is_empty() { self.files.save_accounts(&self.accounts())?; },
             ConfigFile::Keybindings => if PRESETS.contains(&self.settings().keybindings.as_str()) { self.set_keybindings(&self.files.keybindings(&self.settings().keybindings))?; },
             ConfigFile::Theme => if THEMES.contains(&self.settings().theme.as_str()) { self.set_theme(theme)?; },
+            ConfigFile::Rules => if !self.file(which).exists() { write(&self.file(which), self.texts().get("rules_template"))?; },
             ConfigFile::InboxPhrases | ConfigFile::SpamPhrases => if !self.file(which).exists() { write(&self.file(which), &phrases::built_in(&self.texts(), which))?; },
         }
         Ok(self.file(which))
@@ -65,6 +66,7 @@ impl Engine {
             ConfigFile::Accounts => dir.join("accounts.yaml"),
             ConfigFile::Keybindings => dir.join("keybindings").join(format!("{}.yaml", s.keybindings)),
             ConfigFile::Theme => dir.join("themes").join(format!("{}.css", s.theme)),
+            ConfigFile::Rules => self.synced().0.join("rules.yaml"),
             ConfigFile::InboxPhrases => self.synced().0.join("phrases/inbox.txt"),
             ConfigFile::SpamPhrases => self.synced().0.join("phrases/spam.txt"),
         }

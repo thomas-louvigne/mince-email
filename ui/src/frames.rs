@@ -4,6 +4,7 @@ use crate::attachments::Attachments;
 use crate::compose::{focus_soon, Compose};
 use crate::mails::Mails;
 use crate::reader::Reader;
+use crate::search::SearchBar;
 use crate::popup::{AskFor, Popup};
 use crate::state::{Ctx, Focus};
 use crate::welcome::Welcome;
@@ -31,14 +32,15 @@ impl Ctx {
     pub fn language(&self) -> String { self.t("language_code") }
 }
 
-/// In a list: the time today, else the day.
+/// In a list: the time today, the day this year or in the last six months, else the date.
 pub fn short_date(date: i64, language: &str) -> String {
     let d = js_sys::Date::new(&(date as f64 * 1000.0).into());
     let now = js_sys::Date::new_0();
     let same_year = d.get_full_year() == now.get_full_year();
+    let recent = same_year || (0.0..180.0 * 86_400_000.0).contains(&(now.get_time() - d.get_time()));
     let today = same_year && d.get_month() == now.get_month() && d.get_date() == now.get_date();
     let how = js_sys::Object::new();
-    let parts: &[(&str, &str)] = if today { &[("hour", "2-digit"), ("minute", "2-digit")] } else if same_year { &[("day", "numeric"), ("month", "short")] } else { &[("dateStyle", "short")] };
+    let parts: &[(&str, &str)] = if today { &[("hour", "2-digit"), ("minute", "2-digit")] } else if recent { &[("day", "numeric"), ("month", "short")] } else { &[("dateStyle", "short")] };
     for (k, v) in parts { let _ = js_sys::Reflect::set(&how, &(*k).into(), &(*v).into()); }
     d.to_locale_string(language, &how).into()
 }
@@ -158,8 +160,7 @@ fn FrameView(frame: Frame) -> impl IntoView {
         _ => ctx.t(frame.label()),
     };
     let tools = (frame == Frame::Mails).then(|| view! { <div class="tools">
-        <Show when=move || ctx.searching()><button class="tool" aria-label=move || ctx.t("search_leave") title=move || format!("{} ({})", ctx.t("search_leave"), display("Escape")) on:click=move |_| { ctx.leave_search(); actions::to_mails(ctx); }>{icons::icon("close")}</button></Show>
-        {[AppAction::Search, AppAction::ToggleBeside].map(|a| tool(ctx, a)).collect_view()}</div> });
+        {tool(ctx, AppAction::ToggleBeside)}</div> });
     let content = match frame {
         Frame::Actions => view! { <Buttons/> }.into_any(),
         Frame::Folders => view! { <Folders/> }.into_any(),
@@ -179,6 +180,7 @@ fn FrameView(frame: Frame) -> impl IntoView {
     view! {
         <section class=format!("frame {}", frame.label()) class:grows=frame.grows() on:dragover=move |ev| if DRAGGED.get().is_some() { ev.prevent_default(); } on:drop=drop>
             <header><h2 draggable="true" on:dragstart=move |_| DRAGGED.set(Some(frame)) on:dragend=move |_| DRAGGED.set(None)>{title}</h2>{tools}</header>
+            {(frame == Frame::Mails).then(|| view! { <SearchBar/> })}
             {content}
         </section>
     }

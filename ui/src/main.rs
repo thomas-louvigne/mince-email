@@ -19,6 +19,7 @@ mod popup;
 mod reader;
 mod proposed;
 mod recipients;
+mod search;
 mod settings;
 mod state;
 mod tabs;

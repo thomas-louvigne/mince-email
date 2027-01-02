@@ -388,3 +388,25 @@ fn marked_read_or_not_from_the_menus() {
     b.wait();
     assert_eq!(unread(&b), all);
 }
+
+#[test]
+fn the_rules_written_then_applied_from_the_menu() {
+    let mut b = bench();
+    b.app.edit_file(mince_core::wire::ConfigFile::Rules);
+    b.sees(&["rules.yaml", "# The rules"]);
+    let e = &mut b.app.compose.as_mut().unwrap().editor;
+    let all = e.text().chars().count();
+    e.put(0, all, "- when: de:ann\n  do: [star, archive]\n");
+    b.press("ctrl+s");
+    b.app.close_tab();
+    let at = b.app.entries.iter().position(|e| matches!(e, crate::tui::state::Entry::Folder(f) if f.name == "INBOX")).unwrap();
+    b.app.folder_menu(at);
+    b.write("Apply the rules");
+    b.press("Enter");
+    b.wait();
+    b.sees(&["The rules were applied to", "to undo"]);
+    assert!(b.app.mails.is_empty());
+    b.press("ctrl+z");
+    b.wait();
+    assert!(!b.app.mails.is_empty() && b.app.mails.iter().all(|e| !e.flags.starred));
+}

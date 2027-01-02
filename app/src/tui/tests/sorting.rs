@@ -75,6 +75,7 @@ fn a_search_left_by_escape() {
     b.sees(&["Search: zzz", "Nothing found for “zzz”"]);
     // Another one in its place: the first list is what comes back
     b.press("/");
+    for _ in 0..3 { b.press("Backspace"); }
     b.write("noon");
     b.press("Enter");
     b.press("Escape");

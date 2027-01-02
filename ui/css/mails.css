@@ -52,10 +52,23 @@
 
 /* The inboxes, together or one by one */
 .pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 14px; }
+/* The search, over the list and in a rule; its filters while it has the keyboard */
+.search-bar { padding: 2px 16px 10px; }
+.search-field { position: relative; display: flex; align-items: center; }
+.search-field > svg { position: absolute; left: .7em; color: var(--fg-dim); pointer-events: none; }
+.search-field input { flex: 1; min-width: 0; padding: .5em 2.4em; border: 1px solid var(--border); border-radius: 99px; background: var(--bg2); }
+.search-field input::placeholder { color: var(--fg-dim); opacity: 1; }
+.search-field .tool { position: absolute; right: .3em; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
+.verdict { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: .92em; overflow-wrap: anywhere; }
+.verdict .icon { flex: none; stroke-width: 3; }
+.verdict.right { color: var(--green); }
+.verdict.wrong { color: var(--red); }
+.search:not(.open) .filters { display: none; }
 .pills.at-end { justify-content: flex-end; }
-.pills button { max-width: 14em; padding: .25em .8em; border-radius: 99px; color: var(--fg-dim); font-size: .92em; }
+:is(.pills, .filters) button { max-width: 14em; padding: .25em .8em; border-radius: 99px; color: var(--fg-dim); font-size: .92em; }
 .pills span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pills [aria-pressed=true] { background: var(--bg3); border-color: var(--fg-dim); color: var(--fg); font-weight: 700; }
+:is(.pills, .filters) [aria-pressed=true] { background: var(--bg3); border-color: var(--fg-dim); color: var(--fg); font-weight: 700; }
 
 /* The mails selected: their stations are ticked */
 /* WebKit only knows the prefixed one */

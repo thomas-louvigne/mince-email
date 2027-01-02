@@ -9,6 +9,7 @@ use mince_core::folders::{parents, renamed};
 use mince_core::line::menu;
 use mince_core::list::{behind, in_junk};
 use mince_core::mail::{Folder, MailId, FolderKind};
+use mince_core::rules::sorts;
 use mince_core::tags::{paint, COLORS};
 
 impl App {
@@ -94,6 +95,7 @@ impl App {
             let mark = |key: &str, read: bool| (self.t(key), Command::MarkAll(f.account.clone(), f.name.clone(), read));
             if f.unread > 0 { items.push(mark("menu_all_read", true)); }
             items.push(mark("menu_all_unread", false));
+            if sorts(f.kind) { items.push((self.t("menu_apply_rules"), Command::ApplyRules(f.account.clone(), f.name.clone()))); }
         }
         if let Some(f) = folder && let Some(tag) = f.tag().map(String::from) {
             let own = self.name_alone(&f);

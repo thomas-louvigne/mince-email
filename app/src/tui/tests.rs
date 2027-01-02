@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 mod acts;
 mod attachments;
 mod contacts;
+mod rules;
 mod settings;
 mod sorting;
 mod writing;

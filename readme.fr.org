@@ -16,6 +16,7 @@ lisent comme n'importe quel mail.
 - *Un tri rapide* : une touche par action, sur un ou plusieurs mails, et tout s'annule, même un envoi.
 - *Des tags*, qui sont des dossiers IMAP : un mail peut en avoir plusieurs.
 - *Contacts* : les carnets d'un serveur CardDAV (Infomaniak, Fastmail, iCloud, Nextcloud…), lus et modifiés dans leur onglet.
+- Des règles qui trient les mails reçus, réglées dans un onglet, gardées dans un fichier texte pour git.
 - Conversations, pièces jointes, notifications, recherche avec des filtres (=de:paul facture date:2023=).
 - Français et anglais ; une langue est un seul fichier YAML.
 

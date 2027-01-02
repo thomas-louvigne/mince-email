@@ -26,6 +26,8 @@ pub enum Command {
     EmptyTrash(Source),
     /// Every mail of this folder of the account marked read, or not.
     MarkAll(String, String, bool),
+    /// The rules followed by the mails of this folder of the account.
+    ApplyRules(String, String),
     DeleteSignature(String),
     /// The mail written signed with the signature of this file, or not.
     Sign(Option<String>),
@@ -63,7 +65,7 @@ impl New {
 /// What the line typed is for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
-    Search, Attach, Image, Link, Import,
+    Attach, Image, Link, Import,
     /// Its name, in this account and this tag.
     Folder(String, Option<String>),
     /// The folder where to save this attachment of the mail, or all.
@@ -145,7 +147,7 @@ impl App {
             }
             Popup::Ask { title, ask, mut input } => {
                 if key.code == KeyCode::Enter {
-                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Search => self.search(input.value()), Ask::Attach => self.attach(input.value()), Ask::Import => self.read_import(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()) };
+                    return match ask { Ask::SaveIn(id, one) => self.save_in(id, one, input.value()), Ask::Attach => self.attach(input.value()), Ask::Import => self.read_import(input.value()), Ask::Image => self.insert_image(input.value()), Ask::Link => if let Some(c) = &mut self.compose { c.editor.put_link(input.value()) }, Ask::Folder(account, inside) => self.name_folder(account, inside, input.value()) };
                 }
                 input::press(&mut input, key);
                 self.popup = Some(Popup::Ask { title, ask, input });
@@ -173,6 +175,7 @@ impl App {
             Command::DeleteAllSpam(source) => self.delete_all_spam(&source),
             Command::EmptyTrash(source) => self.empty_trash(&source),
             Command::MarkAll(account, name, read) => self.mark_all(account, name, read),
+            Command::ApplyRules(account, name) => self.apply_rules(account, name),
             Command::DeleteDraft(file) => {
                 let deleted = self.engine.delete_draft(&file);
                 self.ok(deleted);

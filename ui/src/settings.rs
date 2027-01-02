@@ -11,10 +11,11 @@ mod accounts;
 mod contacts;
 mod connection;
 mod look;
+mod rules;
 pub mod shortcuts;
 mod signatures;
 
-const TABS: [&str; 6] = ["settings_accounts", "settings_options", "settings_shortcuts", "settings_layout", "settings_theme", "settings_signatures"];
+const TABS: [&str; 7] = ["settings_accounts", "settings_options", "settings_shortcuts", "settings_layout", "settings_theme", "settings_signatures", "settings_rules"];
 
 #[component]
 pub fn Settings() -> impl IntoView {
@@ -26,10 +27,11 @@ pub fn Settings() -> impl IntoView {
         2 => view! { <shortcuts::Shortcuts/> }.into_any(),
         3 => view! { <look::Frames/> }.into_any(),
         4 => view! { <look::Themes/> }.into_any(),
+        6 => view! { <rules::Rules/> }.into_any(),
         _ => view! { <signatures::Signatures/> }.into_any(),
     };
     // What the tab shows is a file, that may be changed by hand too
-    let file = move || match tab.get() { 0 => ConfigFile::Accounts, 2 => ConfigFile::Keybindings, 4 => ConfigFile::Theme, _ => ConfigFile::Settings };
+    let file = move || match tab.get() { 0 => ConfigFile::Accounts, 2 => ConfigFile::Keybindings, 4 => ConfigFile::Theme, 6 => ConfigFile::Rules, _ => ConfigFile::Settings };
     // Already there, its form just opened stays
     Effect::new(move |_| if (ctx.adding.get() || ctx.cards.connecting.get()) && tab.get_untracked() != 0 { set_tab.set(0); });
     view! {

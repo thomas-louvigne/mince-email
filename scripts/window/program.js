@@ -14,6 +14,7 @@ const CARDS = [
     ['Inès', 'Marchal', '', ['ines@example.org'], [], '', ['Équipe']], ['Jonas', 'Petit', 'Vélos solidaires', ['jonas@velos.example'], ['01 23 45 67 89'], ''], ['', '', 'Mairie', [], ['04 00 00 00 00'], ''],
 ];
 window.asked = [];
+window.rules = '# Mine\n';
 // The tests of the program leave no time to take a mail back: the window shows it
 ANSWERS.setup.settings.undo_send_seconds = 10;
 const COMMANDS = {
@@ -35,6 +36,7 @@ const COMMANDS = {
     },
     mark_read: ({ id }) => { ANSWERS.mails[place(id)].flags.seen = true; },
     mark_all: ({ account, name, read }) => { const of = ANSWERS.mails.filter(m => m.id.account === account && m.flags.seen !== read); of.forEach(m => { m.flags.seen = read; }); return [of.length, of.length > 0]; },
+    apply_rules: () => [2, true],
     undo: () => { if (!done.length) return null; const now = ANSWERS.mails; ANSWERS.mails = done.pop(); return { key: 'undone', mails: ANSWERS.mails.filter(m => !now.some(n => n.id.uid === m.id.uid && n.id.folder === m.id.folder)).map(m => m.id) }; },
     reply: () => ANSWERS.reply,
     new_draft: () => ANSWERS.new_draft,
@@ -50,8 +52,8 @@ const COMMANDS = {
     set_settings: ({ settings }) => { ANSWERS.setup.settings = settings; },
     set_keybindings: ({ keybindings }) => { ANSWERS.setup.keybindings = keybindings; },
     set_theme: ({ css }) => { ANSWERS.setup.theme = css; },
-    edit_file: ({ which }) => [`${which.toLowerCase()}.yaml`, 'beside: true\n'],
-    save_file: ({ text }) => { if (text.includes('[')) throw { key: 'error_storage', detail: 'line 1' }; },
+    edit_file: ({ which }) => which === 'Rules' ? ['rules.yaml', window.rules] : [`${which.toLowerCase()}.yaml`, 'beside: true\n'],
+    save_file: ({ which, was, text }) => { if (which === 'Rules') { if (was !== window.rules) throw { key: 'error_file_changed', detail: '' }; window.rules = text; return; } if (text.includes('[')) throw { key: 'error_storage', detail: 'line 1' }; },
     reload: () => { const changed = !!ANSWERS.reloaded; ANSWERS.reloaded = false; return changed; },
     suggest_account: ({ email }) => ({ sure: !email.includes('unknown'), account: { ...ANSWERS.setup.accounts[0], ...ANSWERS.account, name: email, email, imap: { host: 'imap.found.org', port: 993, security: 'tls' }, smtp: { host: 'smtp.found.org', port: 587, security: 'starttls' } } }),
     create_folder: ({ account, name }) => { ANSWERS.folders.push({ account, name, label: name, kind: 'other', unread: 0 }); },

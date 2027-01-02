@@ -1,0 +1,83 @@
+// The search in its place over the list, then the rules in their tab of the settings.
+const FIELD = "document.querySelector('.search-bar input')";
+const filter = (b, within, n) => b.click(`${within} .filters button:nth-child(${n})`);
+
+export async function search(b) {
+    await b.check('the field of the search is under the title of the list', `${FIELD}.closest('.frame_mails > .search-bar').previousElementSibling.matches('header') && getComputedStyle(document.querySelector('.search-bar .filters')).display === 'none'`);
+    await b.js("window.before = document.querySelectorAll('.mails .line').length; window.asked = []");
+    await b.key('/');
+    await b.check('its shortcut goes there, without a popup', `document.activeElement === ${FIELD} && !document.querySelector('dialog')`);
+    await filter(b, '.search-bar', 1);
+    await b.sleep(300);
+    await b.check('a filter without its value looks for nothing', `${FIELD}.value === 'from:' && document.activeElement === ${FIELD} && !wasAsked('mails', a => a.source?.Search)`);
+    await b.type('ann');
+    await b.sleep(300);
+    await b.check('searched while it is typed', `wasAsked('mails', a => a.source?.Search === 'from:ann') && document.activeElement === ${FIELD}`);
+    await filter(b, '.search-bar', 6);
+    await b.sleep(300);
+    await b.check('a filter added by its button', `${FIELD}.value === 'from:ann read:no' && document.querySelector('.search-bar .filters [aria-pressed=true]').textContent === 'Unread' && wasAsked('mails', a => a.source?.Search === 'from:ann read:no')`);
+    await b.shot('search');
+    await b.key('Escape');
+    await b.sleep(200);
+    await b.check('Escape leaves it', `${FIELD}.value === '' && document.activeElement.matches('.mails') && document.querySelectorAll('.mails .line').length === window.before`);
+}
+
+export async function rules(b) {
+    const line = (n, css) => `.rule:nth-of-type(${n}) ${css}`;
+    await b.key('ctrl+,');
+    await b.click('.tabs button:nth-child(7)');
+    await b.check('no rule yet', "document.querySelector('.panel .empty').textContent === 'No rule yet.'");
+    await b.click('.panel > .main');
+    await b.type('Bills');
+    const field = n => `document.querySelector('#when-${n}')`;
+    const said = (n, css) => `.when:nth-of-type(${n}) .verdict.${css}`;
+    await b.click('#when-0');
+    await b.type('[SPAM]*');
+    await b.check('with a star, what it means is said', `document.querySelector("${said(1, 'right')}").textContent === 'Begins so' && document.querySelector('.hint').textContent.includes('begins with [SPAM]')`);
+    await b.shot('rule-stars');
+    await b.click('.when .modes button:nth-child(2)');
+    await b.check('the same search as a regular expression', String.raw`${field(0)}.value === '^\\[SPAM\\]' && document.activeElement === ${field(0)} && !!document.querySelector("${said(1, 'right')}")`);
+    await b.shot('rule-regex');
+    await b.js(`(e => { e.value = '[a'; e.dispatchEvent(new Event('input', { bubbles: true })); })(${field(0)})`);
+    await b.check('a wrong one is told with the reason', `document.querySelector("${said(1, 'wrong')}").textContent.includes('unclosed')`);
+    await b.js(String.raw`(e => { e.value = '/^\\[SPAM\\]\\/'; e.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#when-0'))`);
+    await b.check('slashes around it do no harm', `!!document.querySelector("${said(1, 'right')}")`);
+    await b.check('another search may be added', "document.querySelectorAll('.when').length === 2");
+    const choose = (css, value) => b.js(`(s => { s.value = '${value}'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('${css}'))`);
+    await choose('.when:nth-of-type(2) select', 'line_whole');
+    await b.click('#when-1');
+    await filter(b, '.when:nth-of-type(2)', 1);
+    await b.type('paul');
+    await b.check('a whole search has its filters and no mode', `${field(1)}.value === 'from:paul' && document.querySelector("${said(2, 'right')}").textContent === 'Understood' && document.querySelector('.when:nth-of-type(2) .modes').offsetWidth === 0`);
+    await b.click('.rule-form .main');
+    await b.check('a rule that does nothing is refused', "!!document.querySelector('.rule-form') && document.querySelector('.toast.error, .status.error').textContent.includes('Say what the rule does')");
+    await choose('.rule-form label select', 'rule_move');
+    await b.click('[list=folders]');
+    await b.type('Old bills');
+    await b.shot('rule-form');
+    await b.click('.rule-form .main');
+    await b.check('a rule is written in the file, its comments kept', String.raw`window.rules === '# Mine\n\n- name: Bills\n  when:\n  - subject:/^\\[SPAM\\]/\n  - from:paul\n  do:\n  - move: Old bills\n'`);
+    await b.js(String.raw`window.rules += "- when: '-from:ann'  # not them\n  do: [read, tag: Others]\n"; document.querySelector('.tab:first-child [role=tab]').click()`);
+    await b.click('.tab:nth-child(2) [role=tab]');
+    await b.click('.tabs button:nth-child(7)');
+    await b.check('one written by hand is there too', "[...document.querySelectorAll('.rule small')].at(-1).textContent === '-from:ann → mark as read, tag Others'");
+    await b.shot('settings-rules');
+    await b.click(line(2, 'input'));
+    await b.check('a rule put to sleep, the rest left as it is', String.raw`window.rules.endsWith("# not them\n  do: [read, tag: Others]\n  enabled: false\n") && !!document.querySelector('.rule.off')`);
+    await b.click(line(2, '.arrows button:first-child'));
+    await b.check('moved before the other', "window.rules.indexOf('not them') < window.rules.indexOf('Bills')");
+    await b.click(line(2, '.danger'));
+    await b.check('asked in its line before it is deleted', "!document.querySelector('dialog') && document.activeElement.matches('.rule .keeps') && window.rules.includes('Bills')");
+    await b.shot('rule-delete');
+    await b.click(line(2, '.danger'));
+    await b.check('then deleted', "document.querySelectorAll('.rule').length === 1 && !window.rules.includes('Bills')");
+    await b.js("window.rules = 'oops'; document.querySelector('.tabs button:nth-child(1)').click()");
+    await b.click('.tabs button:nth-child(7)');
+    await b.check('a mistake in the file is told there', "document.querySelector('.panel .error').textContent.includes('rules.yaml has a mistake')");
+    await b.js("window.asked = []");
+    await b.click('.file button');
+    await b.check('its file opened from there', "wasAsked('edit_file', a => a.which === 'Rules') && !!document.querySelector('.edit-layer')");
+    await b.click('.tab.front .tool');
+    await b.key('Escape');
+    while (await b.js("document.querySelectorAll('.tab').length > 1")) await b.click('.tab:last-child .tool');
+}

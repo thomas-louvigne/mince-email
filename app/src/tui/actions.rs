@@ -15,6 +15,7 @@ impl App {
         if self.held.take().is_some_and(|h| h.moved) { self.status = Default::default(); return; }
         if self.popup.is_some() { return self.popup_key(&key); }
         if self.renaming.is_some() { return self.renaming_key(&key); }
+        if self.finding.is_some() { return self.finding_key(&key); }
         let writing = self.focus == Focus::Compose && self.compose.is_some();
         if writing && self.editor_waits(&key) { return self.after_edit(); }
         let places = Place::TOGETHER[if !writing { 0 } else if self.compose.as_ref().is_some_and(|c| c.commands()) { 2 } else { 1 }];
@@ -68,10 +69,10 @@ impl App {
         if action == AppAction::Sync && self.in_contacts() { return self.sync_contacts(); }
         if self.lacks_account(action.id()) { return self.error_text("error_no_account", ""); }
         // What they show is in the mailbox
-        if self.in_contacts() && matches!(action, AppAction::Search | AppAction::NextAccount) { self.go_tab(0); }
+        if self.in_contacts() && action == AppAction::NextAccount { self.go_tab(0); }
         match action {
             AppAction::Compose => self.new_mail(),
-            AppAction::Search => self.popup = Some(Popup::ask(self.t("search_prompt"), Ask::Search, "")),
+            AppAction::Search => self.start_search(),
             AppAction::CommandList => self.list_commands(),
             AppAction::ShowShortcuts => self.list_shortcuts(),
             AppAction::Sync => self.job(|e| e.sync_all(), |_, ()| ()),
@@ -241,7 +242,7 @@ impl App {
     pub fn mouse(&mut self, m: MouseEvent) {
         let here = Position::new(m.column, m.row);
         let pressed = m.kind == MouseEventKind::Down(MouseButton::Left);
-        if matches!(m.kind, MouseEventKind::Down(_)) { self.renaming = None; }
+        if matches!(m.kind, MouseEventKind::Down(_)) { self.renaming = None; self.finding = None; }
         if pressed && self.tab_bar.contains(here) && (self.popup.is_none() || self.in_settings() || self.in_contacts()) {
             if let Some(to) = self.tab_at((m.column - self.tab_bar.x) as usize) && to != self.tabs.at() { self.go_tab(to); }
             return;
@@ -252,6 +253,7 @@ impl App {
             MouseEventKind::Up(MouseButton::Left) => return self.let_go(),
             _ => {}
         }
+        if pressed && self.search_bar.contains(here) { return self.start_search(); }
         let Some((area, focus)) = self.areas.iter().copied().find(|(a, _)| a.contains(here)) else { return };
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {

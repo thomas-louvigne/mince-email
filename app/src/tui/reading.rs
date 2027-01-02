@@ -1,6 +1,6 @@
 //! The mail read: opened with its conversation, answered, kept.
 
-use super::state::{App, Focus, Reading, Source};
+use super::state::{App, Focus, Reading};
 use crate::writing;
 use mince_backend::Error;
 use mince_core::compose::Draft;
@@ -57,12 +57,5 @@ impl App {
         let Some(sender) = self.ok(sender) else { return };
         self.settings = self.engine.settings();
         self.say_with("images_always", &[("sender", &sender)]);
-    }
-
-    /// The mails found for `query`.
-    pub fn search(&mut self, query: &str) {
-        if query.trim().is_empty() { return; }
-        self.focus = Focus::Mails;
-        self.show(Source::Search(query.into()));
     }
 }

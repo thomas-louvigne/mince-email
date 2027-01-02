@@ -29,6 +29,7 @@ mod contacts;
 mod conversations;
 mod folders;
 mod outbox;
+mod rules;
 mod connection;
 mod signatures;
 mod update;

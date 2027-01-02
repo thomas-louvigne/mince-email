@@ -60,6 +60,8 @@ pub fn pictures() -> Vec<u8> {
 #[derive(Default)]
 pub struct World {
     pub folders: BTreeMap<String, BTreeMap<u32, (Flags, Vec<u8>)>>,
+    /// The last number given in each.
+    last: BTreeMap<String, u32>,
     pub validity: u32,
     pub sent: Vec<Vec<u8>>,
     /// The web, and the servers that listen.
@@ -78,7 +80,10 @@ pub struct World {
 impl World {
     pub fn put(&mut self, folder: &str, raw: Vec<u8>) -> u32 {
         let mails = self.folders.entry(folder.into()).or_default();
-        let uid = mails.keys().last().map_or(1, |u| u + 1);
+        // A number is never given twice, even once its mail is gone
+        let last = self.last.entry(folder.into()).or_default();
+        let uid = mails.keys().last().map_or(1, |u| u + 1).max(*last + 1);
+        *last = uid;
         mails.insert(uid, (Flags::default(), raw));
         uid
     }

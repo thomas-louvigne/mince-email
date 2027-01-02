@@ -39,10 +39,10 @@ pub fn app(ctx: Ctx, action: AppAction) {
     if action == AppAction::Sync && in_contacts { return ctx.sync_contacts(); }
     if untrack(|| lacks_account(ctx, action)) { return ctx.fail_with("error_no_account", ""); }
     // What they show is in the mailbox
-    if in_contacts && matches!(action, AppAction::Search | AppAction::NextAccount) { ctx.go_tab(0); }
+    if in_contacts && action == AppAction::NextAccount { ctx.go_tab(0); }
     match action {
         AppAction::Compose => ctx.new_mail(),
-        AppAction::Search => ctx.popup.set(Some(Popup::Ask(AskFor::Search, String::new()))),
+        AppAction::Search => ctx.start_search(),
         AppAction::CommandList => ctx.popup.set(Some(Popup::Commands)),
         AppAction::ShowShortcuts => ctx.popup.set(Some(Popup::Shortcuts)),
         AppAction::Sync => ctx.run(ask("sync", json!({}))),

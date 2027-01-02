@@ -12,21 +12,23 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod arrivals;
 mod contacts;
 
 /// Changed with the tables: an older cache is made again.
-const VERSION: i32 = 4;
+const VERSION: i32 = 5;
 
 const TABLES: &str = "
-CREATE TABLE folders (account TEXT, name TEXT, label TEXT, kind TEXT, validity INTEGER DEFAULT 0, sign TEXT, PRIMARY KEY (account, name));
+CREATE TABLE folders (account TEXT, name TEXT, label TEXT, kind TEXT, validity INTEGER DEFAULT 0, sign TEXT, last INTEGER, PRIMARY KEY (account, name));
 CREATE TABLE mails (
     id INTEGER PRIMARY KEY, account TEXT, folder TEXT, uid INTEGER, message_id TEXT, date INTEGER,
-    seen INTEGER, starred INTEGER, answered INTEGER, envelope TEXT, raw BLOB, UNIQUE (account, folder, uid));
+    seen INTEGER, starred INTEGER, answered INTEGER, envelope TEXT, raw BLOB, arrived INTEGER DEFAULT 0, UNIQUE (account, folder, uid));
 CREATE INDEX mails_by_date ON mails (account, folder, date DESC);
 CREATE INDEX mails_by_message ON mails (message_id);
 CREATE VIRTUAL TABLE texts USING fts5 (people, subject, body, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2');
 CREATE TABLE files (name TEXT PRIMARY KEY, hash INTEGER, old INTEGER DEFAULT 0);
 ";
+
 
 const ENVELOPE: &str = "account, folder, uid, envelope, seen, starred, answered, (SELECT json_group_array(DISTINCT f.label) FROM mails o
     JOIN folders f ON f.account = o.account AND f.name = o.folder AND f.kind = 'other' WHERE o.message_id = mails.message_id AND o.message_id != '' AND o.account = mails.account)";
@@ -71,15 +73,17 @@ impl Store {
         match db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? {
             0 => { db.execute_batch(TABLES)?; db.pragma_update(None, "user_version", VERSION)?; }
             // Only this was added since: the mails are not downloaded again
-            v @ (2 | 3) => {
+            v @ 2..=4 => {
                 if v == 2 { db.execute_batch("ALTER TABLE folders ADD COLUMN sign TEXT")?; }
                 // The files written until then may hold orders for Emacs: they are written again
-                db.execute_batch("ALTER TABLE files ADD COLUMN old INTEGER DEFAULT 1")?;
+                if v < 4 { db.execute_batch("ALTER TABLE files ADD COLUMN old INTEGER DEFAULT 1")?; }
+                db.execute_batch(arrivals::UPGRADE)?;
                 db.pragma_update(None, "user_version", VERSION)?;
             }
             VERSION => {}
             v => return Err(crate::Error::Storage(format!("version {v}"))),
         }
+        db.execute_batch(arrivals::TABLES)?;
         db.execute_batch(contacts::TABLES)?;
         Ok(Self { db: Mutex::new(db), renumbered: AtomicBool::new(false) })
     }
@@ -137,7 +141,7 @@ impl Store {
         if known != Some(validity) {
             if known.is_some_and(|k| k != 0) { self.renumbered.store(true, Relaxed); }
             forget(&db, account, folder)?;
-            db.execute("UPDATE folders SET validity = ? WHERE account = ? AND name = ?", params![validity, account, folder])?;
+            db.execute("UPDATE folders SET validity = ?, last = NULL WHERE account = ? AND name = ?", params![validity, account, folder])?;
         }
         Ok(())
     }
@@ -167,8 +171,8 @@ impl Store {
         let tx = db.transaction()?;
         for (e, text, raw) in &read {
             let json = serde_json::to_string(e).map_err(|e| crate::Error::Storage(e.to_string()))?;
-            let new = tx.execute("INSERT OR IGNORE INTO mails (account, folder, uid, message_id, date, seen, starred, answered, envelope, raw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                params![e.id.account, e.id.folder, e.id.uid, e.message_id, e.date, e.flags.seen, e.flags.starred, e.flags.answered, json, raw])?;
+            let new = tx.execute("INSERT OR IGNORE INTO mails (account, folder, uid, message_id, date, seen, starred, answered, envelope, raw, arrived) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![e.id.account, e.id.folder, e.id.uid, e.message_id, e.date, e.flags.seen, e.flags.starred, e.flags.answered, json, raw, arrivals::arrives(&tx, e, raw.len())?])?;
             if new == 0 { continue; }
             let people: Vec<String> = [&e.from].into_iter().chain(&e.to).chain(&e.cc).map(ToString::to_string).collect();
             tx.execute("INSERT INTO texts (rowid, people, subject, body) VALUES (?, ?, ?, ?)", params![tx.last_insert_rowid(), people.join(" "), e.subject, text])?;
@@ -200,7 +204,7 @@ impl Store {
     }
 
     /// Everything of `account`.
-    pub fn remove_account(&self, account: &str) -> Result<()> { self.set_folders(account, &[]) }
+    pub fn remove_account(&self, account: &str) -> Result<()> { self.forget_settled(account)?; self.set_folders(account, &[]) }
 
     pub fn mail(&self, id: &MailId) -> Result<Option<(Envelope, Vec<u8>)>> {
         let db = self.db();
@@ -279,23 +283,36 @@ impl Store {
 
     /// The mails `query` asks for, the latest first: its words (the beginning of one is
     /// enough) in their people, subject or text. One in several folders is given once.
-    pub fn search(&self, query: &Query, limit: usize) -> Result<Vec<Envelope>> {
+    pub fn search(&self, query: &Query, limit: usize) -> Result<Vec<Envelope>> { self.found(query, None, limit) }
+
+    /// The numbers of the mails of `folder` that `query` finds; `arrived`: of those the rules have not seen.
+    pub fn matching(&self, query: &Query, account: &str, folder: &str, arrived: bool) -> Result<HashSet<u32>> {
+        Ok(self.found(query, Some((account, folder, arrived)), usize::MAX)?.into_iter().map(|e| e.id.uid).collect())
+    }
+
+    /// The mails `query` asks for, in this folder or everywhere.
+    fn found(&self, query: &Query, place: Option<(&str, &str, bool)>, limit: usize) -> Result<Vec<Envelope>> {
         // In quotes, the syntax of FTS5 has no effect
         let quoted = |start: &str, all: &[String]| all.iter().filter(|w| w.contains(char::is_alphanumeric)).map(|w| format!("{start}\"{}\"*", w.replace('"', ""))).collect::<Vec<_>>();
         let people: Vec<String> = query.from.iter().chain(&query.to).cloned().collect();
         let terms = [quoted("", &query.words), quoted("subject : ", &query.subject), quoted("people : ", &people)].concat();
+        let none = query.not.iter().flat_map(|q| [quoted("", &q.words), quoted("subject : ", &q.subject)].concat()).collect::<Vec<_>>().join(" OR ");
         // Only signs, which no text is indexed by
         if query.is_empty() || (terms.is_empty() && !query.words.is_empty()) { return Ok(vec![]); }
         let labels: HashMap<(String, String), String> = self.folders()?.into_iter().map(|f| ((f.account, f.name), f.label)).collect();
-        let db = self.db();
-        let mut q = db.prepare_cached(&format!("SELECT {ENVELOPE} FROM mails WHERE (?1 = '' OR id IN (SELECT rowid FROM texts WHERE texts MATCH ?1)) ORDER BY date DESC,
+        let (terms, db) = (terms.join(" AND "), self.db());
+        let mut values: Vec<&dyn rusqlite::ToSql> = vec![&terms, &none];
+        if let Some((account, folder, arrived)) = &place { values.extend([account as &dyn rusqlite::ToSql, folder, arrived]); }
+        let here = if place.is_some() { "account = ?3 AND folder = ?4 AND arrived >= ?5" } else { "TRUE" };
+        let mut q = db.prepare_cached(&format!("SELECT {ENVELOPE} FROM mails WHERE (?1 = '' OR id IN (SELECT rowid FROM texts WHERE texts MATCH ?1))
+            AND (?2 = '' OR id NOT IN (SELECT rowid FROM texts WHERE texts MATCH ?2)) AND {here} ORDER BY date DESC,
             (SELECT CASE kind WHEN 'inbox' THEN 0 WHEN 'other' THEN 1 WHEN 'archive' THEN 3 WHEN 'junk' THEN 4 WHEN 'trash' THEN 5 ELSE 2 END FROM folders f WHERE f.account = mails.account AND f.name = mails.folder)"))?;
         let mut found = vec![];
         let mut seen = HashSet::new();
-        for e in q.query_map([terms.join(" AND ")], envelope)? {
+        for e in q.query_map(values.as_slice(), envelope)? {
             let e = e?;
             let label = labels.get(&(e.id.account.clone(), e.id.folder.clone())).map_or("", String::as_str);
-            if !query.fits(&e, label) || (!e.message_id.is_empty() && !seen.insert((e.id.account.clone(), e.message_id.clone()))) { continue; }
+            if !query.fits(&e, label) || (place.is_none() && !e.message_id.is_empty() && !seen.insert((e.id.account.clone(), e.message_id.clone()))) { continue; }
             found.push(e);
             if found.len() == limit { break; }
         }

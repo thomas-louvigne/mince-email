@@ -89,6 +89,8 @@ pub struct App {
     pub popup: Option<Popup>,
     /// The folder whose name is being changed in its line, and what is typed.
     pub renaming: Option<(Folder, super::input::Input)>,
+    /// What is typed in the line of the search, when it has the keyboard.
+    pub finding: Option<super::input::Input>,
     pub cards: Cards,
     pub held: Option<Held>,
     pub tabs: Tabs<Kept>,
@@ -114,6 +116,7 @@ pub struct App {
     /// Where each part was drawn last, for the mouse.
     pub areas: Vec<(Rect, Focus)>,
     pub tab_bar: Rect,
+    pub search_bar: Rect,
 }
 
 impl App {
@@ -121,8 +124,8 @@ impl App {
         let mut app = Self {
             events, jobs: channel(), running: 0, settings: Settings::default(), texts: Texts::default(), phrases: Phrases::default(), luck: 0, kb: Keybindings::default(), chord: Chord::default(),
             entries: vec![], entry_at: 0, source: Source::None, before_search: None, mails: vec![], drafts: vec![], rows: vec![], unfolded: HashSet::new(), row_at: 0, picked: HashSet::new(), pending: vec![], folder_list: ListState::default(), mail_list: ListState::default(),
-            reading: None, saved: HashMap::new(), looked: None, picker: Picker::halfblocks(), compose: None, popup: None, renaming: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
-            notify: |_, _| (), show_file: |_| Ok(()), quit: false, areas: vec![], tab_bar: Rect::ZERO, engine,
+            reading: None, saved: HashMap::new(), looked: None, picker: Picker::halfblocks(), compose: None, popup: None, renaming: None, finding: None, cards: Cards::default(), held: None, tabs: Tabs::default(), writing_in: 0, focus: Focus::Mails, status: Default::default(), cheered: String::new(), undoable: String::new(), leaves: None, syncing: BTreeSet::new(), failing: BTreeSet::new(), clipboard: None,
+            notify: |_, _| (), show_file: |_| Ok(()), quit: false, areas: vec![], tab_bar: Rect::ZERO, search_bar: Rect::ZERO, engine,
         };
         app.load_settings();
         app.refresh();

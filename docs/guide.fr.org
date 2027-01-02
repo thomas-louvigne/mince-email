@@ -163,9 +163,10 @@ permet de répondre, d'archiver, de déplacer, de mettre des tags, de le marquer
 
 ** Chercher
 
-~/~ ou ~Ctrl+Maj+F~ cherche dans tous les dossiers de tous les comptes, sur cet ordinateur : tout
-s'y trouve une fois le premier téléchargement fini. ~Échap~ dans la liste revient à ce qu'elle
-montrait avant, le curseur à sa place. Des filtres se mêlent aux mots :
+Le champ au-dessus de la liste (~/~ ou ~Ctrl+Maj+F~) cherche dans tous les dossiers de tous les comptes, sur
+cet ordinateur, pendant la frappe : tout s'y trouve une fois le premier téléchargement fini. ~Entrée~ ou ~Bas~
+va aux mails trouvés ; ~Échap~ revient à ce que la liste montrait avant, le curseur à sa place. Des filtres se
+mêlent aux mots ; dans la fenêtre, les boutons sous le champ les écrivent :
 
 | =de:paul= =à:ann= =objet:facture=   | qui et quoi ; ="deux mots"= entre guillemets  |
 | =pj:oui= =lu:non= =suivi:oui=       | l'état du mail                                |
@@ -173,6 +174,45 @@ montrait avant, le curseur à sa place. Des filtres se mêlent aux mots :
 | =date:2023-05= =après:2023= =avant:2024-02-14= | quand ; une année, un mois ou un jour |
 
 Les noms anglais marchent aussi : =from:=, =attachment:=, =before:=…
+
+Un =-= devant un mot ou un filtre écarte ce qu'il trouve : =facture -de:paul=.
+
+Dans =objet:=, =de:= et =à:=, =*= veut dire n'importe quoi : =objet:[SPAM]*= trouve les objets qui commencent
+ainsi, =de:*@boutique.fr= les adresses qui finissent ainsi. Entre deux =/=, c'est une expression régulière :
+=objet:/^\[SPAM\]/=. Les majuscules ne comptent pas ; dans une expression régulière, les accents si. Le texte des
+mails ne se cherche que par mots.
+
+** Règles
+
+Les règles trient les mails à leur arrivée dans les boîtes de réception. L'onglet /Règles/ des préférences
+les ajoute, les modifie, les ordonne, les désactive et les supprime. Elles sont gardées dans =rules.yaml=, dans
+le dossier synchronisé, un texte que tu peux garder dans git et écrire aussi à la main (/Modifier le fichier/,
+dans l'onglet). Un changement fait dans l'onglet n'écrit que les lignes qui changent : tes commentaires restent.
+
+Dans le formulaire, chaque ligne dit où chercher (objet, de, à), quoi, et comment : /Avec */, =[SPAM]*= est ce qui
+commence par =[SPAM]= ; en /Regexp/, c'est =^\[SPAM\]=, sans =/=. Changer de mode traduit un texte simple. Un ✓ vert ou un ✗
+rouge dit aussitôt si c'est bon. /Recherche complète/ mêle des filtres, comme dans le champ au-dessus de la liste.
+
+#+begin_src yaml
+- name: Factures
+  when: ["de:edf objet:facture", "de:free pj:oui"]  # l'une ou l'autre
+  do: [tag: Factures, read]
+  stop: true                     # les règles suivantes ne sont pas pour ces mails
+- name: Newsletters
+  when: "désabonner -de:anne"
+  do: [move: À lire]
+#+end_src
+
+=when= s'écrit comme une recherche : essaie-la d'abord là. =do= accepte =read= (lu), =star= (étoile), =archive=,
+=delete= (à la corbeille), =spam=, =tag: Nom= et =move: Nom= (déplacer) ; un dossier qui n'existe pas est créé.
+=enabled: false= met une règle en sommeil.
+
+- Les règles sont suivies de la première à la dernière. Un mail ne quitte la réception qu'une fois : pour la corbeille si une règle le dit, sinon comme le dit la première.
+- Les mails déjà là ne bougent pas. /Appliquer les règles/, dans le menu d'une réception ou d'une archive, les trie aussi ; ~Ctrl+Z~ l'annule.
+- Un mail que tu remets dans la réception y reste.
+- Un fichier avec une erreur ne trie rien, et l'erreur est dite ; les mails attendent qu'il soit juste, comme ils attendent le réseau.
+- Seul ce qu'une règle laisse non lu dans la réception est notifié.
+- Les règles marchent tant que Mince Email est ouvert. Elles nomment des tags : change-les quand tu en renommes un.
 
 * Écrire
 
@@ -270,6 +310,7 @@ Par défaut =Mails=, dans tes documents ; les préférences permettent d'en choi
 | =recent/=     | les mails des 30 derniers jours                            |
 | =kept/=       | les mails que tu as choisi de garder, avec leurs pièces jointes |
 | =signatures/= | tes signatures                                             |
+| =rules.yaml=  | les règles qui trient les mails reçus                      |
 | =phrases/=    | ce que disent une réception et un dossier de spams vides   |
 
 Mince Email ne le synchronise pas : utilise Syncthing, git, Nextcloud ou autre

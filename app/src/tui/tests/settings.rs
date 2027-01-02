@@ -205,7 +205,7 @@ fn signatures_made_then_chosen() {
     b.sees(&["No signature: add one"]);
     b.app.put_away();
     b.app.open_settings();
-    b.press("shift+Tab");
+    b.keys(&["shift+Tab", "shift+Tab"]);
     for (name, text) in [("Me", "Ann\\nLyon"), ("Work", "ACME")] {
         b.press("a");
         b.write(name);
@@ -233,7 +233,7 @@ fn signatures_made_then_chosen() {
     b.app.put_away();
     // Another one by default, then deleted
     b.app.open_settings();
-    b.press("shift+Tab");
+    b.keys(&["shift+Tab", "shift+Tab"]);
     b.press("Down");
     b.press("space");
     assert_eq!(b.app.settings.signature, "Work.txt");

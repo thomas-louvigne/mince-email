@@ -5,6 +5,7 @@ use crate::{Error, Result};
 use mince_core::account::Account;
 use mince_core::i18n::{language, Texts};
 use mince_core::keybindings::{Keybindings, ProfileFile, PRESETS};
+use mince_core::rules;
 use mince_core::wire::ConfigFile;
 use mince_core::Settings;
 use std::path::{Path, PathBuf};
@@ -85,6 +86,7 @@ impl Files {
             ConfigFile::Settings => Settings::read(text).1,
             ConfigFile::Accounts => serde_yaml_ng::from_str::<Vec<Account>>(text).err().map(|e| e.to_string()),
             ConfigFile::Keybindings => serde_yaml_ng::from_str::<ProfileFile>(text).err().map(|e| e.to_string()),
+            ConfigFile::Rules => rules::read(text).err(),
             ConfigFile::Theme | ConfigFile::InboxPhrases | ConfigFile::SpamPhrases => None,
         };
         wrong.map_or(Ok(()), |w| Err(Error::Storage(w)))

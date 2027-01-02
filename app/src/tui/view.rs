@@ -15,6 +15,7 @@ use mince_core::line::{needs_names, nothing, titled};
 use mince_core::folders::{self, nested, Nested};
 use mince_core::mail::{join_addresses, size_shown, Attachment, Folder, FolderKind};
 use mince_core::Frame as Part;
+use mince_core::query::{judged, Verdict};
 use mince_core::tags::color;
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -48,6 +49,7 @@ const HERE: Style = Style::new().add_modifier(Modifier::REVERSED);
 pub fn draw(f: &mut Frame, app: &mut App) {
     let [screen, bottom] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(f.area());
     app.areas.clear();
+    app.search_bar = Rect::ZERO;
     let bar = u16::from(app.tabs.several());
     let [tabs, screen] = Layout::vertical([Constraint::Length(bar), Constraint::Min(0)]).areas(screen);
     app.tab_bar = tabs;
@@ -140,6 +142,7 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
     if part == Part::Mails && app.lines() > 0 && let Some(a) = app.emptied_by() { b = b.title_bottom(format!(" {} ", app.with_shortcut(a.id()))); }
     let inside = b.inner(area);
     f.render_widget(b, area);
+    let inside = if part == Part::Mails { search_line(f, app, inside) } else { inside };
     if let Some(focus) = focus { app.areas.push((inside, focus)); }
     let width = inside.width as usize;
     let here = if focused { HERE } else { BOLD };
@@ -183,6 +186,33 @@ fn frame(f: &mut Frame, app: &mut App, part: Part, area: Rect) {
             f.render_widget(List::new(ids.iter().map(|id| if app.lacks_account(id) { shortcut(app, id).patch_style(DIM) } else { shortcut(app, id) })), inside);
         }
     }
+}
+
+/// What is said of a search while it is typed.
+fn verdict(app: &App, said: Verdict) -> Line<'static> {
+    match said {
+        Ok(key) => Line::styled(format!("✓ {}", app.t(key)), CHEERED),
+        Err((key, detail)) => Line::styled(format!("✗ {}", app.texts.with(key, &[("detail", &detail)])), ERROR),
+    }
+}
+
+/// The field of the search at the top of the list, with its filters while it is typed; what is left.
+fn search_line(f: &mut Frame, app: &mut App, area: Rect) -> Rect {
+    let help: Vec<Line> = app.finding.as_ref().map(|i| judged(i.value()).map(|v| verdict(app, v)).into_iter().chain([Line::styled(app.t("search_help"), DIM)]).collect()).unwrap_or_default();
+    let lines = help.iter().map(|l| l.width().div_ceil(area.width.max(1) as usize) + 1).sum::<usize>().min(8) as u16;
+    let [line, below, left] = Layout::vertical([Constraint::Length(1), Constraint::Length(lines), Constraint::Min(1)]).areas(area);
+    let sign = Span::styled("⌕ ", Style::new().fg(Color::Cyan));
+    match &app.finding {
+        Some(input) => input::draw_field(f, line, sign, input, true),
+        None if app.searched().is_empty() => {
+            let key = app.kb.of("search").first().map(|k| display(k)).unwrap_or_default();
+            f.render_widget(Line::from(vec![sign, Span::styled(format!("{} ({key})", app.t("search_prompt")), DIM)]), line);
+        }
+        None => f.render_widget(Line::from(vec![sign, Span::raw(app.searched().to_string())]), line),
+    }
+    f.render_widget(Paragraph::new(help).wrap(Wrap { trim: true }), below);
+    app.search_bar = line;
+    left
 }
 
 /// A list whose cursor is on the line `at`.

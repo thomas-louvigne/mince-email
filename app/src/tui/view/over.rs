@@ -2,7 +2,7 @@
 
 use super::{block, cut, selected, BOLD, DIM, ERROR, HERE};
 use crate::tui::input::{self, Input};
-use crate::tui::popup::{Ask, Popup};
+use crate::tui::popup::Popup;
 use crate::tui::settings::{Form, INBOX, Over, Panel, Tab};
 use crate::tui::state::App;
 use mince_core::keybindings::display;
@@ -27,11 +27,6 @@ pub fn draw(f: &mut Frame, app: &App, screen: Rect) {
             input::draw(f, filter, PROMPT, &c.filter, true);
             let lines = c.found().into_iter().map(|(label, _)| Line::styled(cut(&label, list.width as usize), if c.alone.as_ref() == Some(&label) { ALONE } else { Style::new() }));
             f.render_stateful_widget(List::new(lines).highlight_style(HERE), list, &mut selected(c.at));
-        }
-        Popup::Ask { title, input, ask: Ask::Search } => {
-            let [line, help] = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(open(f, title, 80, 7));
-            input::draw(f, line, PROMPT, input, true);
-            f.render_widget(Paragraph::new(app.t("search_help")).style(DIM).wrap(Wrap { trim: true }), help);
         }
         Popup::Ask { title, input, .. } => { let inside = open(f, title, 70, 3); input::draw(f, inside, PROMPT, input, true); }
         Popup::Confirm { text, .. } => {
@@ -60,6 +55,15 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
     let [tabs, list, help] = Layout::vertical([Constraint::Length(2), Constraint::Min(0), Constraint::Length(2)]).areas(inside);
     let names = Tabs::new(Tab::ALL.map(|t| app.t(t.labels().0))).select(Tab::ALL.iter().position(|t| *t == p.tab)).style(DIM).highlight_style(HERE);
     f.render_widget(names, tabs);
+    if let Some(Over::Rule(it)) = &p.over {
+        let (said, help) = it.judged(&app.texts).unwrap_or((None, "rule_when_help"));
+        let about = [app.t(help), app.t("rule_when_help"), app.t("rule_form_help")].into_iter().skip(usize::from(help == "rule_when_help")).map(|t| Line::styled(t, DIM));
+        let fields = app.rule_fields(it);
+        let [list, below] = Layout::vertical([Constraint::Length(fields.len() as u16 + 1), Constraint::Min(0)]).areas(list);
+        fill(f, list, &fields, it.fields.at);
+        let wrong = app.status.1.then(|| Line::styled(app.status.0.clone(), ERROR));
+        return f.render_widget(Paragraph::new(wrong.into_iter().chain(said.map(|v| super::verdict(app, v))).chain(about).collect::<Vec<_>>()).wrap(Wrap { trim: true }), below);
+    }
     let width = list.width as usize;
     let half = width * 2 / 3;
     let lines = app.panel_lines(p.tab).into_iter().map(|(name, value)| {
@@ -67,10 +71,16 @@ fn settings(f: &mut Frame, app: &App, p: &Panel, screen: Rect) {
     });
     f.render_stateful_widget(List::new(lines).highlight_style(HERE), list, &mut selected(p.at));
     // What went wrong is told here: the line at the bottom is far from the eyes
-    let said = if app.status.1 { Line::styled(app.status.0.clone(), ERROR) } else { Line::styled(app.t(p.tab.labels().1), DIM) };
+    let wrong = if app.status.1 { Some(app.status.0.clone()) } else if p.tab == Tab::Rules { app.rules_wrong() } else { None };
+    let said = match (&p.over, wrong) {
+        (Some(Over::RuleGone(_, asked)), _) => Line::styled(asked.clone(), ALONE),
+        (_, Some(wrong)) => Line::styled(wrong, ERROR),
+        _ => Line::styled(app.t(p.tab.labels().1), DIM),
+    };
     f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), help);
     match &p.over {
-        None => {}
+        // In the tab itself
+        None | Some(Over::Rule(_) | Over::RuleGone(..)) => {}
         Some(Over::Account(form)) => account(f, app, form, p),
         Some(Over::Contacts(it)) => {
             let fields: Vec<_> = it.fields.list.iter().enumerate().map(|(i, (key, _))| (app.t(key), if p.seen { it.fields.list[i].1.clone() } else { it.fields.shown(i) })).collect();
@@ -94,14 +104,19 @@ pub fn form(f: &mut Frame, app: &App, title: &str, fields: &[(String, Input)], a
     let said: Vec<Line> = std::iter::once(said).chain(more).collect();
     let help = said.iter().map(|l| l.width().div_ceil(76) as u16).sum::<u16>();
     let inside = open(f, title, 84, fields.len() as u16 + 3 + help);
-    let wide = fields.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0) + 2;
     let [lines, below] = Layout::vertical([Constraint::Min(4), Constraint::Length(help)]).areas(inside);
+    f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), below);
+    fill(f, lines, fields, at)
+}
+
+/// The lines themselves; where the value of the one of the cursor is.
+fn fill(f: &mut Frame, lines: Rect, fields: &[(String, Input)], at: usize) -> (u16, u16) {
+    let wide = fields.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(0) + 2;
     // On a small screen, those around the cursor
     let top = (at + 1).saturating_sub(usize::from(lines.height.saturating_sub(1).max(1)));
     for ((i, (name, input)), row) in fields.iter().enumerate().skip(top).zip(lines.rows()) {
         input::draw(f, row, Span::styled(format!("{name:<wide$}"), if i == at { BOLD } else { DIM }), input, i == at);
     }
-    f.render_widget(Paragraph::new(said).wrap(Wrap { trim: true }), below);
     (lines.x + wide as u16, lines.y + (at - top) as u16)
 }
 

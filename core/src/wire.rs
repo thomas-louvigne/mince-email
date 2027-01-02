@@ -68,13 +68,13 @@ pub struct Suggestion {
     pub sure: bool,
 }
 
-/// A file of the configuration the user may change as text; the phrases are in the synced folder.
+/// A file of the configuration the user may change as text; the rules and the phrases are in the synced folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ConfigFile { Settings, Accounts, Keybindings, Theme, InboxPhrases, SpamPhrases }
+pub enum ConfigFile { Settings, Accounts, Keybindings, Theme, Rules, InboxPhrases, SpamPhrases }
 
 impl ConfigFile {
     /// Written in YAML; a theme is CSS, the phrases are text.
-    pub fn is_yaml(self) -> bool { matches!(self, Self::Settings | Self::Accounts | Self::Keybindings) }
+    pub fn is_yaml(self) -> bool { matches!(self, Self::Settings | Self::Accounts | Self::Keybindings | Self::Rules) }
 }
 
 /// A mail opened, with those of its conversation.

@@ -17,6 +17,8 @@ mod highlight;
 mod input;
 mod keys;
 mod names;
+mod rules;
+mod search;
 mod signatures;
 mod pictures;
 mod popup;

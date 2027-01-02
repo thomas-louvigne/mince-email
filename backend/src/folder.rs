@@ -6,6 +6,7 @@
 //! - `recent/`: the mails of the last days, written and removed by the program
 //! - `kept/`: the mails the user chose to keep, with their attachments
 //! - `signatures/`
+//! - `rules.yaml`: the rules that sort the mails received
 //! - `phrases/`: what an empty inbox and an empty folder of spam say
 
 use crate::store::Store;
@@ -246,7 +247,7 @@ mod tests {
             std::fs::write(&file, if changed { "mine" } else { "[[shell:id]]" }).unwrap();
             store.set_file(name, hash("[[shell:id]]")).unwrap();
             drop(store);
-            rusqlite::Connection::open(&path).unwrap().execute_batch("ALTER TABLE files DROP COLUMN old; PRAGMA user_version = 3").unwrap();
+            rusqlite::Connection::open(&path).unwrap().execute_batch("ALTER TABLE files DROP COLUMN old; ALTER TABLE folders DROP COLUMN last; ALTER TABLE mails DROP COLUMN arrived; PRAGMA user_version = 3").unwrap();
             let store = Store::open(&path).unwrap();
             s.update_recent(&store, 30, Format::Org, NOW).unwrap();
             assert!(std::fs::read_to_string(&file).unwrap().starts_with(after) && !store.is_old(name).unwrap());

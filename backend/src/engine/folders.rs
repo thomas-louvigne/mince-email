@@ -23,7 +23,7 @@ fn own(work: &Work, name: &str) -> Result<(Folder, String, Vec<Folder>)> {
 }
 
 impl Engine {
-    fn work<'a>(&'a self, account: &str, trace: &'a mut Trace) -> Result<Work<'a>> { Ok(Work { engine: self, server: self.connect(account)?, account: account.into(), trace }) }
+    pub(super) fn work<'a>(&'a self, account: &str, trace: &'a mut Trace) -> Result<Work<'a>> { Ok(Work { engine: self, server: self.connect(account)?, account: account.into(), trace }) }
 
     /// What is to be undone changed, once its folder is.
     fn rewrite(&self, account: &str, new: impl Fn(&mut Part)) {

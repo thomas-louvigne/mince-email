@@ -13,3 +13,5 @@ unicode-width = "0.2"
 unicode-segmentation = "1.13"
 # The domains names are sold under (`co.uk`): what tells two owners apart
 psl = "2"
+# The patterns of the searches and the rules (`subject:/^a/`): their time never explodes, whatever is written
+regex = "1"

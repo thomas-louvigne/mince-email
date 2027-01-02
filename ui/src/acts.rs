@@ -11,6 +11,7 @@ use mince_core::keybindings::MailAction;
 use mince_core::line::marked;
 use mince_core::list::{after, apply, behind, in_junk, in_trash, is_junk, is_trash, of_one_account};
 use mince_core::mail::{Envelope, MailId};
+use mince_core::rules::applied;
 use mince_core::wire::{Action, Source, Undone};
 use mince_core::Frame;
 use serde_json::json;
@@ -162,11 +163,22 @@ impl Ctx {
     /// Every mail of a folder marked read, or not.
     pub fn mark_all(self, account: String, name: String, read: bool) {
         self.say(self.t("marking"));
+        self.whole_folder("mark_all", json!({ "account": account, "name": name, "read": read }), move |count| marked(read, count));
+    }
+
+    /// The rules followed by every mail of a folder.
+    pub fn apply_rules(self, account: String, name: String) {
+        self.say(self.t("rules_applying"));
+        self.whole_folder("apply_rules", json!({ "account": account, "name": name }), |count| applied(count).into());
+    }
+
+    /// `command` done to a whole folder, then told by the text that `said` gives for the number of its mails.
+    fn whole_folder(self, command: &'static str, args: serde_json::Value, said: impl Fn(usize) -> String + 'static) {
         self.run(async move {
-            let done = ask::<(usize, bool)>("mark_all", json!({ "account": account, "name": name, "read": read })).await;
+            let done = ask::<(usize, bool)>(command, args).await;
             let shown = self.refresh().await;
             let (count, undoable) = done?;
-            let text = self.with_values(&marked(read, count), &[("count", &count.to_string())]);
+            let text = self.with_values(&said(count), &[("count", &count.to_string())]);
             if undoable { self.say_undoable(text, STAY); } else { self.say(text); }
             shown
         });

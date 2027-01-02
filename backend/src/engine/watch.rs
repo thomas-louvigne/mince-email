@@ -62,6 +62,8 @@ impl Engine {
             Err(e) => { failed.get_or_insert(e); }
         }
         self.collect_senders(&received);
+        // Those a rule moved or marked read are not told
+        if self.rule_arrivals(account) { new.retain(|e| self.store.envelope(&e.id).ok().flatten().is_some_and(|e| !e.flags.seen)); }
         match failed { Some(e) if new.is_empty() => Err(e), _ => Ok(new) }
     }
 

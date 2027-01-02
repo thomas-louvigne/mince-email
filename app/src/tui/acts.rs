@@ -9,6 +9,7 @@ use mince_core::line::marked;
 use mince_core::list::{after, apply, behind, in_junk, emptied_by, in_trash, is_junk, is_trash, of_one_account, tag_choices};
 use mince_core::folders::title;
 use mince_core::mail::{Envelope, Folder, MailId};
+use mince_core::rules::applied;
 use mince_core::wire::Action;
 use std::collections::HashSet;
 
@@ -140,6 +141,15 @@ impl App {
         self.job(move |e| e.mark_all(&account, &name, read), move |app, done| {
             app.refresh();
             if let Some((count, undoable)) = app.ok(done) { app.say_undoable(&marked(read, count), &[("count", &count.to_string())], undoable); }
+        });
+    }
+
+    /// The rules followed by every mail of a folder, in the background.
+    pub fn apply_rules(&mut self, account: String, name: String) {
+        self.say("rules_applying");
+        self.job(move |e| e.apply_rules(&account, &name), move |app, done| {
+            app.refresh();
+            if let Some((count, undoable)) = app.ok(done) { app.say_undoable(applied(count), &[("count", &count.to_string())], undoable); }
         });
     }
 

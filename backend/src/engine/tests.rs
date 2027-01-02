@@ -35,6 +35,7 @@ mod attachments;
 mod connection;
 mod contacts;
 mod phrases;
+mod rules;
 mod signatures;
 mod conversations;
 mod update;

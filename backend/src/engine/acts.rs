@@ -41,7 +41,7 @@ pub(super) struct Trace {
     pub moved: Vec<(MailId, MailId)>,
 }
 
-fn rename(parts: &mut [Part], moved: &[(MailId, MailId)]) {
+pub(super) fn rename(parts: &mut [Part], moved: &[(MailId, MailId)]) {
     for id in parts.iter_mut().flat_map(|(ids, _)| ids) {
         if let Some((_, new)) = moved.iter().find(|(old, _)| old == id) { *id = new.clone(); }
     }
@@ -207,6 +207,10 @@ impl Work<'_> {
         Ok(())
     }
 
+    /// The user, or a rule, put these mails where they go: the rules leave them alone when they
+    /// are back in the inbox. Said before they move: they may be seen there at once.
+    fn settle(&self, ids: &[MailId]) -> Result<()> { ids.iter().try_for_each(|id| self.engine.store.settle(id)) }
+
     /// The mails moved; each with its new place, where it is found again.
     fn relocate(&mut self, folder: &str, ids: &[MailId], to: &str) -> Result<Vec<(MailId, MailId)>> {
         if folder == to || ids.is_empty() { return Ok(vec![]); }
@@ -215,6 +219,7 @@ impl Work<'_> {
         let prints = ids.iter().map(|id| Ok((id, store.print(id)?))).collect::<Result<Vec<_>>>()?;
         let (from, kind) = (self.kind(folder)?, self.kind(to)?);
         let spam = kind == Some(FolderKind::Junk);
+        if [from, kind].contains(&Some(FolderKind::Inbox)) { self.settle(ids)?; }
         // Most servers learn from the move itself: one that refuses these flags is no failure
         if spam || from == Some(FolderKind::Junk) && kind != Some(FolderKind::Trash) { let _ = self.server.judge(folder, &uids(ids), spam); }
         self.server.move_to(folder, &uids(ids), to)?;
@@ -324,6 +329,7 @@ impl Work<'_> {
         for id in ids.iter().filter(|_| folder != to.name) { if !self.engine.store.copies(id)?.iter().any(|c| c.id.folder == to.name) { new.push(id.clone()); } }
         if new.is_empty() { return Ok(()); }
         self.same_numbers(folder)?;
+        if to.kind == FolderKind::Inbox { self.settle(&new)?; }
         self.server.copy(folder, &uids(&new), &to.name)?;
         sync::folder(&mut *self.server, &self.engine.store, &self.account, &to.name, &|| ())?;
         self.undone_by(new, Action::Tag(to.label, false));

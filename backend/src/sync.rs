@@ -45,8 +45,10 @@ pub fn folder(server: &mut dyn Server, store: &Store, account: &str, name: &str,
         new.extend(store.add(got.into_iter().map(|(uid, raw)| (id(uid), flags(uid), raw)).collect())?);
         more();
     }
-    let last = known.iter().map(|(u, _)| *u).max();
+    // Not those of the mails known: there are none in an inbox kept empty
+    let last = store.last(account, name)?;
     new.retain(|e| last.is_some_and(|l| e.id.uid > l));
+    store.set_last(account, name, remote.flags.keys().max().copied().unwrap_or(0))?;
     Ok(new)
 }
 
@@ -94,6 +96,16 @@ mod tests {
         assert!(store.mail(&id(1)).unwrap().is_none());
         assert!(store.mail(&id(2)).unwrap().unwrap().0.flags.seen);
         assert!(run(&fake, &store).is_empty());
+    }
+
+    #[test]
+    fn news_in_an_inbox_kept_empty() {
+        let (fake, store) = started();
+        run(&fake, &store);
+        fake.world().folders.get_mut("INBOX").unwrap().clear();
+        assert!(run(&fake, &store).is_empty());
+        fake.world().folders.get_mut("INBOX").unwrap().insert(9, (Flags::default(), message("<9@x>", "New", "b")));
+        assert_eq!((run(&fake, &store).len(), store.arrivals("work", "INBOX").unwrap()), (1, vec![MailId { uid: 9, ..id(1) }]));
     }
 
     #[test]

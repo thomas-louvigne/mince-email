@@ -3,6 +3,7 @@
 
 use super::input::{self, Input};
 use super::popup::{Command, Popup};
+use super::rules::RuleForm;
 use super::signatures::SignatureForm;
 use super::state::App;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -21,17 +22,17 @@ pub use form::{Form, INBOX};
 pub use server::ServerForm;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Tab { #[default] Accounts, Options, Shortcuts, Layout, Signatures }
+pub enum Tab { #[default] Accounts, Options, Shortcuts, Layout, Signatures, Rules }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Accounts, Tab::Options, Tab::Shortcuts, Tab::Layout, Tab::Signatures];
+    pub const ALL: [Tab; 6] = [Tab::Accounts, Tab::Options, Tab::Shortcuts, Tab::Layout, Tab::Signatures, Tab::Rules];
 
     /// The keys of its name and of its help.
     pub fn labels(self) -> (&'static str, &'static str) {
         match self {
             Tab::Accounts => ("settings_accounts", "accounts_help"), Tab::Options => ("settings_options", "options_help"),
             Tab::Shortcuts => ("settings_shortcuts", "shortcuts_help"), Tab::Layout => ("settings_layout", "layout_help"),
-            Tab::Signatures => ("settings_signatures", "signatures_help"),
+            Tab::Signatures => ("settings_signatures", "signatures_help"), Tab::Rules => ("settings_rules", "rules_help"),
         }
     }
 }
@@ -42,6 +43,9 @@ pub enum Over {
     /// The server of the contacts.
     Contacts(ServerForm),
     Signature(SignatureForm),
+    Rule(RuleForm),
+    /// The rule of the cursor about to be deleted: the text of the file, what is asked.
+    RuleGone(String, String),
     /// The value of an option typed.
     Value(&'static str, Input),
     /// The keys pressed for a new shortcut, in the place of the one of this number.
@@ -54,7 +58,7 @@ pub struct Panel { pub tab: Tab, pub at: usize, pub over: Option<Over>, /** The 
 impl Panel {
     pub fn paste(&mut self, text: &str) {
         self.tried.clear();
-        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Contacts(f)) => f.fields.paste(text), Some(Over::Signature(f)) => f.fields.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
+        match &mut self.over { Some(Over::Account(f)) => f.paste(text), Some(Over::Contacts(f)) => f.fields.paste(text), Some(Over::Signature(f)) => f.fields.paste(text), Some(Over::Rule(f)) => f.paste(text), Some(Over::Value(_, i)) => input::paste(i, text), _ => {} }
     }
 }
 
@@ -92,6 +96,7 @@ impl App {
                 }).collect()
             }
             Tab::Signatures => self.signature_lines(),
+            Tab::Rules => self.rule_lines(),
             Tab::Options => self.options().into_iter().map(|o| (self.t(&format!("option_{}", o.id)), self.value_shown(&o))).collect(),
             // The profile, then what it binds
             Tab::Shortcuts => [(self.t("option_keybindings"), self.profile_shown())].into_iter().chain(self.actions().into_iter().map(|(p, id)| {
@@ -133,7 +138,7 @@ impl App {
             // On the frames, the arrows move them
             _ if panel.tab == Tab::Layout && self.layout_key(&mut panel, key) => {}
             KeyCode::Char('e') if panel.tab != Tab::Signatures => {
-                let which = match panel.tab { Tab::Accounts => ConfigFile::Accounts, Tab::Shortcuts => ConfigFile::Keybindings, _ => ConfigFile::Settings };
+                let which = match panel.tab { Tab::Accounts => ConfigFile::Accounts, Tab::Shortcuts => ConfigFile::Keybindings, Tab::Rules => ConfigFile::Rules, _ => ConfigFile::Settings };
                 self.popup = Some(Popup::Settings(panel));
                 return self.edit_file(which);
             }
@@ -141,6 +146,7 @@ impl App {
                 self.popup = Some(Popup::Settings(panel));
                 return self.edit_file(which);
             }
+            KeyCode::Up | KeyCode::Down if panel.tab == Tab::Rules && key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => self.rules_key(&mut panel, key),
             KeyCode::Up => panel.at = panel.at.saturating_sub(1),
             KeyCode::Down => panel.at = (panel.at + 1).min(last),
             KeyCode::PageUp => panel.at = panel.at.saturating_sub(10),
@@ -148,6 +154,7 @@ impl App {
             _ => match panel.tab {
                 Tab::Accounts => if self.accounts_key(&mut panel, key) { return; },
                 Tab::Signatures => if self.signatures_key(&mut panel, key) { return; },
+                Tab::Rules => self.rules_key(&mut panel, key),
                 Tab::Options => self.options_key(&mut panel, key),
                 Tab::Shortcuts => self.shortcuts_key(&mut panel, key),
                 Tab::Layout => {}
@@ -289,6 +296,8 @@ impl App {
                 KeyCode::Enter if form.fields.on_last() => panel.over = self.save_signature(form).map(Over::Signature),
                 _ => { form.fields.key(key); panel.over = Some(Over::Signature(form)); }
             },
+            Over::Rule(form) => panel.over = self.rule_key(form, key).map(Over::Rule),
+            Over::RuleGone(text, _) => if key.code == KeyCode::Delete { self.delete_rule(&mut panel, &text); },
             Over::Account(mut form) => match key.code {
                 KeyCode::Esc => {}
                 KeyCode::Enter if form.at + 1 == form.fields.len() => self.save_account(&form),

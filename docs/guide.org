@@ -155,9 +155,10 @@ moves, tags, marks as spam or deletes.
 
 ** Searching
 
-~/~ or ~Ctrl+Shift+F~ searches all the folders of all the accounts, on this computer: it finds
-everything once the first download is over. ~Escape~ in the list goes back to what it showed
-before, the cursor where it was. Filters can be mixed with words:
+The field over the list (~/~ or ~Ctrl+Shift+F~) searches all the folders of all the accounts, on this
+computer, while you type: it finds everything once the first download is over. ~Enter~ or ~Down~ goes to the
+mails found; ~Escape~ goes back to what the list showed before, the cursor where it was. Filters can be mixed
+with words; in the window, the buttons under the field write them:
 
 | =from:paul= =to:ann= =subject:invoice= | who and what; ="two words"= in quotes |
 | =attachment:yes= =read:no= =starred:yes= | the state of the mail              |
@@ -165,6 +166,44 @@ before, the cursor where it was. Filters can be mixed with words:
 | =date:2023-05= =after:2023= =before:2024-02-14= | when; a year, a month or a day |
 
 They also exist in French: =de:=, =à:=, =objet:=, =pj:oui=, =lu:non=, =suivi:=, =compte:=, =après:=, =avant:=.
+
+A =-= before a word or a filter takes away what it finds: =invoice -from:paul=.
+
+In =subject:=, =from:= and =to:=, =*= is anything: =subject:[SPAM]*= finds the subjects that begin so,
+=from:*@shop.com= the addresses that end so. Between slashes is a regular expression: =subject:/^\[SPAM\]/=.
+Capitals make no difference; in a regular expression, accents do. The text of the mails is only searched by words.
+
+** Rules
+
+Rules sort the mails as they arrive in the inboxes. The /Rules/ tab of the settings adds, changes, orders,
+switches off and deletes them. They are kept in =rules.yaml=, in the synced folder, a text you can keep in git
+and write by hand too (/Edit the file/ in the tab). A change made in the tab writes only the lines that change:
+your comments stay.
+
+In the form, each line says where to look (subject, from, to), what, and how: /With */, =[SPAM]*= is what begins
+with =[SPAM]=; /Regexp/, it is =^\[SPAM\]=, without slashes. Changing the mode translates a simple text. A green ✓ or a red ✗
+says at once whether it is right. /Whole search/ mixes filters, as in the field over the list.
+
+#+begin_src yaml
+- name: Bills
+  when: ["from:edf subject:invoice", "from:phone attachment:yes"]  # one or the other
+  do: [tag: Bills, read]
+  stop: true                     # the next rules are not for these mails
+- name: Newsletters
+  when: "unsubscribe -from:ann"
+  do: [move: To read]
+#+end_src
+
+=when= is written as a search: try it there first. =do= takes =read=, =star=, =archive=, =delete= (to the
+trash), =spam=, =tag: Name= and =move: Name=; a folder that does not exist is made. =enabled: false= puts a
+rule to sleep.
+
+- The rules are followed from the first to the last. A mail leaves the inbox once: to the trash if a rule says so, else as the first one says.
+- Mails already there are left alone. /Apply the rules/, in the menu of an inbox or an archive, sorts them too; ~Ctrl+Z~ undoes it.
+- A mail you put back in the inbox stays there.
+- A file with a mistake sorts nothing, and the mistake is told; the mails wait until it is right, as they do for the network.
+- Only what a rule leaves unread in the inbox is notified.
+- The rules work while Mince Email is open. They name tags: change them when you rename one.
 
 * Writing
 
@@ -258,6 +297,7 @@ By default =Mails=, in your documents; another one can be chosen in the preferen
 | =recent/=     | the mails of the last 30 days                              |
 | =kept/=       | the mails you chose to keep, with their attachments        |
 | =signatures/= | your signatures                                            |
+| =rules.yaml=  | the rules that sort the mails received                     |
 | =phrases/=    | what an empty inbox and an empty spam folder say           |
 
 Mince Email does not sync it: use Syncthing, git, Nextcloud or anything else. The

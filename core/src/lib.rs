@@ -33,6 +33,7 @@ pub mod options;
 pub mod org;
 pub mod preview;
 pub mod query;
+pub mod rules;
 pub mod search;
 pub mod settings;
 pub mod phrases;

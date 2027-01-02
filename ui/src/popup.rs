@@ -1,7 +1,7 @@
 //! What opens over the window: a list to choose from, a question.
 
 use crate::api::ask;
-use crate::state::{Ctx, Focus};
+use crate::state::Ctx;
 use crate::actions;
 use leptos::prelude::*;
 use mince_core::contact::ContactId;
@@ -16,11 +16,11 @@ use serde_json::json;
 
 /// What a line chosen, or a yes, does.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Command { None, /** The name of the folder to change, in its line. */ Rename(Folder), Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), DeleteAllSpam(Source), EmptyTrash(Source), /** Every mail of this folder of the account marked read, or not. */ MarkAll(String, String, bool), DeleteSignature(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
+pub enum Command { None, /** The name of the folder to change, in its line. */ Rename(Folder), Run(Place, &'static str), Act(Vec<MailId>, Action), DeleteDraft(String), DeleteAllSpam(Source), EmptyTrash(Source), /** Every mail of this folder of the account marked read, or not. */ MarkAll(String, String, bool), /** The rules followed by the mails of this folder of the account. */ ApplyRules(String, String), DeleteSignature(String), /** The file of the configuration closed, its changes lost. */ DropFile, RemoveAccount(String), DeleteContact(ContactId), /** A new tag for these mails, its place asked. */ NewTag(Vec<MailId>, String), CreateFolder(String, String), /** In this account, the folder and the name it shows. */ DeleteFolder(String, String, String), /** The colour of this tag. */ Color(String, Option<&'static str>), Open(Box<Popup>) }
 
 /// What the line typed is for.
 #[derive(Debug, Clone, PartialEq)]
-pub enum AskFor { Search, Link, /** Its name, in this account and this tag. */ Folder(String, Option<String>) }
+pub enum AskFor { Link, /** Its name, in this account and this tag. */ Folder(String, Option<String>) }
 
 /// What a new folder is made for.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +52,7 @@ impl Ctx {
             Command::DeleteAllSpam(source) => self.delete_all_spam(source),
             Command::EmptyTrash(source) => self.empty_trash(source),
             Command::MarkAll(account, name, read) => self.mark_all(account, name, read),
+            Command::ApplyRules(account, name) => self.apply_rules(account, name),
             Command::DeleteDraft(file) => self.run(async move { ask::<()>("delete_draft", json!({ "file": file })).await?; self.reload().await }),
             Command::NewTag(ids, name) => self.place(New::Tag(ids), name),
             Command::CreateFolder(account, name) => self.run(async move {
@@ -202,8 +203,7 @@ fn Choose(title: &'static str, popup: Popup) -> impl IntoView {
 fn AskView(what: AskFor, text: String) -> impl IntoView {
     let ctx = expect_context::<Ctx>();
     let node = NodeRef::<leptos::html::Input>::new();
-    let searching = what == AskFor::Search;
-    let label = ctx.t(match &what { AskFor::Folder(..) => "folder_name", AskFor::Search => "search_prompt", AskFor::Link => "action_insert_link" });
+    let label = ctx.t(match &what { AskFor::Folder(..) => "folder_name", AskFor::Link => "action_insert_link" });
     let done = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
         let text = node.get_untracked().map(|n| n.value()).unwrap_or_default();
@@ -211,12 +211,10 @@ fn AskView(what: AskFor, text: String) -> impl IntoView {
         match what.clone() {
             AskFor::Folder(account, Some(tag)) => if !text.trim().is_empty() { ctx.command(Command::CreateFolder(account, format!("{tag}/{}", text.trim()))); },
             AskFor::Folder(account, None) => ctx.place(New::Folder(account), text),
-            AskFor::Search if !text.trim().is_empty() => { ctx.focus.set(Focus::Mails); ctx.show(Source::Search(text)); }
-            AskFor::Search => {}
             AskFor::Link => ctx.editor.update(|e| if let Some(e) = e { e.put_link(&text); }),
         }
     };
-    view! { <Dialog class="ask"><form on:submit=done><label>{label}<input type="text" autofocus node_ref=node value=text/></label>{searching.then(|| view! { <p class="help">{ctx.t("search_help")}</p> })}</form></Dialog> }
+    view! { <Dialog class="ask"><form on:submit=done><label>{label}<input type="text" autofocus node_ref=node value=text/></label></form></Dialog> }
 }
 
 #[component]

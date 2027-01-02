@@ -10,6 +10,7 @@ use mince_core::keybindings::Place;
 use mince_core::line::menu;
 use mince_core::list::{emptied_by, in_junk};
 use mince_core::mail::{short, Folder, FolderKind};
+use mince_core::rules::sorts;
 use mince_core::tags::{color, COLORS};
 use mince_core::wire::Source;
 use serde_json::json;
@@ -55,6 +56,7 @@ impl Ctx {
             let mark = |read: bool| Command::MarkAll(f.account.clone(), f.name.clone(), read);
             if f.unread > 0 { lines.push(("mark_read", self.t("menu_all_read"), mark(true))); }
             lines.push(("mark_unread", self.t("menu_all_unread"), mark(false)));
+            if sorts(f.kind) { lines.push(("sync", self.t("menu_apply_rules"), Command::ApplyRules(f.account.clone(), f.name.clone()))); }
             let Some(tag) = f.tag() else { return };
             let own = short(own_name(all, f)).to_string();
             lines.push(("tag_mail", self.with_values("menu_new_inside", &[("name", &own)]), asked(Some(tag.to_string()))));

@@ -243,7 +243,12 @@ impl Ctx {
             (Source::Search(_), before) => before,
             _ => None,
         });
-        self.go_to(source);
+        // While a search is typed, the mails found stay until the next ones come
+        if matches!((&source, self.source.get_untracked()), (Source::Search(_), Source::Search(_))) {
+            self.picked.update(HashSet::clear);
+            self.row_at.set(0);
+            self.source.set(source);
+        } else { self.go_to(source); }
         self.run(self.reload());
     }
 

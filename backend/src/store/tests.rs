@@ -47,7 +47,8 @@ fn adding_twice_changes_nothing() {
 fn searches() {
     let s = store();
     for (query, found) in [("dejeuner", vec![1]), ("DÉJ mid", vec![1]), ("ann@x.org", vec![1, 2]), ("hello", vec![2]), ("midi hello", vec![]), ("", vec![]), ("\" OR *", vec![1, 2]), ("subject:x", vec![]), ("-", vec![]), ("objet:dej", vec![1]), ("de:ann", vec![1, 2]), ("de:c@x.org", vec![]), ("à:c@x.org", vec![2]),
-        ("pj:oui", vec![2]), ("lu:non mid", vec![1]), ("dans:inbox", vec![1, 2]), ("tag:work", vec![])] {
+        ("pj:oui", vec![2]), ("lu:non mid", vec![1]), ("dans:inbox", vec![1, 2]), ("tag:work", vec![]),
+        ("-midi", vec![2]), ("ann -objet:dej", vec![2]), ("-pj:oui", vec![1]), ("-hello -midi", vec![]), ("-\"on mange\" de:ann", vec![2]), ("-rien", vec![1, 2])] {
         assert_eq!(uids(&s.search(&Query::parse(query), 10).unwrap()), found, "{query}");
     }
 }
@@ -107,7 +108,7 @@ fn a_damaged_cache_is_made_again() {
     #[cfg(unix)]
     assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.path().join("sub")).unwrap().permissions()) & 0o777, 0o700);
     // One of the version before keeps its mails
-    Connection::open(&path).unwrap().execute_batch("INSERT INTO files VALUES ('a.org', 1, 0); ALTER TABLE files DROP COLUMN old; ALTER TABLE folders DROP COLUMN sign; PRAGMA user_version = 2").unwrap();
+    Connection::open(&path).unwrap().execute_batch("INSERT INTO files VALUES ('a.org', 1, 0); ALTER TABLE files DROP COLUMN old; ALTER TABLE folders DROP COLUMN sign; ALTER TABLE folders DROP COLUMN last; ALTER TABLE mails DROP COLUMN arrived; PRAGMA user_version = 2").unwrap();
     assert_eq!(Store::open(&path).unwrap().folders().unwrap(), [Folder { account: "a".into(), ..folder("X", FolderKind::Other) }]);
     let s = Store::open(&path).unwrap();
     assert!(s.is_old("a.org").unwrap() && !s.is_old("b.org").unwrap());

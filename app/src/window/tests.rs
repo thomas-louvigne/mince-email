@@ -167,6 +167,19 @@ fn a_folder_marked_read() {
 }
 
 #[test]
+fn the_rules_written_then_applied() {
+    let b = bench();
+    b.engine.sync_all();
+    let (name, was): (String, String) = b.ask("edit_file", Args::new().with("which", "Rules")).unwrap();
+    assert_eq!(name, "rules.yaml");
+    b.ask::<()>("save_file", Args::new().with("which", "Rules").with("was", was).with("text", "- when: de:ann\n  do: star")).unwrap();
+    let apply = |name: &str| b.ask::<(usize, bool)>("apply_rules", Args::new().with("account", "work").with("name", name));
+    let (count, undoable) = apply("INBOX").unwrap();
+    assert!(count > 0 && undoable);
+    assert_eq!(apply("Trash").unwrap_err()["key"], "error_rules_folder");
+}
+
+#[test]
 fn an_image_put_in_the_mail_is_drawn() {
     let b = bench();
     let path = b.engine.paths.config.join("a.png");

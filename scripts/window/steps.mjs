@@ -5,6 +5,7 @@ import { contacts } from './contacts.mjs';
 import { headings } from './headings.mjs';
 import { links } from './links.mjs';
 import { signatures } from './signatures.mjs';
+import { rules, search } from './rules.mjs';
 import { triage } from './triage.mjs';
 const TEXT = "document.querySelector('.edit-layer').value";
 
@@ -201,9 +202,8 @@ export default async function steps(b) {
     await b.check('the next mail takes its place', "document.querySelector('.reader h1') && document.querySelector('.reader h1').textContent !== window.was");
     await b.key('ctrl+z');
     await b.check('undone by the keyboard', `${LINES} === window.lines`);
-    await b.key('ctrl+shift+f');
-    await b.shot('search');
-    await b.key('Escape');
+    await search(b);
+    await rules(b);
 
     await triage(b);
     await sorting(b);
@@ -458,4 +458,8 @@ async function menus(b, folder, asked) {
     await b.choose('Mark all as read');
     await b.sleep(100);
     await b.check('a whole folder marked', "wasAsked('mark_all', a => a.name === 'INBOX' && a.read) && /mails? marked as read/.test(document.querySelector('.toast, .status').textContent)");
+    await b.right(folder('Atelier', 'INBOX'));
+    await b.choose('Apply the rules');
+    await b.sleep(100);
+    await b.check('the rules applied to a folder', "wasAsked('apply_rules', a => a.name === 'INBOX') && /applied to 2 mails/.test(document.querySelector('.toast, .status').textContent)");
 }
